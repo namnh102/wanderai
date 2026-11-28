@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:wanderai_mobile/features/trips/data/trip_models.dart';
 import 'package:wanderai_mobile/features/trips/data/trip_repository.dart';
 import 'package:wanderai_mobile/features/trips/providers/trip_provider.dart';
@@ -11,6 +13,8 @@ import 'package:wanderai_mobile/features/trips/presentation/trip_detail_screen.d
 
 class FakeTripRepository extends TripRepository {
   bool shouldFail = false;
+  bool shouldFailItineraryMutation = false;
+  int addItineraryCalls = 0;
   List<TripModel> memoryTrips = [];
 
   FakeTripRepository() : super(Dio());
@@ -156,6 +160,18 @@ class FakeTripRepository extends TripRepository {
     String tripId,
     AddItineraryItemRequest request,
   ) async {
+    addItineraryCalls++;
+    if (shouldFailItineraryMutation) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/trips/$tripId/itinerary'),
+        type: DioExceptionType.badResponse,
+        response: Response(
+          requestOptions: RequestOptions(path: '/trips/$tripId/itinerary'),
+          statusCode: 400,
+          data: {'message': 'Backend rejected itinerary item'},
+        ),
+      );
+    }
     return ItineraryItemModel(
       id: 'item_${DateTime.now().millisecondsSinceEpoch}',
       itineraryId: 'itin_1',
@@ -168,7 +184,75 @@ class FakeTripRepository extends TripRepository {
   }
 
   @override
-  Future<void> deleteItineraryItem(String tripId, String itemId) async {}
+  Future<void> deleteItineraryItem(String tripId, String itemId) async {
+    if (shouldFailItineraryMutation) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/trips/$tripId/itinerary/$itemId'),
+        type: DioExceptionType.badResponse,
+        response: Response(
+          requestOptions: RequestOptions(path: '/trips/$tripId/itinerary/$itemId'),
+          statusCode: 400,
+          data: {'message': 'Backend rejected delete item'},
+        ),
+      );
+    }
+  }
+}
+
+class _DeferredTripRepository extends FakeTripRepository {
+  Completer<AiPlanPreviewModel>? generateAiPlanCompleter;
+  Completer<TripModel>? saveAiPlanCompleter;
+  Completer<ItineraryItemModel>? addItineraryCompleter;
+  Completer<TripModel>? createTripCompleter;
+  Completer<void>? deleteTripCompleter;
+  Completer<TripModel>? updateTripCompleter;
+  Completer<void>? deleteItineraryCompleter;
+
+  @override
+  Future<AiPlanPreviewModel> generateAiPlan(
+    String tripId, {
+    String? prompt,
+    AiPlanRequestOptions? options,
+  }) {
+    return generateAiPlanCompleter!.future;
+  }
+
+  @override
+  Future<TripModel> bulkSaveItinerary(
+    String tripId,
+    BulkSaveItineraryRequest request, {
+    String? idempotencyKey,
+  }) {
+    return saveAiPlanCompleter!.future;
+  }
+
+  @override
+  Future<ItineraryItemModel> addItineraryItem(
+    String tripId,
+    AddItineraryItemRequest request,
+  ) {
+    return addItineraryCompleter!.future;
+  }
+
+  @override
+  Future<TripModel> createTrip(CreateTripRequest request) {
+    return createTripCompleter!.future;
+  }
+
+  @override
+  Future<void> deleteTrip(String id) {
+    return deleteTripCompleter!.future;
+  }
+
+  @override
+  Future<TripModel> updateTrip(String id, UpdateTripRequest request) {
+    return updateTripCompleter!.future;
+  }
+
+  @override
+  Future<void> deleteItineraryItem(String tripId, String itemId) {
+    return deleteItineraryCompleter!.future;
+  }
 }
 
 void main() {
@@ -292,6 +376,96 @@ void main() {
       expect(context.interests, contains('nature'));
       expect(context.toJson()['currency'], 'VND');
     });
+
+    test(
+      'GAP-16: disposing TripDetailNotifier and TripListNotifier mid-flight throws zero StateErrors on resolve or reject',
+      () async {
+        const sampleTrip = TripModel(
+          id: 'trip_1',
+          userId: 'user_1',
+          title: 'Hạ Long 2N1Đ',
+        );
+        const samplePlan = AiPlanPreviewModel(
+          tripId: 'trip_1',
+          destination: 'Hạ Long',
+          totalDays: 1,
+          overview: 'Tổng quan',
+          bestTimeToVisit: 'Mùa thu',
+          budgetAnalysis: BudgetAnalysisModel(),
+        );
+        const sampleItem = ItineraryItemModel(
+          id: 'item_1',
+          itineraryId: 'itin_1',
+          orderIndex: 1,
+          activity: 'Tháp Đồng Hồ',
+        );
+        DioException makeDioError(String path) => DioException(
+              requestOptions: RequestOptions(path: path),
+              type: DioExceptionType.connectionError,
+            );
+
+        for (final shouldReject in [false, true]) {
+          final repo = _DeferredTripRepository()
+            ..generateAiPlanCompleter = Completer<AiPlanPreviewModel>()
+            ..saveAiPlanCompleter = Completer<TripModel>()
+            ..addItineraryCompleter = Completer<ItineraryItemModel>()
+            ..updateTripCompleter = Completer<TripModel>()
+            ..deleteItineraryCompleter = Completer<void>()
+            ..createTripCompleter = Completer<TripModel>()
+            ..deleteTripCompleter = Completer<void>();
+
+          final detailNotifier = TripDetailNotifier(repo);
+          final listNotifier = TripListNotifier(repo);
+          // Let initial loadTrips settle before starting in-flight mutations.
+          await Future<void>.delayed(Duration.zero);
+
+          final genFuture = detailNotifier.generateAiPlan('trip_1');
+          final saveFuture = detailNotifier.saveAiPlan('trip_1', samplePlan);
+          final addItemFuture = detailNotifier.addItineraryItem(
+            'trip_1',
+            const AddItineraryItemRequest(dayNumber: 1, activity: 'Tháp Đồng Hồ'),
+          );
+          final updateFuture = detailNotifier.updateTrip(
+            'trip_1',
+            const UpdateTripRequest(title: 'Updated'),
+          );
+          final delItemFuture = detailNotifier.deleteItineraryItem('trip_1', 'item_1');
+          final createFuture = listNotifier.createTrip(
+            const CreateTripRequest(title: 'Hạ Long'),
+          );
+          final deleteFuture = listNotifier.deleteTrip('trip_1');
+
+          detailNotifier.dispose();
+          listNotifier.dispose();
+
+          if (shouldReject) {
+            repo.generateAiPlanCompleter!.completeError(makeDioError('/ai-plan'));
+            repo.saveAiPlanCompleter!.completeError(makeDioError('/bulk'));
+            repo.addItineraryCompleter!.completeError(makeDioError('/itinerary'));
+            repo.updateTripCompleter!.completeError(makeDioError('/trips/trip_1'));
+            repo.deleteItineraryCompleter!.completeError(makeDioError('/itinerary/item_1'));
+            repo.createTripCompleter!.completeError(makeDioError('/trips'));
+            repo.deleteTripCompleter!.completeError(makeDioError('/trips/trip_1'));
+          } else {
+            repo.generateAiPlanCompleter!.complete(samplePlan);
+            repo.saveAiPlanCompleter!.complete(sampleTrip);
+            repo.addItineraryCompleter!.complete(sampleItem);
+            repo.updateTripCompleter!.complete(sampleTrip);
+            repo.deleteItineraryCompleter!.complete();
+            repo.createTripCompleter!.complete(sampleTrip);
+            repo.deleteTripCompleter!.complete();
+          }
+
+          expect(await genFuture, isNull);
+          expect(await saveFuture, isFalse);
+          expect(await addItemFuture, isFalse);
+          expect(await updateFuture, isFalse);
+          expect(await delItemFuture, isFalse);
+          expect(await createFuture, isNull);
+          expect(await deleteFuture, isFalse);
+        }
+      },
+    );
   });
 
   group('Trip Widgets Tests', () {
@@ -317,9 +491,9 @@ void main() {
       await tester.pump();
       await tester.pumpAndSettle();
 
-      expect(find.text('Chuyen di cua toi'), findsOneWidget);
+      expect(find.text('Chuyến đi của tôi'), findsOneWidget);
       expect(find.text('Kham pha Da Nang 3 ngay'), findsOneWidget);
-      expect(find.text('Da len lich'), findsOneWidget);
+      expect(find.text('Đã lên lịch'), findsOneWidget);
     });
 
     testWidgets('2. Empty trips state renders illustration and create button', (tester) async {
@@ -334,8 +508,8 @@ void main() {
       await tester.pump();
       await tester.pumpAndSettle();
 
-      expect(find.text('Chua co chuyen di nao'), findsOneWidget);
-      expect(find.text('Tao chuyen di moi'), findsWidgets);
+      expect(find.text('Chưa có chuyến đi nào'), findsOneWidget);
+      expect(find.text('Tạo chuyến đi mới'), findsWidgets);
     });
 
     testWidgets('3. Create trip validation rejects empty title', (tester) async {
@@ -350,12 +524,12 @@ void main() {
       await tester.pump();
 
       // Ensure submit button is scrolled into view before tapping
-      await tester.ensureVisible(find.text('Tao chuyen di'));
+      await tester.ensureVisible(find.text('Tạo chuyến đi'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tao chuyen di'));
+      await tester.tap(find.text('Tạo chuyến đi'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Vui long nhap ten chuyen di'), findsOneWidget);
+      expect(find.text('Vui lòng nhập tên chuyến đi'), findsOneWidget);
     });
 
     testWidgets('6 & 9. Trip detail renders overview and itinerary', (tester) async {
@@ -372,9 +546,208 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Chuyen di mau'), findsWidgets);
-      expect(find.text('Lich trinh chi tiet'), findsOneWidget);
-      expect(find.text('Ngay 1'), findsOneWidget);
+      expect(find.text('Lịch trình chi tiết'), findsOneWidget);
+      expect(find.text('Ngày 1'), findsOneWidget);
       expect(find.text('Tham quan Bao tang'), findsOneWidget);
     });
+
+    testWidgets('GAP-10: TripDetailScreen validates cost before popping, shows SnackBar on add/delete failure, and guards delete with canPop', (tester) async {
+      final fakeRepo = FakeTripRepository()..shouldFailItineraryMutation = true;
+
+      final router = GoRouter(
+        initialLocation: '/trips/trip_1',
+        routes: [
+          GoRoute(
+            path: '/trips',
+            builder: (_, __) => const TripListScreen(),
+          ),
+          GoRoute(
+            path: '/trips/:id',
+            builder: (_, state) => TripDetailScreen(
+              tripId: state.pathParameters['id']!,
+            ),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [tripRepositoryProvider.overrideWithValue(fakeRepo)],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      // 1. Open Add Itinerary dialog & reject negative cost inside dialog
+      final addBtn = find.text('Thêm hoạt động');
+      await tester.ensureVisible(addBtn.first);
+      await tester.tap(addBtn.first);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('trip_add_item_activity_input')),
+        'Tháp Đồng Hồ',
+      );
+      await tester.enterText(
+        find.byKey(const Key('trip_add_item_cost_input')),
+        '-5000',
+      );
+      await tester.tap(find.byKey(const Key('trip_add_item_submit_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('trip_add_item_dialog_error')), findsOneWidget);
+      expect(fakeRepo.addItineraryCalls, 0);
+
+      // 2. Fix cost to valid non-negative integer -> submits and shows SnackBar on backend failure
+      await tester.enterText(
+        find.byKey(const Key('trip_add_item_cost_input')),
+        '50000',
+      );
+      await tester.tap(find.byKey(const Key('trip_add_item_submit_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(fakeRepo.addItineraryCalls, 1);
+      expect(find.byKey(const Key('trip_itinerary_error_snackbar')), findsOneWidget);
+      expect(find.textContaining('Backend rejected itinerary item'), findsOneWidget);
+
+      // Clear SnackBar before testing delete failure
+      ScaffoldMessenger.of(tester.element(find.byType(TripDetailScreen)))
+          .clearSnackBars();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 3. Delete itinerary item failure shows SnackBar even when trip != null
+      final deleteItemBtn = find.byTooltip('Xóa hoạt động').first;
+      await tester.ensureVisible(deleteItemBtn);
+      await tester.tap(deleteItemBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byKey(const Key('trip_itinerary_error_snackbar')), findsOneWidget);
+      expect(find.textContaining('Backend rejected delete item'), findsOneWidget);
+
+      ScaffoldMessenger.of(tester.element(find.byType(TripDetailScreen)))
+          .clearSnackBars();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 4. Delete entire trip when canPop() is false navigates to /trips cleanly
+      await tester.tap(find.byTooltip('Xóa chuyến đi'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Xóa').last);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TripListScreen), findsOneWidget);
+    });
+
+    testWidgets(
+      'GAP-14: opening and canceling _handleGenerateAiPlan dialog with focused input produces zero FlutterErrors',
+      (tester) async {
+        final errors = <FlutterErrorDetails>[];
+        final prevOnError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          errors.add(details);
+        };
+        addTearDown(() => FlutterError.onError = prevOnError);
+
+        final fakeRepo = FakeTripRepository();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [tripRepositoryProvider.overrideWithValue(fakeRepo)],
+            child: const MaterialApp(
+              home: TripDetailScreen(tripId: 'trip_1'),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        final aiBtn = find.text('Lập lịch trình bằng AI');
+        await tester.ensureVisible(aiBtn);
+        await tester.tap(aiBtn);
+        await tester.pumpAndSettle();
+
+        final promptInput = find.byKey(const Key('trip_ai_plan_prompt_input'));
+        expect(promptInput, findsOneWidget);
+        await tester.tap(promptInput);
+        await tester.enterText(promptInput, 'Ưu tiên hải sản Hạ Long');
+        await tester.pump();
+
+        await tester.tap(find.byKey(const Key('trip_ai_plan_cancel_button')));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pumpAndSettle();
+
+        expect(errors, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'GAP-15: _AddItinerarySheet on 360x640 with viewInsets bottom 300, focused input, and validation error produces zero FlutterErrors',
+      (tester) async {
+        final errors = <FlutterErrorDetails>[];
+        final prevOnError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          errors.add(details);
+        };
+        addTearDown(() => FlutterError.onError = prevOnError);
+
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          tester.view.resetViewInsets();
+        });
+
+        final fakeRepo = FakeTripRepository();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [tripRepositoryProvider.overrideWithValue(fakeRepo)],
+            child: const MaterialApp(
+              home: TripDetailScreen(tripId: 'trip_1'),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        final addBtn = find.text('Thêm hoạt động');
+        await tester.ensureVisible(addBtn.first);
+        await tester.tap(addBtn.first);
+        await tester.pumpAndSettle();
+
+        final activityInput =
+            find.byKey(const Key('trip_add_item_activity_input'));
+        expect(activityInput, findsOneWidget);
+
+        // Focus activity input and simulate soft keyboard opening (viewInsets.bottom = 300)
+        await tester.tap(activityInput);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pumpAndSettle();
+
+        expect(
+          MediaQuery.of(tester.element(activityInput)).viewInsets.bottom,
+          300,
+        );
+
+        // Trigger validation error (_dialogError != null) while keyboard viewInsets is open
+        final submitBtn = find.byKey(const Key('trip_add_item_submit_button'));
+        await tester.ensureVisible(submitBtn);
+        await tester.tap(submitBtn);
+        await tester.pumpAndSettle();
+
+        FlutterError.onError = prevOnError;
+        expect(
+          find.byKey(const Key('trip_add_item_dialog_error')),
+          findsOneWidget,
+        );
+        expect(errors, isEmpty);
+      },
+    );
   });
 }

@@ -7,23 +7,28 @@ class PlaceModel {
   final String? address;
   final double? latitude;
   final double? longitude;
+
   /// null = no rating available (never shown as 0 or a default).
   final double? rating;
   final int reviewCount;
   final String? coverImage;
+  final List<String> images;
   final String? categoryName;
   final String? categoryIcon;
   final String? categoryColor;
+  final String? destinationId;
   final String? destinationName;
   final bool isVerified;
   final int provenanceCount;
   final double? distanceKm;
 
-  // Place Detail (TASK 08) — all null when the backend has no factual data.
+  // Place Detail (TASK 08) & Wave C Enrichment — null/empty when unavailable.
   final String? openingHours;
   final String? website;
   final String? phone;
   final PlaceSourceInfo? source;
+  final PlaceEnrichmentMeta? enrichmentMeta;
+  final List<PlaceReviewModel> reviews;
 
   const PlaceModel({
     required this.id,
@@ -36,9 +41,11 @@ class PlaceModel {
     this.rating,
     this.reviewCount = 0,
     this.coverImage,
+    this.images = const [],
     this.categoryName,
     this.categoryIcon,
     this.categoryColor,
+    this.destinationId,
     this.destinationName,
     this.isVerified = false,
     this.provenanceCount = 0,
@@ -47,18 +54,35 @@ class PlaceModel {
     this.website,
     this.phone,
     this.source,
+    this.enrichmentMeta,
+    this.reviews = const [],
   });
 
   /// Parse from GET /places response item (Prisma-formatted with relations).
   factory PlaceModel.fromJson(Map<String, dynamic> json) {
     final category = json['category'] as Map<String, dynamic>?;
     final destination = json['destination'] as Map<String, dynamic>?;
+    final rawImages = json['images'];
+    final parsedImages = rawImages is List
+        ? rawImages
+            .whereType<String>()
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : const <String>[];
+    final rawReviews = json['reviews'];
+    final parsedReviews = rawReviews is List
+        ? rawReviews
+            .whereType<Map<String, dynamic>>()
+            .map(PlaceReviewModel.fromJson)
+            .toList()
+        : const <PlaceReviewModel>[];
 
     return PlaceModel(
       id: json['id'] as String,
       name: json['name'] as String,
       nameEn: json['nameEn'] as String?,
-      description: json['description'] as String?,
+      description: _nonBlank(json['description']),
       address: json['address'] as String?,
       latitude: (json['latitude'] as num?)?.toDouble(),
       longitude: (json['longitude'] as num?)?.toDouble(),
@@ -67,13 +91,16 @@ class PlaceModel {
           (json['_count'] != null
               ? ((json['_count'] as Map)['reviews'] as num?)?.toInt() ?? 0
               : 0),
-      coverImage: json['coverImage'] ?? json['cover_image'] as String?,
-      categoryName: category?['name'] as String? ??
-          json['categoryName'] as String?,
+      coverImage: _nonBlank(json['coverImage'] ?? json['cover_image']),
+      images: parsedImages,
+      categoryName:
+          category?['name'] as String? ?? json['categoryName'] as String?,
       categoryIcon: category?['icon'] as String?,
       categoryColor: category?['color'] as String?,
-      destinationName: destination?['name'] as String? ??
-          json['destinationName'] as String?,
+      destinationId:
+          destination?['id'] as String? ?? json['destinationId'] as String?,
+      destinationName:
+          destination?['name'] as String? ?? json['destinationName'] as String?,
       isVerified: json['isVerified'] as bool? ?? false,
       provenanceCount: (json['provenanceCount'] as num?)?.toInt() ?? 0,
       distanceKm: (json['distanceKm'] as num?)?.toDouble(),
@@ -83,6 +110,11 @@ class PlaceModel {
       source: json['source'] is Map<String, dynamic>
           ? PlaceSourceInfo.fromJson(json['source'] as Map<String, dynamic>)
           : null,
+      enrichmentMeta: json['enrichmentMeta'] is Map<String, dynamic>
+          ? PlaceEnrichmentMeta.fromJson(
+              json['enrichmentMeta'] as Map<String, dynamic>)
+          : null,
+      reviews: parsedReviews,
     );
   }
 
@@ -102,7 +134,45 @@ class PlaceModel {
 
   /// Address exactly as served by the API, or the honest unavailable text.
   /// Never composed from name/destination — shared by preview sheet and detail screen.
-  String get addressDisplay => hasAddress ? address!.trim() : addressUnavailableText;
+  String get addressDisplay =>
+      hasAddress ? address!.trim() : addressUnavailableText;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (nameEn != null) 'nameEn': nameEn,
+        if (description != null) 'description': description,
+        if (address != null) 'address': address,
+        if (latitude != null) 'latitude': latitude,
+        if (longitude != null) 'longitude': longitude,
+        if (rating != null) 'rating': rating,
+        'reviewCount': reviewCount,
+        if (coverImage != null) 'coverImage': coverImage,
+        if (images.isNotEmpty) 'images': images,
+        if (categoryName != null ||
+            categoryIcon != null ||
+            categoryColor != null)
+          'category': {
+            if (categoryName != null) 'name': categoryName,
+            if (categoryIcon != null) 'icon': categoryIcon,
+            if (categoryColor != null) 'color': categoryColor,
+          },
+        if (destinationId != null || destinationName != null)
+          'destination': {
+            if (destinationId != null) 'id': destinationId,
+            if (destinationName != null) 'name': destinationName,
+          },
+        'isVerified': isVerified,
+        'provenanceCount': provenanceCount,
+        if (distanceKm != null) 'distanceKm': distanceKm,
+        if (openingHours != null) 'openingHours': openingHours,
+        if (website != null) 'website': website,
+        if (phone != null) 'phone': phone,
+        if (source != null) 'source': source!.toJson(),
+        if (enrichmentMeta != null) 'enrichmentMeta': enrichmentMeta!.toJson(),
+        if (reviews.isNotEmpty)
+          'reviews': reviews.map((r) => r.toJson()).toList(),
+      };
 }
 
 /// Provenance of a place (OpenStreetMap). Only present for verified places.
@@ -130,4 +200,100 @@ class PlaceSourceInfo {
       attribution: json['attribution'] as String?,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'sourceId': sourceId,
+        'canonicalUrl': canonicalUrl,
+        if (license != null) 'license': license,
+        if (attribution != null) 'attribution': attribution,
+      };
+}
+
+/// Optional license & attribution metadata for curated Wikimedia/Wikipedia enrichment.
+class PlaceEnrichmentMeta {
+  final String? descriptionSourceUrl;
+  final String? descriptionLicense;
+  final String? firstImageLicense;
+  final String? firstImageArtist;
+
+  const PlaceEnrichmentMeta({
+    this.descriptionSourceUrl,
+    this.descriptionLicense,
+    this.firstImageLicense,
+    this.firstImageArtist,
+  });
+
+  factory PlaceEnrichmentMeta.fromJson(Map<String, dynamic> json) {
+    final attrs = json['imageAttributions'];
+    Map<String, dynamic>? firstAttr;
+    if (attrs is List && attrs.isNotEmpty && attrs.first is Map) {
+      firstAttr = Map<String, dynamic>.from(attrs.first as Map);
+    }
+    return PlaceEnrichmentMeta(
+      descriptionSourceUrl: json['descriptionSourceUrl'] as String?,
+      descriptionLicense: json['descriptionLicense'] as String?,
+      firstImageLicense: firstAttr?['license'] as String?,
+      firstImageArtist: firstAttr?['artist'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        if (descriptionSourceUrl != null)
+          'descriptionSourceUrl': descriptionSourceUrl,
+        if (descriptionLicense != null)
+          'descriptionLicense': descriptionLicense,
+        if (firstImageLicense != null || firstImageArtist != null)
+          'imageAttributions': [
+            {
+              if (firstImageLicense != null) 'license': firstImageLicense,
+              if (firstImageArtist != null) 'artist': firstImageArtist,
+            },
+          ],
+      };
+}
+
+/// Verified traveler review parsed from public `GET /places/:id` or `/reviews`.
+class PlaceReviewModel {
+  final String id;
+  final double rating;
+  final String content;
+  final String authorName;
+  final DateTime? createdAt;
+
+  const PlaceReviewModel({
+    required this.id,
+    required this.rating,
+    required this.content,
+    required this.authorName,
+    this.createdAt,
+  });
+
+  factory PlaceReviewModel.fromJson(Map<String, dynamic> json) {
+    final user = json['user'] as Map<String, dynamic>?;
+    final profile = user?['profile'] as Map<String, dynamic>?;
+    final rawName = (profile?['displayName'] as String?)?.trim();
+    return PlaceReviewModel(
+      id: json['id'] as String? ?? '',
+      rating: (json['rating'] as num?)?.toDouble() ?? 0.0,
+      content: json['content'] as String? ?? '',
+      authorName:
+          (rawName != null && rawName.isNotEmpty) ? rawName : 'Du khách GoMate',
+      createdAt: json['createdAt'] is String
+          ? DateTime.tryParse(json['createdAt'] as String)
+          : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'rating': rating,
+        'content': content,
+        'user': {
+          'profile': {
+            'displayName': authorName,
+          },
+        },
+        if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
+      };
 }

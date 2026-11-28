@@ -4,43 +4,255 @@ enum TravelStyle { backpacker, budget, comfort, luxury }
 
 enum TripStatus { draft, planned, ongoing, completed, cancelled }
 
+/// Formats VND integer with dot thousands separator (e.g. 80000 -> '80.000').
+String formatDotVndAmount(int amount) {
+  final raw = (amount < 0 ? 0 : amount).toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < raw.length; i++) {
+    if (i > 0 && (raw.length - i) % 3 == 0) {
+      buf.write('.');
+    }
+    buf.write(raw[i]);
+  }
+  return buf.toString();
+}
+
+/// Builds C4-compliant budget summary text avoiding false remaining-surplus claims when prices are unknown.
+String formatC4BudgetSummary({
+  required int knownCostTotal,
+  required int unknownCostCount,
+  int? totalBudget,
+  bool isOverBudget = false,
+}) {
+  final knownStr = '${formatDotVndAmount(knownCostTotal)}đ';
+  if (unknownCostCount > 0) {
+    if (isOverBudget && totalBudget != null && totalBudget > 0) {
+      final over = (knownCostTotal - totalBudget).abs();
+      return 'Đã biết $knownStr; còn khoản chưa xác minh (vượt ít nhất ${formatDotVndAmount(over)}đ)';
+    }
+    return 'Đã biết $knownStr; còn khoản chưa xác minh';
+  }
+  return 'Chi phí ước tính $knownStr';
+}
+
+class CostProvenanceBreakdownModel {
+  final int verifiedPlaceCostTotal;
+  final int verifiedPlaceCostItemCount;
+  final int verifiedFreeItemCount;
+  final int unverifiedAiEstimatedCostTotal;
+  final int unverifiedAiEstimatedItemCount;
+  final int unknownCostItemCount;
+
+  const CostProvenanceBreakdownModel({
+    this.verifiedPlaceCostTotal = 0,
+    this.verifiedPlaceCostItemCount = 0,
+    this.verifiedFreeItemCount = 0,
+    this.unverifiedAiEstimatedCostTotal = 0,
+    this.unverifiedAiEstimatedItemCount = 0,
+    this.unknownCostItemCount = 0,
+  });
+
+  factory CostProvenanceBreakdownModel.fromJson(Map<String, dynamic> json) {
+    return CostProvenanceBreakdownModel(
+      verifiedPlaceCostTotal:
+          (json['verifiedPlaceCostTotal'] as num?)?.toInt() ?? 0,
+      verifiedPlaceCostItemCount:
+          (json['verifiedPlaceCostItemCount'] as num?)?.toInt() ?? 0,
+      verifiedFreeItemCount:
+          (json['verifiedFreeItemCount'] as num?)?.toInt() ?? 0,
+      unverifiedAiEstimatedCostTotal:
+          (json['unverifiedAiEstimatedCostTotal'] as num?)?.toInt() ?? 0,
+      unverifiedAiEstimatedItemCount:
+          (json['unverifiedAiEstimatedItemCount'] as num?)?.toInt() ?? 0,
+      unknownCostItemCount:
+          (json['unknownCostItemCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// Formats provenance summary line with middle-dot (` · `) separators, e.g.:
+/// `Đã xác minh 80.000đ · Tạm tính 120.000đ · 1 khoản chưa biết giá`.
+String formatC4ProvenanceSummary({
+  required CostProvenanceBreakdownModel breakdown,
+  int? unknownCostCountOverride,
+  int? totalBudget,
+  bool isOverBudget = false,
+  int? knownCostTotal,
+}) {
+  final segments = <String>[];
+  if (breakdown.verifiedPlaceCostItemCount > 0) {
+    if (breakdown.verifiedPlaceCostTotal == 0 &&
+        breakdown.verifiedFreeItemCount > 0) {
+      segments.pushIfNotEmpty('Đã xác minh 0đ (miễn phí)');
+    } else {
+      segments.pushIfNotEmpty(
+        'Đã xác minh ${formatDotVndAmount(breakdown.verifiedPlaceCostTotal)}đ',
+      );
+    }
+  }
+  if (breakdown.unverifiedAiEstimatedItemCount > 0) {
+    segments.pushIfNotEmpty(
+      'Tạm tính ${formatDotVndAmount(breakdown.unverifiedAiEstimatedCostTotal)}đ',
+    );
+  }
+  final effectiveUnknown =
+      unknownCostCountOverride ?? breakdown.unknownCostItemCount;
+  if (effectiveUnknown > 0) {
+    segments.pushIfNotEmpty('$effectiveUnknown khoản chưa biết giá');
+  }
+  final base = segments.isNotEmpty ? segments.join(' · ') : 'Tạm tính 0đ';
+  if (isOverBudget &&
+      totalBudget != null &&
+      totalBudget > 0 &&
+      knownCostTotal != null &&
+      knownCostTotal > totalBudget) {
+    final over = knownCostTotal - totalBudget;
+    return effectiveUnknown > 0
+        ? '$base (vượt ngân sách ít nhất ${formatDotVndAmount(over)}đ)'
+        : '$base (vượt ngân sách ${formatDotVndAmount(over)}đ)';
+  }
+  return base;
+}
+
+extension _StringListPush on List<String> {
+  void pushIfNotEmpty(String value) {
+    if (value.isNotEmpty) add(value);
+  }
+}
+
+class AiPlanRequestOptions {
+  final String? additionalPrompt;
+  final int? partySize;
+  final String? partyDescription;
+  final String? timeWindowStart;
+  final String? timeWindowEnd;
+  final int? budgetOverride;
+  final List<String>? interestsOverride;
+
+  const AiPlanRequestOptions({
+    this.additionalPrompt,
+    this.partySize,
+    this.partyDescription,
+    this.timeWindowStart,
+    this.timeWindowEnd,
+    this.budgetOverride,
+    this.interestsOverride,
+  });
+
+  Map<String, dynamic> toJson() => {
+        if (additionalPrompt != null && additionalPrompt!.trim().isNotEmpty)
+          'additionalPrompt': additionalPrompt!.trim(),
+        if (partySize != null && partySize! > 0) 'partySize': partySize,
+        if (partyDescription != null && partyDescription!.trim().isNotEmpty)
+          'partyDescription': partyDescription!.trim(),
+        if (timeWindowStart != null && timeWindowStart!.trim().isNotEmpty)
+          'timeWindowStart': timeWindowStart!.trim(),
+        if (timeWindowEnd != null && timeWindowEnd!.trim().isNotEmpty)
+          'timeWindowEnd': timeWindowEnd!.trim(),
+        if (budgetOverride != null && budgetOverride! >= 0)
+          'budgetOverride': budgetOverride,
+        if (interestsOverride != null && interestsOverride!.isNotEmpty)
+          'interestsOverride': interestsOverride,
+      };
+}
+
+/// Formats start and end times so both endpoints are visible when present.
+String? formatItineraryTimeRange(String? startTime, String? endTime) {
+  final s = startTime?.trim();
+  final e = endTime?.trim();
+  final hasStart = s != null && s.isNotEmpty;
+  final hasEnd = e != null && e.isNotEmpty;
+  if (hasStart && hasEnd) {
+    return '$s - $e';
+  }
+  if (hasStart) {
+    return s;
+  }
+  if (hasEnd) {
+    return 'Đến $e';
+  }
+  return null;
+}
+
 class ItineraryItemModel {
   final String id;
   final String itineraryId;
   final String? placeId;
+  final String? placeName;
+  final String? placeAddress;
   final int orderIndex;
   final String? startTime;
   final String? endTime;
   final String activity;
   final String? notes;
   final int? estimatedCost;
+  final String? costStatus;
+  final String? costBadgeVi;
+  final bool isVerifiedFree;
+  final bool costSourceVerified;
   final String? transportMode;
 
   const ItineraryItemModel({
     required this.id,
     required this.itineraryId,
     this.placeId,
+    this.placeName,
+    this.placeAddress,
     required this.orderIndex,
     this.startTime,
     this.endTime,
     required this.activity,
     this.notes,
     this.estimatedCost,
+    this.costStatus,
+    this.costBadgeVi,
+    this.isVerifiedFree = false,
+    this.costSourceVerified = false,
     this.transportMode,
   });
 
   factory ItineraryItemModel.fromJson(Map<String, dynamic> json) {
+    final place = json['place'] as Map<String, dynamic>?;
     return ItineraryItemModel(
       id: json['id'] as String? ?? '',
       itineraryId: json['itineraryId'] as String? ?? '',
-      placeId: json['placeId'] as String?,
+      placeId: (json['placeId'] as String?) ?? (place?['id'] as String?),
+      placeName: place?['name'] as String?,
+      placeAddress: place?['address'] as String?,
       orderIndex: json['orderIndex'] as int? ?? 1,
       startTime: json['startTime'] as String?,
       endTime: json['endTime'] as String?,
       activity: json['activity'] as String? ?? '',
       notes: json['notes'] as String?,
-      estimatedCost: json['estimatedCost'] as int?,
+      estimatedCost: (json['estimatedCost'] as num?)?.toInt(),
+      costStatus: json['costStatus'] as String?,
+      costBadgeVi: json['costBadgeVi'] as String?,
+      isVerifiedFree: json['isVerifiedFree'] as bool? ?? false,
+      costSourceVerified: json['costSourceVerified'] as bool? ?? false,
       transportMode: json['transportMode'] as String?,
+    );
+  }
+
+  ItineraryItemModel copyWith({
+    int? orderIndex,
+  }) {
+    return ItineraryItemModel(
+      id: id,
+      itineraryId: itineraryId,
+      placeId: placeId,
+      placeName: placeName,
+      placeAddress: placeAddress,
+      orderIndex: orderIndex ?? this.orderIndex,
+      startTime: startTime,
+      endTime: endTime,
+      activity: activity,
+      notes: notes,
+      estimatedCost: estimatedCost,
+      costStatus: costStatus,
+      costBadgeVi: costBadgeVi,
+      isVerifiedFree: isVerifiedFree,
+      costSourceVerified: costSourceVerified,
+      transportMode: transportMode,
     );
   }
 }
@@ -68,11 +280,59 @@ class ItineraryModel {
       id: json['id'] as String? ?? '',
       tripId: json['tripId'] as String? ?? '',
       dayNumber: json['dayNumber'] as int? ?? 1,
-      date: json['date'] != null ? DateTime.tryParse(json['date'] as String) : null,
+      date: json['date'] != null
+          ? DateTime.tryParse(json['date'] as String)
+          : null,
       title: json['title'] as String?,
       items: rawItems
           .map((i) => ItineraryItemModel.fromJson(i as Map<String, dynamic>))
           .toList(),
+    );
+  }
+
+  ItineraryModel copyWith({
+    List<ItineraryItemModel>? items,
+  }) {
+    return ItineraryModel(
+      id: id,
+      tripId: tripId,
+      dayNumber: dayNumber,
+      date: date,
+      title: title,
+      items: items ?? this.items,
+    );
+  }
+}
+
+class TripMemberSummaryModel {
+  final String userId;
+  final String role;
+  final String displayName;
+  final String? email;
+
+  const TripMemberSummaryModel({
+    required this.userId,
+    required this.role,
+    required this.displayName,
+    this.email,
+  });
+
+  factory TripMemberSummaryModel.fromJson(Map<String, dynamic> json) {
+    final user = json['user'] as Map<String, dynamic>?;
+    final profile = user?['profile'] as Map<String, dynamic>?;
+    final email = user?['email'] as String?;
+    final rawName = profile?['displayName'] as String?;
+    final fallbackName = (email != null && email.contains('@'))
+        ? email.split('@').first
+        : 'Thành viên';
+    return TripMemberSummaryModel(
+      userId:
+          (json['userId'] as String?) ?? (user?['id'] as String?) ?? '',
+      role: json['role'] as String? ?? 'member',
+      displayName: (rawName != null && rawName.trim().isNotEmpty)
+          ? rawName.trim()
+          : fallbackName,
+      email: email,
     );
   }
 }
@@ -92,7 +352,10 @@ class TripModel {
   final List<String> interests;
   final String status;
   final List<ItineraryModel> itineraries;
+  final List<TripMemberSummaryModel> members;
   final int memberCount;
+  final String? costSummaryText;
+  final CostProvenanceBreakdownModel? costProvenanceBreakdown;
 
   const TripModel({
     required this.id,
@@ -109,13 +372,23 @@ class TripModel {
     this.interests = const [],
     this.status = 'DRAFT',
     this.itineraries = const [],
+    this.members = const [],
     this.memberCount = 1,
+    this.costSummaryText,
+    this.costProvenanceBreakdown,
   });
 
   factory TripModel.fromJson(Map<String, dynamic> json) {
     final dest = json['destination'] as Map<String, dynamic>?;
     final rawItin = json['itineraries'] as List<dynamic>? ?? [];
+    final rawMembers = json['members'] as List<dynamic>? ?? [];
+    final parsedMembers = rawMembers
+        .whereType<Map<String, dynamic>>()
+        .map(TripMemberSummaryModel.fromJson)
+        .toList();
     final counts = json['_count'] as Map<String, dynamic>?;
+    final rawBreakdown =
+        json['costProvenanceBreakdown'] as Map<String, dynamic>?;
 
     return TripModel(
       id: json['id'] as String? ?? '',
@@ -141,7 +414,13 @@ class TripModel {
       itineraries: rawItin
           .map((i) => ItineraryModel.fromJson(i as Map<String, dynamic>))
           .toList(),
-      memberCount: counts?['members'] as int? ?? 1,
+      members: parsedMembers,
+      memberCount: counts?['members'] as int? ??
+          (parsedMembers.isNotEmpty ? parsedMembers.length : 1),
+      costSummaryText: json['costSummaryText'] as String?,
+      costProvenanceBreakdown: rawBreakdown != null
+          ? CostProvenanceBreakdownModel.fromJson(rawBreakdown)
+          : null,
     );
   }
 
@@ -163,12 +442,6 @@ class TripModel {
 }
 
 /// Central TripContext abstraction.
-/// Designed for future consumption by:
-/// - AI Travel Agent
-/// - Recommendation Engine
-/// - Booking Flow
-/// - Companion Matching
-/// - Safety Check-ins
 class TripContext {
   final String tripId;
   final String destination;
@@ -291,6 +564,7 @@ class AddItineraryItemRequest {
   final String? notes;
   final int? estimatedCost;
   final String? transportMode;
+  final String? clientRequestId;
 
   const AddItineraryItemRequest({
     required this.dayNumber,
@@ -301,6 +575,7 @@ class AddItineraryItemRequest {
     this.notes,
     this.estimatedCost,
     this.transportMode,
+    this.clientRequestId,
   });
 
   Map<String, dynamic> toJson() => {
@@ -313,7 +588,94 @@ class AddItineraryItemRequest {
         if (estimatedCost != null) 'estimatedCost': estimatedCost,
         if (transportMode != null && transportMode!.isNotEmpty)
           'transportMode': transportMode,
+        if (clientRequestId != null && clientRequestId!.isNotEmpty)
+          'clientRequestId': clientRequestId,
       };
+}
+
+class ReorderItineraryItemEntry {
+  final String itemId;
+  final int orderIndex;
+
+  const ReorderItineraryItemEntry({
+    required this.itemId,
+    required this.orderIndex,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'itemId': itemId,
+        'orderIndex': orderIndex,
+      };
+}
+
+class ReorderItineraryRequest {
+  final int? dayNumber;
+  final List<ReorderItineraryItemEntry> items;
+
+  const ReorderItineraryRequest({
+    this.dayNumber,
+    required this.items,
+  });
+
+  Map<String, dynamic> toJson() => {
+        if (dayNumber != null) 'dayNumber': dayNumber,
+        'items': items.map((e) => e.toJson()).toList(),
+      };
+}
+
+class ItineraryScheduleViolationModel {
+  final String code;
+  final String reasonCode;
+  final int dayNumber;
+  final int orderIndex;
+  final int? conflictingOrderIndex;
+  final String activity;
+  final String? placeId;
+  final String? placeName;
+  final String? startTime;
+  final String? endTime;
+  final String? openingHours;
+  final String message;
+
+  const ItineraryScheduleViolationModel({
+    required this.code,
+    this.reasonCode = '',
+    required this.dayNumber,
+    required this.orderIndex,
+    this.conflictingOrderIndex,
+    required this.activity,
+    this.placeId,
+    this.placeName,
+    this.startTime,
+    this.endTime,
+    this.openingHours,
+    required this.message,
+  });
+
+  factory ItineraryScheduleViolationModel.fromJson(Map<String, dynamic> json) {
+    return ItineraryScheduleViolationModel(
+      code: json['code'] as String? ?? 'SCHEDULE_VIOLATION',
+      reasonCode: (json['reasonCode'] as String?) ??
+          (json['reason_code'] as String?) ??
+          '',
+      dayNumber:
+          (json['dayNumber'] as int?) ?? (json['day_number'] as int?) ?? 1,
+      orderIndex:
+          (json['orderIndex'] as int?) ?? (json['order_index'] as int?) ?? 1,
+      conflictingOrderIndex: (json['conflictingOrderIndex'] as int?) ??
+          (json['conflicting_order_index'] as int?),
+      activity: json['activity'] as String? ?? '',
+      placeId: (json['placeId'] as String?) ?? (json['place_id'] as String?),
+      placeName:
+          (json['placeName'] as String?) ?? (json['place_name'] as String?),
+      startTime:
+          (json['startTime'] as String?) ?? (json['start_time'] as String?),
+      endTime: (json['endTime'] as String?) ?? (json['end_time'] as String?),
+      openingHours: (json['openingHours'] as String?) ??
+          (json['opening_hours'] as String?),
+      message: json['message'] as String? ?? 'Vi phạm ràng buộc lịch trình',
+    );
+  }
 }
 
 class AiPlanItemModel {
@@ -321,47 +683,85 @@ class AiPlanItemModel {
   final String? startTime;
   final String? endTime;
   final String activity;
+  final String? placeId;
   final String? placeName;
   final String? notes;
-  final int estimatedCost;
+  final int? estimatedCost;
+  final String? costStatus;
+  final String? costBadgeVi;
+  final bool isVerifiedFree;
+  final bool costSourceVerified;
   final String? transportMode;
+  final String openingHoursStatus;
+  final List<ItineraryScheduleViolationModel> violations;
 
   const AiPlanItemModel({
     required this.orderIndex,
     this.startTime,
     this.endTime,
     required this.activity,
+    this.placeId,
     this.placeName,
     this.notes,
-    this.estimatedCost = 0,
+    this.estimatedCost,
+    this.costStatus,
+    this.costBadgeVi,
+    this.isVerifiedFree = false,
+    this.costSourceVerified = false,
     this.transportMode,
+    this.openingHoursStatus = 'UNKNOWN',
+    this.violations = const [],
   });
 
+  bool get isCostKnown => estimatedCost != null;
+
+  String get effectiveCostStatus =>
+      costStatus ?? (estimatedCost != null ? 'KNOWN' : 'UNKNOWN');
+
   factory AiPlanItemModel.fromJson(Map<String, dynamic> json) {
+    final rawViolations = json['violations'] as List<dynamic>? ?? const [];
+    final parsedCost = (json['estimatedCost'] as num?)?.toInt();
     return AiPlanItemModel(
       orderIndex: json['orderIndex'] as int? ?? 1,
       startTime: json['startTime'] as String?,
       endTime: json['endTime'] as String?,
       activity: json['activity'] as String? ?? '',
+      placeId: json['placeId'] as String?,
       placeName: json['placeName'] as String?,
       notes: json['notes'] as String?,
-      estimatedCost: json['estimatedCost'] as int? ?? 0,
+      estimatedCost: parsedCost,
+      costStatus: json['costStatus'] as String? ??
+          (parsedCost != null ? 'KNOWN' : 'UNKNOWN'),
+      costBadgeVi: json['costBadgeVi'] as String?,
+      isVerifiedFree: json['isVerifiedFree'] as bool? ?? false,
+      costSourceVerified: json['costSourceVerified'] as bool? ?? false,
       transportMode: json['transportMode'] as String?,
+      openingHoursStatus: json['openingHoursStatus'] as String? ?? 'UNKNOWN',
+      violations: rawViolations
+          .whereType<Map<String, dynamic>>()
+          .map(ItineraryScheduleViolationModel.fromJson)
+          .toList(),
     );
   }
 
   Map<String, dynamic> toBulkItemJson() {
-    final effectiveNotes = placeName != null
-        ? (notes != null ? '$notes ($placeName)' : placeName)
-        : notes;
+    final hasResolvedPlaceId = placeId != null && placeId!.trim().isNotEmpty;
+    final effectiveNotes = hasResolvedPlaceId
+        ? notes
+        : (placeName != null
+            ? (notes != null ? '$notes ($placeName)' : placeName)
+            : notes);
     return {
       'orderIndex': orderIndex,
       'activity': activity,
-      if (startTime != null) 'startTime': startTime,
-      if (endTime != null) 'endTime': endTime,
-      if (effectiveNotes != null) 'notes': effectiveNotes,
+      if (startTime != null && startTime!.isNotEmpty) 'startTime': startTime,
+      if (endTime != null && endTime!.isNotEmpty) 'endTime': endTime,
+      if (hasResolvedPlaceId) 'placeId': placeId!.trim(),
+      if (effectiveNotes != null && effectiveNotes.isNotEmpty)
+        'notes': effectiveNotes,
       'estimatedCost': estimatedCost,
-      if (transportMode != null) 'transportMode': transportMode,
+      if (transportMode != null && transportMode!.isNotEmpty)
+        'transportMode': transportMode,
     };
   }
 }
@@ -371,6 +771,7 @@ class AiPlanDayModel {
   final String? date;
   final String title;
   final int dayCost;
+  final int unknownCostItemCount;
   final List<AiPlanItemModel> items;
 
   const AiPlanDayModel({
@@ -378,52 +779,135 @@ class AiPlanDayModel {
     this.date,
     required this.title,
     this.dayCost = 0,
+    this.unknownCostItemCount = 0,
     this.items = const [],
   });
 
+  int get effectiveUnknownCostCount => unknownCostItemCount > 0
+      ? unknownCostItemCount
+      : items.where((i) => i.estimatedCost == null).length;
+
   factory AiPlanDayModel.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'] as List<dynamic>? ?? [];
+    final parsedItems = rawItems
+        .map((i) => AiPlanItemModel.fromJson(i as Map<String, dynamic>))
+        .toList();
     return AiPlanDayModel(
       dayNumber: json['dayNumber'] as int? ?? 1,
       date: json['date'] as String?,
-      title: json['title'] as String? ?? 'Ngay ${json['dayNumber'] ?? 1}',
+      title: json['title'] as String? ?? 'Ngày ${json['dayNumber'] ?? 1}',
       dayCost: json['dayCost'] as int? ?? 0,
-      items: rawItems
-          .map((i) => AiPlanItemModel.fromJson(i as Map<String, dynamic>))
-          .toList(),
+      unknownCostItemCount: json['unknownCostItemCount'] as int? ??
+          parsedItems.where((i) => i.estimatedCost == null).length,
+      items: parsedItems,
     );
   }
 
-  Map<String, dynamic> toBulkDayJson() => {
-        'dayNumber': dayNumber,
-        if (date != null) 'date': date,
-        'title': title,
-        'items': items.map((i) => i.toBulkItemJson()).toList(),
-      };
+  static final RegExp _isoCalendarDateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  String? get normalizedIsoDate {
+    final raw = date?.trim();
+    if (raw == null || raw.isEmpty || !_isoCalendarDateRe.hasMatch(raw)) {
+      return null;
+    }
+    return DateTime.tryParse(raw) != null ? raw : null;
+  }
+
+  Map<String, dynamic> toBulkDayJson() {
+    final validDate = normalizedIsoDate;
+    return {
+      'dayNumber': dayNumber,
+      if (validDate != null) 'date': validDate,
+      'title': title,
+      'items': items.map((i) => i.toBulkItemJson()).toList(),
+    };
+  }
 }
 
 class BudgetAnalysisModel {
   final int? totalBudget;
   final int estimatedCost;
+  final int? _knownCostTotal;
+  final int unknownCostItemCount;
+  final String? _costStatus;
+  final bool? _hasSufficientBudgetBasis;
   final String currency;
   final bool isOverBudget;
-  final int variance;
+  final int? variance;
+  final String? summaryText;
+  final CostProvenanceBreakdownModel? costProvenanceBreakdown;
 
   const BudgetAnalysisModel({
     this.totalBudget,
     this.estimatedCost = 0,
+    int? knownCostTotal,
+    this.unknownCostItemCount = 0,
+    String? costStatus,
+    bool? hasSufficientBudgetBasis,
     this.currency = 'VND',
     this.isOverBudget = false,
-    this.variance = 0,
-  });
+    this.variance,
+    this.summaryText,
+    this.costProvenanceBreakdown,
+  })  : _knownCostTotal = knownCostTotal,
+        _costStatus = costStatus,
+        _hasSufficientBudgetBasis = hasSufficientBudgetBasis;
+
+  int get knownCostTotal => _knownCostTotal ?? estimatedCost;
+
+  String get costStatus =>
+      _costStatus ??
+      (unknownCostItemCount > 0 ? 'PARTIAL_UNKNOWN' : 'COMPLETE');
+
+  bool get hasSufficientBudgetBasis =>
+      _hasSufficientBudgetBasis ??
+      (totalBudget != null && totalBudget! > 0 && unknownCostItemCount == 0);
+
+  String? resolveSummaryLine({required int unknownCostCount}) {
+    if (summaryText != null && summaryText!.trim().isNotEmpty) {
+      return summaryText!.trim();
+    }
+    if (costProvenanceBreakdown != null) {
+      return formatC4ProvenanceSummary(
+        breakdown: costProvenanceBreakdown!,
+        unknownCostCountOverride: unknownCostCount,
+        totalBudget: totalBudget,
+        isOverBudget: isOverBudget,
+        knownCostTotal: knownCostTotal,
+      );
+    }
+    if (unknownCostCount > 0) {
+      return formatC4BudgetSummary(
+        knownCostTotal: knownCostTotal,
+        unknownCostCount: unknownCostCount,
+        totalBudget: totalBudget,
+        isOverBudget: isOverBudget,
+      );
+    }
+    return null;
+  }
 
   factory BudgetAnalysisModel.fromJson(Map<String, dynamic> json) {
+    final totalBudget = (json['totalBudget'] as num?)?.toInt();
+    final estimated = (json['estimatedCost'] as num?)?.toInt() ?? 0;
+    final known = (json['knownCostTotal'] as num?)?.toInt() ?? estimated;
+    final unknownCount = (json['unknownCostItemCount'] as num?)?.toInt() ?? 0;
+    final rawBreakdown =
+        json['costProvenanceBreakdown'] as Map<String, dynamic>?;
     return BudgetAnalysisModel(
-      totalBudget: json['totalBudget'] as int?,
-      estimatedCost: json['estimatedCost'] as int? ?? 0,
+      totalBudget: totalBudget,
+      estimatedCost: estimated,
+      knownCostTotal: known,
+      unknownCostItemCount: unknownCount,
+      costStatus: json['costStatus'] as String?,
+      hasSufficientBudgetBasis: json['hasSufficientBudgetBasis'] as bool?,
       currency: json['currency'] as String? ?? 'VND',
       isOverBudget: json['isOverBudget'] as bool? ?? false,
-      variance: json['variance'] as int? ?? 0,
+      variance: (json['variance'] as num?)?.toInt(),
+      summaryText: json['summaryText'] as String?,
+      costProvenanceBreakdown: rawBreakdown != null
+          ? CostProvenanceBreakdownModel.fromJson(rawBreakdown)
+          : null,
     );
   }
 }
@@ -436,6 +920,9 @@ class AiPlanPreviewModel {
   final String bestTimeToVisit;
   final List<String> generalTips;
   final BudgetAnalysisModel budgetAnalysis;
+  final List<ItineraryScheduleViolationModel> scheduleViolations;
+  final bool? _hasScheduleViolations;
+  final bool? _canApply;
   final List<AiPlanDayModel> days;
 
   const AiPlanPreviewModel({
@@ -446,12 +933,24 @@ class AiPlanPreviewModel {
     required this.bestTimeToVisit,
     this.generalTips = const [],
     required this.budgetAnalysis,
+    this.scheduleViolations = const [],
+    bool? hasScheduleViolations,
+    bool? canApply,
     this.days = const [],
-  });
+  })  : _hasScheduleViolations = hasScheduleViolations,
+        _canApply = canApply;
+
+  bool get hasScheduleViolations =>
+      _hasScheduleViolations ??
+      (scheduleViolations.isNotEmpty ||
+          days.any((d) => d.items.any((i) => i.violations.isNotEmpty)));
+
+  bool get canApply => _canApply ?? !hasScheduleViolations;
 
   factory AiPlanPreviewModel.fromJson(Map<String, dynamic> json) {
     final rawTips = json['generalTips'] as List<dynamic>? ?? [];
     final rawDays = json['days'] as List<dynamic>? ?? [];
+    final rawViolations = json['scheduleViolations'] as List<dynamic>? ?? [];
 
     return AiPlanPreviewModel(
       tripId: json['tripId'] as String? ?? '',
@@ -464,15 +963,25 @@ class AiPlanPreviewModel {
           ? BudgetAnalysisModel.fromJson(
               json['budgetAnalysis'] as Map<String, dynamic>)
           : const BudgetAnalysisModel(),
+      scheduleViolations: rawViolations
+          .whereType<Map<String, dynamic>>()
+          .map(ItineraryScheduleViolationModel.fromJson)
+          .toList(),
+      hasScheduleViolations: json['hasScheduleViolations'] as bool?,
+      canApply: json['canApply'] as bool?,
       days: rawDays
           .map((d) => AiPlanDayModel.fromJson(d as Map<String, dynamic>))
           .toList(),
     );
   }
 
-  BulkSaveItineraryRequest toBulkSaveRequest({bool replaceExisting = true}) {
+  BulkSaveItineraryRequest toBulkSaveRequest({
+    bool replaceExisting = true,
+    String? clientRequestId,
+  }) {
     return BulkSaveItineraryRequest(
       replaceExisting: replaceExisting,
+      clientRequestId: clientRequestId,
       days: days.map((d) => d.toBulkDayJson()).toList(),
     );
   }
@@ -480,15 +989,19 @@ class AiPlanPreviewModel {
 
 class BulkSaveItineraryRequest {
   final bool replaceExisting;
+  final String? clientRequestId;
   final List<Map<String, dynamic>> days;
 
   const BulkSaveItineraryRequest({
     this.replaceExisting = true,
+    this.clientRequestId,
     required this.days,
   });
 
   Map<String, dynamic> toJson() => {
         'replaceExisting': replaceExisting,
+        if (clientRequestId != null && clientRequestId!.trim().isNotEmpty)
+          'clientRequestId': clientRequestId!.trim(),
         'days': days,
       };
 }

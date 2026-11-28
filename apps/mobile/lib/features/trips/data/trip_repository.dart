@@ -93,21 +93,48 @@ class TripRepository {
     await _dio.delete('/trips/$tripId/itinerary/$itemId');
   }
 
+  /// PUT /trips/:id/itinerary/reorder — Persist reordered itinerary sequence (WP-TRIP-01)
+  Future<TripModel> reorderItineraryItems(
+    String tripId,
+    ReorderItineraryRequest request,
+  ) async {
+    final response = await _dio.put(
+      '/trips/$tripId/itinerary/reorder',
+      data: request.toJson(),
+    );
+    final data = response.data;
+    if (data is Map<String, dynamic> && data['data'] is Map<String, dynamic>) {
+      return TripModel.fromJson(data['data'] as Map<String, dynamic>);
+    }
+    throw DioException(
+      requestOptions: response.requestOptions,
+      response: response,
+      error: 'Failed to reorder itinerary items',
+    );
+  }
+
   /// POST /trips/:id/ai-plan — Generate AI plan preview
   Future<AiPlanPreviewModel> generateAiPlan(
     String tripId, {
     String? prompt,
+    AiPlanRequestOptions? options,
   }) async {
+    final payload = options != null
+        ? options.toJson()
+        : <String, dynamic>{
+            if (prompt != null && prompt.isNotEmpty) 'additionalPrompt': prompt,
+          };
+    final reqId =
+        'c4_preview_${tripId}_${DateTime.now().microsecondsSinceEpoch}';
     final response = await _dio.post(
       '/trips/$tripId/ai-plan',
-      data: {
-        if (prompt != null && prompt.isNotEmpty) 'additionalPrompt': prompt,
-      },
-      // Real LLM planning takes ~30 s; global timeout is 15 s. Stay above the
-      // NestJS->FastAPI timeout (60 s) so server errors surface instead of timeouts.
+      data: payload,
+      // Real LLM planning + transient 503 retry can take 35-65 s. Stay above the
+      // NestJS->FastAPI timeout (95 s) so server errors surface cleanly for retry.
       options: Options(
-        sendTimeout: const Duration(seconds: 75),
-        receiveTimeout: const Duration(seconds: 75),
+        headers: {'X-Request-Id': reqId},
+        sendTimeout: const Duration(seconds: 105),
+        receiveTimeout: const Duration(seconds: 105),
       ),
     );
     final data = response.data;
@@ -126,11 +153,18 @@ class TripRepository {
   /// POST /trips/:id/itinerary/bulk — Atomic bulk save itinerary
   Future<TripModel> bulkSaveItinerary(
     String tripId,
-    BulkSaveItineraryRequest request,
-  ) async {
+    BulkSaveItineraryRequest request, {
+    String? idempotencyKey,
+  }) async {
+    final effectiveKey = idempotencyKey?.trim().isNotEmpty == true
+        ? idempotencyKey!.trim()
+        : request.clientRequestId?.trim();
     final response = await _dio.post(
       '/trips/$tripId/itinerary/bulk',
       data: request.toJson(),
+      options: effectiveKey != null && effectiveKey.isNotEmpty
+          ? Options(headers: {'Idempotency-Key': effectiveKey})
+          : null,
     );
     final data = response.data;
     if (data is Map<String, dynamic> && data['data'] is Map<String, dynamic>) {
