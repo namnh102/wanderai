@@ -141,6 +141,37 @@ describe('AI Proxy Security & Fail-Closed Contract (PROD-AI-RAG-04)', () => {
       expect(decoded.sid).toBe('s1');
     });
 
+    it('forwards optional place_id and place_name to /chat when active POI context is provided', async () => {
+      mockedAxios.post.mockResolvedValueOnce({
+        data: {
+          reply: 'Thông tin Bảo tàng Quảng Ninh.',
+          session_id: 's-poi',
+          sources: ['https://baotangthuvienquangninh.vn/vi'],
+          retrieval_status: 'ok',
+        },
+      } as unknown as Awaited<ReturnType<typeof axios.post>>);
+
+      const result = await controller.chat(
+        {
+          message: 'Giá vé thế nào?',
+          session_id: 's-poi',
+          place_id: '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+          place_name: 'Bảo tàng Quảng Ninh',
+        },
+        { id: 'user-alice' },
+      );
+
+      expect(result.sources).toEqual(['https://baotangthuvienquangninh.vn/vi']);
+      const [, body] = mockedAxios.post.mock.calls[0];
+      expect(body).toEqual({
+        message: 'Giá vé thế nào?',
+        session_id: 's-poi',
+        user_id: 'user-alice',
+        place_id: '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+        place_name: 'Bảo tàng Quảng Ninh',
+      });
+    });
+
     it.each([403, 429, 502, 503])(
       'propagates upstream HTTP %i with formatted string detail via formatUpstreamDetail',
       async (statusCode) => {

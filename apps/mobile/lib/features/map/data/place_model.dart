@@ -28,6 +28,7 @@ class PlaceModel {
   final String? phone;
   final PlaceSourceInfo? source;
   final PlaceEnrichmentMeta? enrichmentMeta;
+  final PlaceOperationalProvenance? operationalProvenance;
   final List<PlaceReviewModel> reviews;
 
   const PlaceModel({
@@ -55,6 +56,7 @@ class PlaceModel {
     this.phone,
     this.source,
     this.enrichmentMeta,
+    this.operationalProvenance,
     this.reviews = const [],
   });
 
@@ -114,6 +116,11 @@ class PlaceModel {
           ? PlaceEnrichmentMeta.fromJson(
               json['enrichmentMeta'] as Map<String, dynamic>)
           : null,
+      operationalProvenance:
+          json['operationalProvenance'] is Map<String, dynamic>
+              ? PlaceOperationalProvenance.fromJson(
+                  json['operationalProvenance'] as Map<String, dynamic>)
+              : null,
       reviews: parsedReviews,
     );
   }
@@ -170,6 +177,8 @@ class PlaceModel {
         if (phone != null) 'phone': phone,
         if (source != null) 'source': source!.toJson(),
         if (enrichmentMeta != null) 'enrichmentMeta': enrichmentMeta!.toJson(),
+        if (operationalProvenance != null)
+          'operationalProvenance': operationalProvenance!.toJson(),
         if (reviews.isNotEmpty)
           'reviews': reviews.map((r) => r.toJson()).toList(),
       };
@@ -295,5 +304,110 @@ class PlaceReviewModel {
           },
         },
         if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
+      };
+}
+
+class PlaceMissingFieldItem {
+  final String field;
+  final String label;
+  final String status;
+  final String reason;
+
+  const PlaceMissingFieldItem({
+    required this.field,
+    required this.label,
+    required this.status,
+    required this.reason,
+  });
+
+  factory PlaceMissingFieldItem.fromJson(Map<String, dynamic> json) {
+    return PlaceMissingFieldItem(
+      field: json['field'] as String? ?? '',
+      label: json['label'] as String? ?? '',
+      status: json['status'] as String? ?? 'chưa xác minh',
+      reason: json['reason'] as String? ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'field': field,
+        'label': label,
+        'status': status,
+        'reason': reason,
+      };
+}
+
+class PlaceOperationalProvenance {
+  final String checkedDate;
+  final String checkedDateDisplay;
+  final String primarySourceName;
+  final String primarySourceUrl;
+  final List<String> corroboratingUrls;
+  final String ticketPriceStatus;
+  final String? ticketPriceSummary;
+  final String? ticketTiers;
+  final String openingHoursStatus;
+  final String? openingHoursSummary;
+  final String? openingHoursNote;
+  final List<PlaceMissingFieldItem> missingOrUnverifiedFields;
+
+  const PlaceOperationalProvenance({
+    required this.checkedDate,
+    required this.checkedDateDisplay,
+    required this.primarySourceName,
+    required this.primarySourceUrl,
+    this.corroboratingUrls = const [],
+    this.ticketPriceStatus = 'unverified',
+    this.ticketPriceSummary,
+    this.ticketTiers,
+    this.openingHoursStatus = 'unverified',
+    this.openingHoursSummary,
+    this.openingHoursNote,
+    this.missingOrUnverifiedFields = const [],
+  });
+
+  factory PlaceOperationalProvenance.fromJson(Map<String, dynamic> json) {
+    final rawCorroborating = json['corroboratingUrls'];
+    final rawMissing = json['missingOrUnverifiedFields'];
+    return PlaceOperationalProvenance(
+      checkedDate: json['checkedDate'] as String? ?? '',
+      checkedDateDisplay: json['checkedDateDisplay'] as String? ??
+          (json['checkedDate'] as String? ?? ''),
+      primarySourceName: json['primarySourceName'] as String? ?? '',
+      primarySourceUrl: json['primarySourceUrl'] as String? ?? '',
+      corroboratingUrls: rawCorroborating is List
+          ? rawCorroborating.map((e) => e.toString()).toList()
+          : const [],
+      ticketPriceStatus: json['ticketPriceStatus'] as String? ?? 'unverified',
+      ticketPriceSummary: PlaceModel._nonBlank(json['ticketPriceSummary']),
+      ticketTiers: PlaceModel._nonBlank(json['ticketTiers']),
+      openingHoursStatus: json['openingHoursStatus'] as String? ?? 'unverified',
+      openingHoursSummary: PlaceModel._nonBlank(json['openingHoursSummary']),
+      openingHoursNote: PlaceModel._nonBlank(json['openingHoursNote']),
+      missingOrUnverifiedFields: rawMissing is List
+          ? rawMissing
+              .whereType<Map<String, dynamic>>()
+              .map(PlaceMissingFieldItem.fromJson)
+              .toList()
+          : const [],
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'checkedDate': checkedDate,
+        'checkedDateDisplay': checkedDateDisplay,
+        'primarySourceName': primarySourceName,
+        'primarySourceUrl': primarySourceUrl,
+        'corroboratingUrls': corroboratingUrls,
+        'ticketPriceStatus': ticketPriceStatus,
+        if (ticketPriceSummary != null)
+          'ticketPriceSummary': ticketPriceSummary,
+        if (ticketTiers != null) 'ticketTiers': ticketTiers,
+        'openingHoursStatus': openingHoursStatus,
+        if (openingHoursSummary != null)
+          'openingHoursSummary': openingHoursSummary,
+        if (openingHoursNote != null) 'openingHoursNote': openingHoursNote,
+        'missingOrUnverifiedFields':
+            missingOrUnverifiedFields.map((e) => e.toJson()).toList(),
       };
 }

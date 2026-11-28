@@ -11,6 +11,11 @@ from pydantic import BaseModel
 
 from app.security.internal_auth import InternalPrincipal, require_internal_principal
 from app.services.chat_llm import LLMProviderError, SessionOwnershipError, gemini_provider
+from app.services.lo1_poi_provenance import (
+    build_active_place_grounding,
+    enforce_poi_grounding_guardrails,
+    resolve_target_place_selection,
+)
 from app.services.rag import RAGService, RetrievalResult, RetrievalStatus
 from app.tools.calculate_budget import CalculateBudgetTool
 from app.tools.get_weather import GetWeatherTool
@@ -30,6 +35,8 @@ class ChatRequest(BaseModel):
     message: str
     session_id: Optional[str] = None
     user_id: Optional[str] = None
+    place_id: Optional[str] = None
+    place_name: Optional[str] = None
 
 
 class ToolCallLog(BaseModel):
@@ -52,6 +59,18 @@ class ChatResponse(BaseModel):
 
 
 _rag_service: Optional[RAGService] = None
+_session_active_place: Dict[tuple[str, str], Dict[str, Optional[str]]] = {}
+_MAX_SESSION_PLACE_ENTRIES = 500
+
+
+def _bind_session_place(
+    user_id: str, session_id: str, selection: Dict[str, Optional[str]]
+) -> None:
+    key = (user_id, session_id)
+    if key not in _session_active_place and len(_session_active_place) >= _MAX_SESSION_PLACE_ENTRIES:
+        oldest_key = next(iter(_session_active_place))
+        _session_active_place.pop(oldest_key, None)
+    _session_active_place[key] = dict(selection)
 
 
 async def retrieve_grounding(message: str) -> RetrievalResult:
@@ -314,8 +333,57 @@ async def chat(
         )
 
     session_id = normalized_req_sid or str(uuid.uuid4())
+    session_place_key = (principal.user_id, session_id)
+    prior_place = _session_active_place.get(session_place_key)
+    resolved_selection = resolve_target_place_selection(
+        request.message,
+        explicit_place_id=request.place_id,
+        explicit_place_name=request.place_name,
+        session_place=prior_place,
+    )
+    place_dossier: Optional[Dict[str, Any]] = None
+    if resolved_selection:
+        prior_pid = (prior_place or {}).get("place_id")
+        prior_pname = (prior_place or {}).get("place_name")
+        new_pid = resolved_selection.get("place_id")
+        new_pname = resolved_selection.get("place_name")
+        switched_place = bool(
+            prior_place
+            and (
+                (prior_pid and new_pid and prior_pid != new_pid)
+                or (not prior_pid and prior_pname and new_pname and prior_pname.lower() != new_pname.lower())
+            )
+        )
+        switched_from_name = prior_pname if switched_place else None
+        if switched_place:
+            # Wipe prior POI turns from LLM memory on the same session_id so old prices/sources never bleed
+            try:
+                gemini_provider.clear_session(session_id, user_id=principal.user_id)
+            except SessionOwnershipError as exc:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Không có quyền truy cập phiên trò chuyện này.",
+                ) from exc
 
-    raw_grounding = await retrieve_grounding(request.message)
+        place_dossier = await build_active_place_grounding(
+            resolved_selection,
+            switched_from_place_name=switched_from_name,
+        )
+        _bind_session_place(
+            principal.user_id,
+            session_id,
+            {
+                "place_id": (place_dossier or {}).get("place_id") or new_pid,
+                "place_name": (place_dossier or {}).get("place_name") or new_pname,
+            },
+        )
+
+    rag_query = (
+        f"{place_dossier['place_name']}: {request.message}"
+        if (place_dossier and place_dossier["place_name"].lower() not in request.message.lower())
+        else request.message
+    )
+    raw_grounding = await retrieve_grounding(rag_query)
     grounding = _normalize_retrieval_result(raw_grounding)
 
     if grounding.status == "error":
@@ -326,11 +394,31 @@ async def chat(
 
     context = grounding.context if grounding.status == "ok" else ""
     sources = list(grounding.sources) if grounding.status == "ok" else []
+    effective_retrieval_status: RetrievalStatus = grounding.status
+
+    if place_dossier is not None:
+        context = (
+            f"{place_dossier['context_block']}\n\n{context}"
+            if context
+            else place_dossier["context_block"]
+        )
+        for src_url in place_dossier["sources"]:
+            if src_url not in sources:
+                sources.append(src_url)
+        if sources:
+            effective_retrieval_status = "ok"
+
+    # Skip redundant destination-only tool calls when answering grounded POI dossier questions
+    active_tools = (
+        [t for t in _TOOLS if t.name != "search_places"]
+        if place_dossier is not None
+        else _TOOLS
+    )
 
     try:
         result = await gemini_provider.chat_with_tools(
             message=build_grounded_message(request.message, context),
-            tools=_TOOLS,
+            tools=active_tools,
             session_id=session_id,
             user_id=principal.user_id,
         )
@@ -350,6 +438,7 @@ async def chat(
         request.message, raw_reply
     )
     reply = enforce_c4_chat_budget_presentation(raw_reply, planning_context)
+    reply = enforce_poi_grounding_guardrails(request.message, reply, place_dossier)
     raw_tool_calls = result.get("tool_calls", [])
 
     tool_logs = [
@@ -368,7 +457,7 @@ async def chat(
         tools_used=tools_used,
         tool_calls=tool_logs,
         sources=sources,
-        retrieval_status=grounding.status,
+        retrieval_status=effective_retrieval_status,
         can_plan_trip=can_plan_trip,
         planning_context=planning_context,
     )
@@ -396,6 +485,7 @@ async def clear_chat(
 
     try:
         gemini_provider.clear_session(session_id, user_id=principal.user_id)
+        _session_active_place.pop((principal.user_id, normalized_path_sid), None)
     except SessionOwnershipError as exc:
         raise HTTPException(
             status_code=403,

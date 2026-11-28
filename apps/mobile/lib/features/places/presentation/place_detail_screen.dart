@@ -431,6 +431,9 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
         final prompt = dest != null && dest.isNotEmpty
             ? 'Gợi ý thông tin và lịch trình ghé thăm ${place.name} tại $dest.'
             : 'Gợi ý thông tin và lịch trình ghé thăm ${place.name}.';
+        ref
+            .read(chatProvider.notifier)
+            .selectPlaceForChat(place.id, placeName: place.name);
         ref.read(pendingChatPromptProvider.notifier).state = prompt;
         context.go('/ai');
       },
@@ -885,6 +888,16 @@ class PlaceDetailView extends StatelessWidget {
                               ),
                           ],
                         ),
+                        if (uniqueReviews.isEmpty && place.reviewCount == 0) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Hiện chưa có đánh giá của khách trong dữ liệu.',
+                            key: const Key('place_detail_no_reviews_notice'),
+                            style: AppTypography.bodyS.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
                         if (uniqueReviews.isNotEmpty) ...[
                           const Divider(height: AppSpacing.md),
                           for (final rev in uniqueReviews.take(5))
@@ -936,9 +949,163 @@ class PlaceDetailView extends StatelessWidget {
                     icon: Icons.schedule,
                     title: 'Giờ mở cửa',
                     child: hasHours
-                        ? Text(place.openingHours!, style: AppTypography.bodyM)
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                place.openingHours!,
+                                style: AppTypography.bodyM,
+                              ),
+                              if (place.operationalProvenance != null) ...[
+                                if (place.operationalProvenance!
+                                        .openingHoursNote !=
+                                    null) ...[
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    place.operationalProvenance!
+                                        .openingHoursNote!,
+                                    style: AppTypography.bodyS.copyWith(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  'Nguồn: ${place.operationalProvenance!.primarySourceName} · Ngày kiểm tra: ${place.operationalProvenance!.checkedDateDisplay}',
+                                  key: const Key(
+                                      'place_detail_opening_hours_provenance'),
+                                  style: AppTypography.bodyS.copyWith(
+                                    color: AppColors.textTertiary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          )
                         : const _Unavailable('Chưa có thông tin giờ mở cửa.'),
                   ),
+
+                  // ── Ticket price & Operational provenance (Lô 16 curated evidence) ──
+                  if (place.operationalProvenance != null) ...[
+                    _Section(
+                      icon: Icons.confirmation_number_outlined,
+                      title: 'Giá vé & Chi phí',
+                      child: place.operationalProvenance!.ticketPriceSummary !=
+                              null
+                          ? Column(
+                              key: const Key('place_detail_pricing_section'),
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  place.operationalProvenance!
+                                      .ticketPriceSummary!,
+                                  style: AppTypography.bodyM.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (place.operationalProvenance!.ticketTiers !=
+                                    null) ...[
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    place.operationalProvenance!.ticketTiers!,
+                                    style: AppTypography.bodyS.copyWith(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  'Nguồn: ${place.operationalProvenance!.primarySourceName} · Ngày kiểm tra: ${place.operationalProvenance!.checkedDateDisplay}',
+                                  key: const Key(
+                                      'place_detail_pricing_provenance'),
+                                  style: AppTypography.bodyS.copyWith(
+                                    color: AppColors.textTertiary,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : const _Unavailable(
+                              'Chưa xác minh: Chưa có thông tin giá vé chính thức trong dữ liệu.',
+                            ),
+                    ),
+                    if (place.operationalProvenance!.missingOrUnverifiedFields
+                        .isNotEmpty)
+                      _Section(
+                        icon: Icons.info_outline,
+                        title: 'Khoản còn thiếu / Chưa xác minh',
+                        child: Column(
+                          key: const Key('place_detail_missing_fields_section'),
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var i = 0;
+                                i <
+                                    place.operationalProvenance!
+                                        .missingOrUnverifiedFields.length;
+                                i++) ...[
+                              if (i > 0) const Divider(height: AppSpacing.md),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.warning
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: AppRadius.smRadius,
+                                      border: Border.all(
+                                        color: AppColors.warning
+                                            .withValues(alpha: 0.4),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      place
+                                          .operationalProvenance!
+                                          .missingOrUnverifiedFields[i]
+                                          .status,
+                                      style: AppTypography.bodyS.copyWith(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          place
+                                              .operationalProvenance!
+                                              .missingOrUnverifiedFields[i]
+                                              .label,
+                                          style: AppTypography.bodyM.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          place
+                                              .operationalProvenance!
+                                              .missingOrUnverifiedFields[i]
+                                              .reason,
+                                          style: AppTypography.bodyS.copyWith(
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ],
 
                   // ── Contact (only what exists) ──
                   if (hasContact)
@@ -1095,6 +1262,35 @@ class PlaceDetailView extends StatelessWidget {
                                   style: AppTypography.bodyS
                                       .copyWith(color: AppColors.textTertiary),
                                 ),
+                              if (place.operationalProvenance != null) ...[
+                                const Divider(height: AppSpacing.md),
+                                Text(
+                                  'Nguồn vận hành chính thức: ${place.operationalProvenance!.primarySourceName}',
+                                  key: const Key(
+                                      'place_detail_official_source_label'),
+                                  style: AppTypography.bodyM.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                _LinkRow(
+                                  key: const Key(
+                                      'place_detail_official_source_url'),
+                                  icon: Icons.open_in_new,
+                                  text: place.operationalProvenance!
+                                      .primarySourceUrl,
+                                  onTap: () => onOpenUrl(
+                                    place.operationalProvenance!
+                                        .primarySourceUrl,
+                                  ),
+                                ),
+                                Text(
+                                  'Ngày kiểm tra: ${place.operationalProvenance!.checkedDateDisplay} (${place.operationalProvenance!.checkedDate})',
+                                  key: const Key('place_detail_checked_date'),
+                                  style: AppTypography.bodyS.copyWith(
+                                    color: AppColors.textTertiary,
+                                  ),
+                                ),
+                              ],
                             ],
                           )
                         : const _Unavailable(

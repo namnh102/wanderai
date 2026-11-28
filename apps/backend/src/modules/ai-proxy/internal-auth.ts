@@ -206,10 +206,24 @@ export class AiChatProxyService extends AiProxyService {
     };
   }
 
-  override async chat(message: string, sessionId?: string, userId?: string) {
+  override async chat(
+    message: string,
+    sessionId?: string,
+    userId?: string,
+    placeId?: string,
+    placeName?: string,
+  ) {
     const normalizedSessionId =
       typeof sessionId === 'string' && sessionId.trim().length > 0
         ? sessionId.trim()
+        : undefined;
+    const normalizedPlaceId =
+      typeof placeId === 'string' && placeId.trim().length > 0
+        ? placeId.trim()
+        : undefined;
+    const normalizedPlaceName =
+      typeof placeName === 'string' && placeName.trim().length > 0
+        ? placeName.trim()
         : undefined;
     const rawTimeout = Number(
       this.internalConfigService.get('AI_CHAT_TIMEOUT_MS', '90000'),
@@ -231,6 +245,8 @@ export class AiChatProxyService extends AiProxyService {
           message,
           session_id: normalizedSessionId,
           user_id: userId?.trim(),
+          ...(normalizedPlaceId ? { place_id: normalizedPlaceId } : {}),
+          ...(normalizedPlaceName ? { place_name: normalizedPlaceName } : {}),
         },
         {
           timeout: chatTimeoutMs,

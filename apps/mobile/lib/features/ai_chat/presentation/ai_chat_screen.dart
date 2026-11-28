@@ -41,7 +41,6 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         TextPosition(offset: _textController.text.length),
       );
       ref.read(pendingChatPromptProvider.notifier).state = null;
-      _focusNode.requestFocus();
     }
   }
 
@@ -142,6 +141,73 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           maxWidth: 720.0,
           child: Column(
             children: [
+              if (chatState.activePlaceName != null &&
+                  chatState.activePlaceName!.isNotEmpty)
+                Container(
+                  key: const Key('ai_chat_active_place_banner'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryContainer.withValues(alpha: 0.45),
+                    border: const Border(
+                      bottom: BorderSide(color: AppColors.border),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.place_outlined,
+                            size: 16,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: Text(
+                              'Đang hỏi về: ${chatState.activePlaceName!}',
+                              style: AppTypography.bodyS.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('ai_chat_clear_active_place'),
+                            icon: const Icon(Icons.close, size: 16),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            tooltip: 'Bỏ chọn địa điểm',
+                            onPressed: () {
+                              ref
+                                  .read(chatProvider.notifier)
+                                  .selectPlaceForChat(null);
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          _buildSuggestionChip(
+                            'Khách từng đi đánh giá nơi này thế nào?',
+                          ),
+                          _buildSuggestionChip(
+                            'Giá vé và giờ mở cửa theo nguồn nào?',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               // Message List or Empty State
               Expanded(
                 child: chatState.messages.isEmpty
@@ -718,6 +784,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           return 'Wikivoyage: $title';
         }
         return 'Wikivoyage';
+      }
+      if (uri.host.contains('baotangthuvienquangninh.vn')) {
+        return 'Bảo tàng – Thư viện Quảng Ninh';
+      }
+      if (uri.host.contains('halongbay.com.vn')) {
+        return 'BQL Vịnh Hạ Long (${uri.host})';
       }
       return uri.host.isNotEmpty ? uri.host : url;
     } catch (_) {
