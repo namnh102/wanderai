@@ -6,6 +6,7 @@ import * as path from 'path';
 import { AiProxyService } from '../ai-proxy/ai-proxy.service';
 
 import { osmAddress, osmAddressSql, osmOpeningHours, osmPhone, osmTag, osmWebsite } from './osm-tags';
+import { buildPlaceOperationalProvenance } from './lo1-poi-provenance';
 import { sanitizeDestination } from '../destinations/destination-trust';
 
 // Re-exported for backwards compatibility; canonical implementation lives in osm-tags.ts.
@@ -262,6 +263,12 @@ export class PlacesService {
 
     const trustedReviewCount = place.reviews.length;
     const enrichmentMeta = this._getPilotMetaMap().get(place.id) ?? null;
+    const resolvedPhone = osmPhone(raw);
+    const operationalProvenance = buildPlaceOperationalProvenance({
+      placeId: place.id,
+      trustedReviewCount,
+      hasPhone: Boolean(resolvedPhone),
+    });
 
     // Legacy seed prices are not backed by any authoritative dataset: never exposed publicly.
     const { priceMin: _priceMin, priceMax: _priceMax, ...publicPlace } = place;
@@ -279,8 +286,9 @@ export class PlacesService {
       description: place.description,
       openingHours: osmOpeningHours(raw) ?? place.openingHours,
       website: osmWebsite(raw),
-      phone: osmPhone(raw),
+      phone: resolvedPhone,
       enrichmentMeta,
+      operationalProvenance,
       source: osm
         ? {
             name: 'OpenStreetMap',

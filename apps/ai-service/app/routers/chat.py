@@ -11,6 +11,11 @@ from pydantic import BaseModel
 
 from app.security.internal_auth import InternalPrincipal, require_internal_principal
 from app.services.chat_llm import LLMProviderError, SessionOwnershipError, gemini_provider
+from app.services.lo1_poi_provenance import (
+    build_lo1_place_grounding,
+    enforce_poi_grounding_guardrails,
+    match_curated_lo1_place_id,
+)
 from app.services.rag import RAGService, RetrievalResult, RetrievalStatus
 from app.tools.calculate_budget import CalculateBudgetTool
 from app.tools.get_weather import GetWeatherTool
@@ -30,6 +35,8 @@ class ChatRequest(BaseModel):
     message: str
     session_id: Optional[str] = None
     user_id: Optional[str] = None
+    place_id: Optional[str] = None
+    place_name: Optional[str] = None
 
 
 class ToolCallLog(BaseModel):
@@ -52,6 +59,16 @@ class ChatResponse(BaseModel):
 
 
 _rag_service: Optional[RAGService] = None
+_session_active_place: Dict[tuple[str, str], str] = {}
+_MAX_SESSION_PLACE_ENTRIES = 500
+
+
+def _bind_session_place(user_id: str, session_id: str, place_id: str) -> None:
+    key = (user_id, session_id)
+    if key not in _session_active_place and len(_session_active_place) >= _MAX_SESSION_PLACE_ENTRIES:
+        oldest_key = next(iter(_session_active_place))
+        _session_active_place.pop(oldest_key, None)
+    _session_active_place[key] = place_id
 
 
 async def retrieve_grounding(message: str) -> RetrievalResult:
@@ -314,8 +331,25 @@ async def chat(
         )
 
     session_id = normalized_req_sid or str(uuid.uuid4())
+    session_place_key = (principal.user_id, session_id)
+    prior_place_id = _session_active_place.get(session_place_key)
+    resolved_place_id = match_curated_lo1_place_id(
+        request.message,
+        explicit_place_id=request.place_id,
+        explicit_place_name=request.place_name,
+        session_place_id=prior_place_id,
+    )
+    place_dossier: Optional[Dict[str, Any]] = None
+    if resolved_place_id:
+        _bind_session_place(principal.user_id, session_id, resolved_place_id)
+        place_dossier = await build_lo1_place_grounding(resolved_place_id)
 
-    raw_grounding = await retrieve_grounding(request.message)
+    rag_query = (
+        f"{place_dossier['place_name']}: {request.message}"
+        if (place_dossier and place_dossier["place_name"].lower() not in request.message.lower())
+        else request.message
+    )
+    raw_grounding = await retrieve_grounding(rag_query)
     grounding = _normalize_retrieval_result(raw_grounding)
 
     if grounding.status == "error":
@@ -326,11 +360,30 @@ async def chat(
 
     context = grounding.context if grounding.status == "ok" else ""
     sources = list(grounding.sources) if grounding.status == "ok" else []
+    effective_retrieval_status: RetrievalStatus = grounding.status
+
+    if place_dossier is not None:
+        context = (
+            f"{place_dossier['context_block']}\n\n{context}"
+            if context
+            else place_dossier["context_block"]
+        )
+        for src_url in place_dossier["sources"]:
+            if src_url not in sources:
+                sources.append(src_url)
+        effective_retrieval_status = "ok"
+
+    # Skip redundant destination-only tool calls when answering grounded POI dossier questions
+    active_tools = (
+        [t for t in _TOOLS if t.name != "search_places"]
+        if place_dossier is not None
+        else _TOOLS
+    )
 
     try:
         result = await gemini_provider.chat_with_tools(
             message=build_grounded_message(request.message, context),
-            tools=_TOOLS,
+            tools=active_tools,
             session_id=session_id,
             user_id=principal.user_id,
         )
@@ -350,6 +403,7 @@ async def chat(
         request.message, raw_reply
     )
     reply = enforce_c4_chat_budget_presentation(raw_reply, planning_context)
+    reply = enforce_poi_grounding_guardrails(request.message, reply, place_dossier)
     raw_tool_calls = result.get("tool_calls", [])
 
     tool_logs = [
@@ -368,7 +422,7 @@ async def chat(
         tools_used=tools_used,
         tool_calls=tool_logs,
         sources=sources,
-        retrieval_status=grounding.status,
+        retrieval_status=effective_retrieval_status,
         can_plan_trip=can_plan_trip,
         planning_context=planning_context,
     )
@@ -396,6 +450,7 @@ async def clear_chat(
 
     try:
         gemini_provider.clear_session(session_id, user_id=principal.user_id)
+        _session_active_place.pop((principal.user_id, normalized_path_sid), None)
     except SessionOwnershipError as exc:
         raise HTTPException(
             status_code=403,

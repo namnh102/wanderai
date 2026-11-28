@@ -223,4 +223,65 @@ describe('PlacesService.findAll diacritic-insensitive search & pagination', () =
       });
     }
   });
+
+  it('W07 Lô 16: findById exposes official operationalProvenance, checkedDate, verified ticket tiers, and missing-field markers for Bảo tàng Quảng Ninh while keeping reviewCount=0 and rating=null', async () => {
+    prismaMock.place.findUnique.mockResolvedValueOnce({
+      id: '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+      name: 'Bảo tàng Quảng Ninh',
+      nameEn: null,
+      description: 'Bảo tàng bên đường bao biển Trần Quốc Nghiễn.',
+      address: 'Đường Trần Quốc Nghiễn, Phường Hồng Gai, TP. Hạ Long, Quảng Ninh',
+      latitude: 20.9486771,
+      longitude: 107.0975562,
+      priceMin: 10000,
+      priceMax: 40000,
+      openingHours: 'Hàng ngày: 08:00–12:00, 13:00–17:00',
+      rating: 4.7,
+      reviewCount: 0,
+      deletedAt: null,
+      destination: { id: 'dest-hl', name: 'Hạ Long', slug: 'ha-long', province: 'Quảng Ninh' },
+      category: { id: 'cat-2', name: 'museum', icon: 'museum', color: '#607D8B' },
+      placeSources: [
+        {
+          id: 'src-osm',
+          sourceName: 'osm',
+          sourceId: 'node/5395107122',
+          confidenceScore: 1,
+          rawData: {
+            tags: {
+              'addr:street': 'Đường Trần Quốc Nghiễn',
+              'addr:suburb': 'Phường Hồng Gai',
+              'addr:city': 'TP. Hạ Long, Quảng Ninh',
+              opening_hours: 'Hàng ngày: 08:00–12:00, 13:00–17:00',
+            },
+          },
+        },
+      ],
+      reviews: [],
+    });
+
+    const detail = await placesService.findById('8f2b5a69-1293-4efe-8fc5-3a74193edd0f');
+    expect(detail.reviewCount).toBe(0);
+    expect(detail.rating).toBeNull();
+    expect(detail).not.toHaveProperty('priceMin');
+    expect(detail).not.toHaveProperty('priceMax');
+    expect(detail.operationalProvenance).toBeDefined();
+    expect(detail.operationalProvenance?.primarySourceUrl).toBe(
+      'https://baotangthuvienquangninh.vn/vi',
+    );
+    expect(detail.operationalProvenance?.checkedDate).toBe('2026-11-27');
+    expect(detail.operationalProvenance?.checkedDateDisplay).toBe('27/11/2026');
+    expect(detail.operationalProvenance?.ticketPriceSummary).toContain('40.000đ');
+    const missingFields = detail.operationalProvenance?.missingOrUnverifiedFields.map(
+      (f) => f.field,
+    );
+    expect(missingFields).toEqual(
+      expect.arrayContaining([
+        'visitor_reviews',
+        'opening_hours_evening_pilot',
+        'audio_guide_fee',
+        'phone',
+      ]),
+    );
+  });
 });

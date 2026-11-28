@@ -246,15 +246,21 @@ class ChatMessage {
 class ChatRequest {
   final String message;
   final String? sessionId;
+  final String? placeId;
+  final String? placeName;
 
   const ChatRequest({
     required this.message,
     this.sessionId,
+    this.placeId,
+    this.placeName,
   });
 
   Map<String, dynamic> toJson() => {
         'message': message,
         if (sessionId != null) 'session_id': sessionId,
+        if (placeId != null) 'place_id': placeId,
+        if (placeName != null) 'place_name': placeName,
       };
 }
 

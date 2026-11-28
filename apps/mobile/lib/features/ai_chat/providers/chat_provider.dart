@@ -29,6 +29,8 @@ class ChatState {
   final String? lastFailedMessage;
   final String? selectedTripId;
   final String? selectedTripTitle;
+  final String? activePlaceId;
+  final String? activePlaceName;
 
   const ChatState({
     this.messages = const [],
@@ -38,6 +40,8 @@ class ChatState {
     this.lastFailedMessage,
     this.selectedTripId,
     this.selectedTripTitle,
+    this.activePlaceId,
+    this.activePlaceName,
   });
 
   bool get isLoading => status == ChatStatus.loading;
@@ -51,9 +55,12 @@ class ChatState {
     String? lastFailedMessage,
     String? selectedTripId,
     String? selectedTripTitle,
+    String? activePlaceId,
+    String? activePlaceName,
     bool clearError = false,
     bool clearSessionId = false,
     bool clearSelectedTrip = false,
+    bool clearActivePlace = false,
   }) {
     return ChatState(
       messages: messages ?? this.messages,
@@ -67,6 +74,10 @@ class ChatState {
       selectedTripTitle: clearSelectedTrip
           ? null
           : (selectedTripTitle ?? this.selectedTripTitle),
+      activePlaceId:
+          clearActivePlace ? null : (activePlaceId ?? this.activePlaceId),
+      activePlaceName:
+          clearActivePlace ? null : (activePlaceName ?? this.activePlaceName),
     );
   }
 }
@@ -104,6 +115,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
       final request = ChatRequest(
         message: trimmed,
         sessionId: state.sessionId,
+        placeId: state.activePlaceId,
+        placeName: state.activePlaceName,
       );
 
       final response = await _repository.sendMessage(request);
@@ -214,6 +227,17 @@ class ChatNotifier extends StateNotifier<ChatState> {
     state = state.copyWith(
       selectedTripId: tripId.trim(),
       selectedTripTitle: tripTitle?.trim(),
+    );
+  }
+
+  void selectPlaceForChat(String? placeId, {String? placeName}) {
+    if (placeId == null || placeId.trim().isEmpty) {
+      state = state.copyWith(clearActivePlace: true);
+      return;
+    }
+    state = state.copyWith(
+      activePlaceId: placeId.trim(),
+      activePlaceName: placeName?.trim(),
     );
   }
 
