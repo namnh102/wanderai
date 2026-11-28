@@ -27,7 +27,13 @@ export class AiProxyController {
     if (!user?.id) {
       throw new UnauthorizedException('Yêu cầu đăng nhập để sử dụng AI Chat');
     }
-    return this.aiProxyService.chat(body.message, body.session_id, user.id);
+    return this.aiProxyService.chat(
+      body.message,
+      body.session_id,
+      user.id,
+      body.place_id,
+      body.place_name,
+    );
   }
 
   @Delete('chat/:sessionId')

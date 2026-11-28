@@ -20,4 +20,26 @@ export class ChatDto {
   @IsString({ message: 'session_id phải là chuỗi' })
   @MaxLength(128, { message: 'session_id tối đa 128 ký tự' })
   session_id?: string;
+
+  @ApiPropertyOptional({ description: 'ID địa điểm đang xem để giữ ngữ cảnh hỏi đáp', example: '8f2b5a69-1293-4efe-8fc5-3a74193edd0f' })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  })
+  @IsString({ message: 'place_id phải là chuỗi' })
+  @MaxLength(128, { message: 'place_id tối đa 128 ký tự' })
+  place_id?: string;
+
+  @ApiPropertyOptional({ description: 'Tên địa điểm đang xem', example: 'Bảo tàng Quảng Ninh' })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  })
+  @IsString({ message: 'place_name phải là chuỗi' })
+  @MaxLength(256, { message: 'place_name tối đa 256 ký tự' })
+  place_name?: string;
 }
