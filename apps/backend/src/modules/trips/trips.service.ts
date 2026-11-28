@@ -18,6 +18,7 @@ import { PlanTripDto } from './dto/plan-trip.dto';
 import { AiProxyService } from '../ai-proxy/ai-proxy.service';
 import {
   evaluateItineraryDays,
+  resolveEffectiveDayDateIso,
   VerifiedPlaceConstraintInfo,
 } from './itinerary-constraints.util';
 import {
@@ -1122,23 +1123,13 @@ export class TripsService {
       knownCostTotal += dayCost;
       totalUnknownCostItems += dayUnknownCostCount;
 
-      const rawDayDate = typeof day?.date === 'string' ? day.date.trim() : '';
-      const isStrictIsoDayDate =
-        /^\d{4}-\d{2}-\d{2}$/.test(rawDayDate) &&
-        !Number.isNaN(Date.parse(`${rawDayDate}T00:00:00.000Z`));
-      let normalizedDayDate: string | undefined;
-      if (isStrictIsoDayDate) {
-        normalizedDayDate = rawDayDate;
-      } else if (trip.startDate instanceof Date && !Number.isNaN(trip.startDate.getTime())) {
-        const derivedUtc = new Date(
-          Date.UTC(
-            trip.startDate.getUTCFullYear(),
-            trip.startDate.getUTCMonth(),
-            trip.startDate.getUTCDate() + Math.max(0, dayNumber - 1),
-          ),
-        );
-        normalizedDayDate = derivedUtc.toISOString().slice(0, 10);
-      }
+      // Anchor Preview day dates strictly to trip.startDate when the trip has dates;
+      // when trip.startDate is null (dateless trip), omit day.date so Preview and
+      // persisted itinerary stay 100% consistent without hallucinated or non-ISO dates.
+      const normalizedDayDate =
+        trip.startDate != null
+          ? (resolveEffectiveDayDateIso(null, trip.startDate, dayNumber) ?? undefined)
+          : undefined;
 
       return {
         dayNumber,
@@ -1425,17 +1416,25 @@ export class TripsService {
       }
 
       for (const day of dto.days) {
+        const resolvedIsoDate = resolveEffectiveDayDateIso(
+          day.date,
+          trip.startDate,
+          day.dayNumber,
+        );
+        const persistedDayDate = resolvedIsoDate
+          ? new Date(`${resolvedIsoDate}T00:00:00.000Z`)
+          : null;
         const itinerary = await tx.itinerary.upsert({
           where: { tripId_dayNumber: { tripId, dayNumber: day.dayNumber } },
           create: {
             tripId,
             dayNumber: day.dayNumber,
             title: day.title,
-            date: day.date ? new Date(day.date) : null,
+            date: persistedDayDate,
           },
           update: {
             title: day.title,
-            date: day.date ? new Date(day.date) : null,
+            date: persistedDayDate,
           },
         });
 

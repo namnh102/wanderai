@@ -1991,12 +1991,12 @@ describe('TripsService & Trip DTO Validation', () => {
       );
     });
 
-    it('normalizes non-ISO LLM day.date labels (e.g. "Ngày 1") on dateless Save-POI trips so Preview -> Apply succeeds with 201', async () => {
+    it('normalizes non-ISO or hallucinated LLM day.date on dateless Save-POI trips so Preview and persisted itinerary both stay dateless (consistent)', async () => {
       const destId = 'd1111111-1111-4111-8111-111111111111';
       const tripRes = await request(app.getHttpServer())
         .post('/trips')
         .send({
-          title: 'Chuyến Hạ Long tạo nhanh từ Lưu POI',
+          title: 'Chuyến Hạ Long tạo nhanh từ Lưu POI (chưa có ngày)',
           destinationId: destId,
         })
         .expect(201);
@@ -2005,7 +2005,7 @@ describe('TripsService & Trip DTO Validation', () => {
       const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
       aiProxy.planWithTripContext.mockResolvedValueOnce({
         destination: 'Hạ Long',
-        total_days: 1,
+        total_days: 2,
         days: [
           {
             day_number: 1,
@@ -2022,13 +2022,28 @@ describe('TripsService & Trip DTO Validation', () => {
               },
             ],
           },
+          {
+            day_number: 2,
+            // Even if LLM hallucinates an ISO date on a dateless trip, Preview must stay dateless
+            date: '2024-05-01',
+            title: 'Thưởng thức ẩm thực biển',
+            items: [
+              {
+                order_index: 1,
+                start_time: '10:30',
+                end_time: '11:30',
+                activity: 'Thưởng thức Bún bề bề Hạ Long',
+                estimated_cost: null,
+              },
+            ],
+          },
         ],
       });
 
       const previewRes = await request(app.getHttpServer())
         .post(`/trips/${tripId}/ai-plan`)
         .send({
-          additionalPrompt: 'Hai người lớn đi Hạ Long từ 09:00 đến 11:30',
+          additionalPrompt: 'Hai người lớn đi Hạ Long',
           partySize: 2,
           budgetOverride: 500000,
         })
@@ -2036,6 +2051,7 @@ describe('TripsService & Trip DTO Validation', () => {
 
       expect(previewRes.body.data.canApply).toBe(true);
       expect(previewRes.body.data.days[0].date).toBeUndefined();
+      expect(previewRes.body.data.days[1].date).toBeUndefined();
 
       await request(app.getHttpServer())
         .post(`/trips/${tripId}/itinerary/bulk`)
@@ -2059,6 +2075,112 @@ describe('TripsService & Trip DTO Validation', () => {
           })),
         })
         .expect(201);
+
+      const savedTripRes = await request(app.getHttpServer())
+        .get(`/trips/${tripId}`)
+        .expect(200);
+      expect(savedTripRes.body.data.startDate).toBeNull();
+      expect(savedTripRes.body.data.itineraries).toHaveLength(2);
+      expect(savedTripRes.body.data.itineraries[0].date).toBeNull();
+      expect(savedTripRes.body.data.itineraries[1].date).toBeNull();
+    });
+
+    it('preserves exact trip calendar dates across Preview and Apply when trip already has startDate/endDate', async () => {
+      const destId = 'd1111111-1111-4111-8111-111111111111';
+      const tripRes = await request(app.getHttpServer())
+        .post('/trips')
+        .send({
+          title: 'Chuyến Hạ Long đã chọn ngày 10-11/12/2026',
+          destinationId: destId,
+          startDate: '2026-12-10',
+          endDate: '2026-12-11',
+          totalBudget: 1500000,
+        })
+        .expect(201);
+      const tripId = tripRes.body.data.id as string;
+
+      const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 2,
+        days: [
+          {
+            day_number: 1,
+            // Even if LLM emits wrong year or non-ISO label, dated trip keeps its true Day 1 date
+            date: '2024-01-01',
+            title: 'Khám phá Bảo tàng',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:30',
+                activity: 'Tham quan Bảo tàng Quảng Ninh',
+                place_name: 'Bảo tàng Quảng Ninh',
+                estimated_cost: 80000,
+              },
+            ],
+          },
+          {
+            day_number: 2,
+            date: 'Ngày 2',
+            title: 'Dạo biển Bãi Cháy',
+            items: [
+              {
+                order_index: 1,
+                start_time: '08:30',
+                end_time: '10:00',
+                activity: 'Tắm biển Bãi Cháy',
+                estimated_cost: null,
+              },
+            ],
+          },
+        ],
+      });
+
+      const previewRes = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({ partySize: 2 })
+        .expect(201);
+
+      expect(previewRes.body.data.canApply).toBe(true);
+      expect(previewRes.body.data.days[0].date).toBe('2026-12-10');
+      expect(previewRes.body.data.days[1].date).toBe('2026-12-11');
+
+      await request(app.getHttpServer())
+        .post(`/trips/${tripId}/itinerary/bulk`)
+        .set('Idempotency-Key', 'dated-trip-apply-001')
+        .send({
+          replaceExisting: true,
+          clientRequestId: 'dated-trip-apply-001',
+          days: previewRes.body.data.days.map((d: any) => ({
+            dayNumber: d.dayNumber,
+            ...(d.date !== undefined ? { date: d.date } : {}),
+            title: d.title,
+            items: d.items.map((it: any) => ({
+              orderIndex: it.orderIndex,
+              startTime: it.startTime,
+              endTime: it.endTime,
+              activity: it.activity,
+              placeId: it.placeId,
+              notes: it.notes,
+              estimatedCost: it.estimatedCost,
+            })),
+          })),
+        })
+        .expect(201);
+
+      const savedTripRes = await request(app.getHttpServer())
+        .get(`/trips/${tripId}`)
+        .expect(200);
+      expect(String(savedTripRes.body.data.startDate).slice(0, 10)).toBe('2026-12-10');
+      expect(String(savedTripRes.body.data.endDate).slice(0, 10)).toBe('2026-12-11');
+      expect(savedTripRes.body.data.itineraries).toHaveLength(2);
+      expect(String(savedTripRes.body.data.itineraries[0].date).slice(0, 10)).toBe(
+        '2026-12-10',
+      );
+      expect(String(savedTripRes.body.data.itineraries[1].date).slice(0, 10)).toBe(
+        '2026-12-11',
+      );
     });
   });
 });
