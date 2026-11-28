@@ -13,6 +13,7 @@ from typing import Any, Callable, List, Optional
 
 from google.genai import types
 
+from app.config import settings
 from app.llm import gemini as _legacy_gemini
 from app.prompts.system_prompt import SYSTEM_PROMPT
 
@@ -409,7 +410,13 @@ class GeminiProvider:
                 gemini_tools = [types.Tool(function_declarations=declarations)]
                 tool_map = {t.name: t for t in tools}
 
-            model_name = str(_legacy_gemini._MODEL or "")
+            configured_chat_model = (
+                os.getenv("CHAT_MODEL")
+                or getattr(settings, "PLANNER_MODEL", None)
+                or _legacy_gemini._MODEL
+                or ""
+            ).strip()
+            model_name = configured_chat_model
             thinking_cfg = (
                 types.ThinkingConfig(thinking_level="MINIMAL")
                 if model_name.startswith("gemini-3")
@@ -438,8 +445,8 @@ class GeminiProvider:
                     try:
                         response = await asyncio.get_event_loop().run_in_executor(
                             None,
-                            lambda c=contents, cfg=config: _legacy_gemini._client.models.generate_content(
-                                model=_legacy_gemini._MODEL,
+                            lambda c=contents, cfg=config, m=model_name: _legacy_gemini._client.models.generate_content(
+                                model=m,
                                 contents=c,
                                 config=cfg,
                             ),

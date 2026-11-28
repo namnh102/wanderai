@@ -803,12 +803,25 @@ class AiPlanDayModel {
     );
   }
 
-  Map<String, dynamic> toBulkDayJson() => {
-        'dayNumber': dayNumber,
-        if (date != null) 'date': date,
-        'title': title,
-        'items': items.map((i) => i.toBulkItemJson()).toList(),
-      };
+  static final RegExp _isoCalendarDateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  String? get normalizedIsoDate {
+    final raw = date?.trim();
+    if (raw == null || raw.isEmpty || !_isoCalendarDateRe.hasMatch(raw)) {
+      return null;
+    }
+    return DateTime.tryParse(raw) != null ? raw : null;
+  }
+
+  Map<String, dynamic> toBulkDayJson() {
+    final validDate = normalizedIsoDate;
+    return {
+      'dayNumber': dayNumber,
+      if (validDate != null) 'date': validDate,
+      'title': title,
+      'items': items.map((i) => i.toBulkItemJson()).toList(),
+    };
+  }
 }
 
 class BudgetAnalysisModel {
