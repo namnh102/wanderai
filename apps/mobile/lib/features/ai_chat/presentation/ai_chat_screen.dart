@@ -41,7 +41,6 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         TextPosition(offset: _textController.text.length),
       );
       ref.read(pendingChatPromptProvider.notifier).state = null;
-      _focusNode.requestFocus();
     }
   }
 

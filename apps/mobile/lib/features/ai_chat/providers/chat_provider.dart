@@ -235,9 +235,18 @@ class ChatNotifier extends StateNotifier<ChatState> {
       state = state.copyWith(clearActivePlace: true);
       return;
     }
+    final normalizedId = placeId.trim();
+    final normalizedName = placeName?.trim();
+    final isSwitchingDifferentPlace =
+        state.activePlaceId != null && state.activePlaceId != normalizedId;
+    if (isSwitchingDifferentPlace) {
+      _sessionEpoch++;
+    }
     state = state.copyWith(
-      activePlaceId: placeId.trim(),
-      activePlaceName: placeName?.trim(),
+      activePlaceId: normalizedId,
+      activePlaceName: normalizedName,
+      clearSessionId: isSwitchingDifferentPlace,
+      clearError: true,
     );
   }
 

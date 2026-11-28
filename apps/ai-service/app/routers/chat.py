@@ -12,9 +12,9 @@ from pydantic import BaseModel
 from app.security.internal_auth import InternalPrincipal, require_internal_principal
 from app.services.chat_llm import LLMProviderError, SessionOwnershipError, gemini_provider
 from app.services.lo1_poi_provenance import (
-    build_lo1_place_grounding,
+    build_active_place_grounding,
     enforce_poi_grounding_guardrails,
-    match_curated_lo1_place_id,
+    resolve_target_place_selection,
 )
 from app.services.rag import RAGService, RetrievalResult, RetrievalStatus
 from app.tools.calculate_budget import CalculateBudgetTool
@@ -59,16 +59,18 @@ class ChatResponse(BaseModel):
 
 
 _rag_service: Optional[RAGService] = None
-_session_active_place: Dict[tuple[str, str], str] = {}
+_session_active_place: Dict[tuple[str, str], Dict[str, Optional[str]]] = {}
 _MAX_SESSION_PLACE_ENTRIES = 500
 
 
-def _bind_session_place(user_id: str, session_id: str, place_id: str) -> None:
+def _bind_session_place(
+    user_id: str, session_id: str, selection: Dict[str, Optional[str]]
+) -> None:
     key = (user_id, session_id)
     if key not in _session_active_place and len(_session_active_place) >= _MAX_SESSION_PLACE_ENTRIES:
         oldest_key = next(iter(_session_active_place))
         _session_active_place.pop(oldest_key, None)
-    _session_active_place[key] = place_id
+    _session_active_place[key] = dict(selection)
 
 
 async def retrieve_grounding(message: str) -> RetrievalResult:
@@ -332,17 +334,49 @@ async def chat(
 
     session_id = normalized_req_sid or str(uuid.uuid4())
     session_place_key = (principal.user_id, session_id)
-    prior_place_id = _session_active_place.get(session_place_key)
-    resolved_place_id = match_curated_lo1_place_id(
+    prior_place = _session_active_place.get(session_place_key)
+    resolved_selection = resolve_target_place_selection(
         request.message,
         explicit_place_id=request.place_id,
         explicit_place_name=request.place_name,
-        session_place_id=prior_place_id,
+        session_place=prior_place,
     )
     place_dossier: Optional[Dict[str, Any]] = None
-    if resolved_place_id:
-        _bind_session_place(principal.user_id, session_id, resolved_place_id)
-        place_dossier = await build_lo1_place_grounding(resolved_place_id)
+    if resolved_selection:
+        prior_pid = (prior_place or {}).get("place_id")
+        prior_pname = (prior_place or {}).get("place_name")
+        new_pid = resolved_selection.get("place_id")
+        new_pname = resolved_selection.get("place_name")
+        switched_place = bool(
+            prior_place
+            and (
+                (prior_pid and new_pid and prior_pid != new_pid)
+                or (not prior_pid and prior_pname and new_pname and prior_pname.lower() != new_pname.lower())
+            )
+        )
+        switched_from_name = prior_pname if switched_place else None
+        if switched_place:
+            # Wipe prior POI turns from LLM memory on the same session_id so old prices/sources never bleed
+            try:
+                gemini_provider.clear_session(session_id, user_id=principal.user_id)
+            except SessionOwnershipError as exc:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Không có quyền truy cập phiên trò chuyện này.",
+                ) from exc
+
+        place_dossier = await build_active_place_grounding(
+            resolved_selection,
+            switched_from_place_name=switched_from_name,
+        )
+        _bind_session_place(
+            principal.user_id,
+            session_id,
+            {
+                "place_id": (place_dossier or {}).get("place_id") or new_pid,
+                "place_name": (place_dossier or {}).get("place_name") or new_pname,
+            },
+        )
 
     rag_query = (
         f"{place_dossier['place_name']}: {request.message}"
@@ -371,7 +405,8 @@ async def chat(
         for src_url in place_dossier["sources"]:
             if src_url not in sources:
                 sources.append(src_url)
-        effective_retrieval_status = "ok"
+        if sources:
+            effective_retrieval_status = "ok"
 
     # Skip redundant destination-only tool calls when answering grounded POI dossier questions
     active_tools = (

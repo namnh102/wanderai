@@ -1,11 +1,14 @@
-"""Governed Lô 1 (16 POIs) provenance, verified review count, and missing-field grounding helper for Wandy Chat.
+"""Governed Lô 1 (16 POIs) & generic verified-POI provenance, review count, and place-switch isolation for Wandy Chat.
 
-Ensures that when a user asks about a POI (explicitly by name, via `place_id` from PlaceDetailScreen,
-or via follow-up pronouns such as "nơi này" within the same chat session):
-1. Visitor review questions report the exact trusted review count in PostgreSQL (`0` -> clearly states
-   there are currently no customer reviews in the data, forbidding general-knowledge opinion synthesis).
-2. Price / opening-hours / source questions state ONLY evidence-backed fields, cite the official source
-   + checked date, and explicitly mark missing or unverified items.
+Ensures that:
+1. When a user switches from POI A (e.g. Bảo tàng Quảng Ninh) to ANY POI B (whether in Lô 16 like Tháp Đồng Hồ
+   or any non-Lô-16 POI in PostgreSQL), POI B strictly overrides the active place context so zero museum prices,
+   sources, or facts bleed into Turn 2.
+2. Visitor review questions report the exact trusted review count in PostgreSQL (`0` -> clearly states
+   there are currently no customer reviews in the data).
+3. Price / opening-hours / source questions state ONLY evidence-backed fields; when a POI has no verified price,
+   Wandy explicitly states that there is no verified ticket price in the current data (never inventing 0đ or
+   reusing a previous POI's price).
 """
 
 from __future__ import annotations
@@ -265,10 +268,70 @@ _REVIEW_QUERY_RE = re.compile(
     re.IGNORECASE,
 )
 
-_PRICE_HOURS_SOURCE_QUERY_RE = re.compile(
-    r"(giá\s*vé|gia\s*ve|vé\s+vào|chi\s*phí|bao\s+nhiêu\s+tiền|giờ\s*mở\s*cửa|gio\s*mo\s*cua|mấy\s+giờ|nguồn\s+nào|theo\s+nguồn)",
+_PRICE_ONLY_QUERY_RE = re.compile(
+    r"(giá\s*vé|gia\s*ve|vé\s+vào|chi\s*phí|bao\s+nhiêu\s+tiền|vé\s+bao\s+nhiêu|giá\s+bao\s+nhiêu)",
     re.IGNORECASE,
 )
+
+_PRICE_HOURS_SOURCE_QUERY_RE = re.compile(
+    r"(giá\s*vé|gia\s*ve|vé\s+vào|chi\s*phí|bao\s+nhiêu\s+tiền|vé\s+bao\s+nhiêu|giá\s+bao\s+nhiêu|giờ\s*mở\s*cửa|gio\s*mo\s*cua|mấy\s+giờ|nguồn\s+nào|theo\s+nguồn)",
+    re.IGNORECASE,
+)
+
+
+def resolve_target_place_selection(
+    message: str,
+    explicit_place_id: Optional[str] = None,
+    explicit_place_name: Optional[str] = None,
+    session_place: Optional[Dict[str, Optional[str]]] = None,
+) -> Optional[Dict[str, Optional[str]]]:
+    """Resolve the active POI for this turn.
+
+    CRITICAL ISOLATION RULE:
+    - Whenever `explicit_place_id` or `explicit_place_name` is supplied on the request,
+      it AUTHORITATIVELY overrides `session_place` (even if the new POI is NOT in Lô 16!),
+      preventing any stale museum/previous-POI context from bleeding across a place switch.
+    - When neither explicit field is supplied, a POI name mentioned in `message` updates the context;
+      otherwise `session_place` is retained for implicit follow-up turns ("nơi này", "giá vé...").
+    """
+    exp_id = (explicit_place_id or "").strip() or None
+    exp_name = (explicit_place_name or "").strip() or None
+
+    # 1. Explicit place_id or place_name from UI ALWAYS wins over prior session_place
+    if exp_id or exp_name:
+        if exp_id and exp_id in CURATED_LO1_POI_PROVENANCE:
+            return {
+                "place_id": exp_id,
+                "place_name": CURATED_LO1_POI_PROVENANCE[exp_id]["name"],
+            }
+        if exp_name:
+            folded_exp = _fold_vi(exp_name)
+            for folded_lo1, lo1_pid in _FOLDED_NAME_TO_LO1_ID:
+                if folded_lo1 and folded_lo1 == folded_exp:
+                    return {
+                        "place_id": lo1_pid,
+                        "place_name": CURATED_LO1_POI_PROVENANCE[lo1_pid]["name"],
+                    }
+        # Non-Lô-16 POI explicitly selected by user -> return it directly, NEVER fall back to session_place!
+        return {
+            "place_id": exp_id,
+            "place_name": exp_name,
+        }
+
+    # 2. Check if message text explicitly mentions a curated Lô 16 POI
+    folded_msg = _fold_vi(message)
+    for folded_name, pid in _FOLDED_NAME_TO_LO1_ID:
+        if folded_name and folded_name in folded_msg:
+            return {
+                "place_id": pid,
+                "place_name": CURATED_LO1_POI_PROVENANCE[pid]["name"],
+            }
+
+    # 3. Implicit follow-up within the same session
+    if session_place and (session_place.get("place_id") or session_place.get("place_name")):
+        return dict(session_place)
+
+    return None
 
 
 def match_curated_lo1_place_id(
@@ -277,29 +340,22 @@ def match_curated_lo1_place_id(
     explicit_place_name: Optional[str] = None,
     session_place_id: Optional[str] = None,
 ) -> Optional[str]:
-    """Resolve active Lô 16 POI ID from explicit request fields, message text, or active session context."""
-    if explicit_place_id and explicit_place_id.strip() in CURATED_LO1_POI_PROVENANCE:
-        return explicit_place_id.strip()
-
-    folded_msg = _fold_vi(message)
-    for folded_name, pid in _FOLDED_NAME_TO_LO1_ID:
-        if folded_name and folded_name in folded_msg:
-            return pid
-
-    if explicit_place_name:
-        folded_exp = _fold_vi(explicit_place_name)
-        for folded_name, pid in _FOLDED_NAME_TO_LO1_ID:
-            if folded_name and (folded_name == folded_exp or folded_name in folded_exp):
-                return pid
-
-    if session_place_id and session_place_id in CURATED_LO1_POI_PROVENANCE:
-        return session_place_id
-
+    """Backward-compatible helper returning curated Lô 16 place_id only when target is in Lô 16."""
+    sel = resolve_target_place_selection(
+        message,
+        explicit_place_id=explicit_place_id,
+        explicit_place_name=explicit_place_name,
+        session_place={"place_id": session_place_id, "place_name": None}
+        if session_place_id
+        else None,
+    )
+    if sel and sel.get("place_id") in CURATED_LO1_POI_PROVENANCE:
+        return sel["place_id"]
     return None
 
 
 async def fetch_trusted_review_stats(place_id: str) -> Tuple[int, List[Dict[str, Any]]]:
-    """Query PostgreSQL for real trusted reviews of `place_id`. Falls back safely to (0, []) if DB unavailable in unit tests."""
+    """Query PostgreSQL for real trusted reviews of `place_id`."""
     try:
         conn = await asyncpg.connect(settings.DATABASE_URL, timeout=3.0)
         try:
@@ -318,8 +374,55 @@ async def fetch_trusted_review_stats(place_id: str) -> Tuple[int, List[Dict[str,
         return 0, []
 
 
+async def fetch_generic_place_record(
+    place_id: Optional[str],
+    place_name: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Fetch verified OSM/DB metadata for a non-Lô-16 POI from PostgreSQL."""
+    try:
+        conn = await asyncpg.connect(settings.DATABASE_URL, timeout=3.0)
+        try:
+            row = None
+            if place_id:
+                row = await conn.fetchrow(
+                    """
+                    SELECT p.id::text AS id, p.name, p.opening_hours,
+                           d.name AS destination_name,
+                           ps.source_id AS osm_source_id
+                    FROM places p
+                    LEFT JOIN destinations d ON d.id = p.destination_id
+                    LEFT JOIN place_sources ps ON ps.place_id = p.id AND ps.source_name = 'osm'
+                    WHERE p.id = $1::uuid AND p.deleted_at IS NULL
+                    LIMIT 1
+                    """,
+                    place_id,
+                )
+            elif place_name:
+                row = await conn.fetchrow(
+                    """
+                    SELECT p.id::text AS id, p.name, p.opening_hours,
+                           d.name AS destination_name,
+                           ps.source_id AS osm_source_id
+                    FROM places p
+                    LEFT JOIN destinations d ON d.id = p.destination_id
+                    LEFT JOIN place_sources ps ON ps.place_id = p.id AND ps.source_name = 'osm'
+                    WHERE lower(p.name) = lower($1) AND p.deleted_at IS NULL
+                    LIMIT 1
+                    """,
+                    place_name.strip(),
+                )
+            if not row:
+                return None
+            return dict(row)
+        finally:
+            await conn.close()
+    except Exception:
+        return None
+
+
 async def build_lo1_place_grounding(
     place_id: str,
+    switched_from_place_name: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Build structured grounding context, candidate sources, and review count for a Lô 16 POI."""
     seed = CURATED_LO1_POI_PROVENANCE.get(place_id)
@@ -336,12 +439,22 @@ async def build_lo1_place_grounding(
         )
     missing_items.extend(seed["missing_or_unverified"])
 
-    lines = [
-        f"--- [Hồ sơ dữ kiện đã kiểm chứng của địa điểm: {seed['name']} ({seed['city']})] ---",
-        f"- Nguồn chính thức: {seed['primary_source_name']} ({seed['primary_source_url']})",
-        f"- Nguồn bản đồ đối chiếu: OpenStreetMap ({seed['osm_source_url']})",
-        f"- Ngày kiểm tra dữ liệu: {checked_vi} ({seed['checked_date']})",
-    ]
+    lines: List[str] = []
+    if switched_from_place_name and switched_from_place_name != seed["name"]:
+        lines.append(
+            f"[CHUYỂN NGỮ CẢNH ĐỊA ĐIỂM: Người dùng đã chuyển từ '{switched_from_place_name}' sang địa điểm mới "
+            f"'{seed['name']}' (place_id={place_id}). Mọi từ như 'nơi này', 'ở đây', 'địa điểm này' CHỈ áp dụng cho "
+            f"'{seed['name']}'. TUYỆT ĐỐI KHÔNG dùng giá vé, giờ mở cửa hay nguồn của '{switched_from_place_name}'!]"
+        )
+
+    lines.extend(
+        [
+            f"--- [Hồ sơ dữ kiện đã kiểm chứng của địa điểm: {seed['name']} ({seed['city']})] ---",
+            f"- Nguồn chính thức: {seed['primary_source_name']} ({seed['primary_source_url']})",
+            f"- Nguồn bản đồ đối chiếu: OpenStreetMap ({seed['osm_source_url']})",
+            f"- Ngày kiểm tra dữ liệu: {checked_vi} ({seed['checked_date']})",
+        ]
+    )
     if seed["address"]:
         lines.append(f"- Địa chỉ (đã xác minh): {seed['address']}")
     else:
@@ -355,7 +468,10 @@ async def build_lo1_place_grounding(
     if seed["ticket_price"]:
         lines.append(f"- Giá vé (có bằng chứng): {seed['ticket_price']}")
     else:
-        lines.append("- Giá vé: Chưa có thông tin giá vé đã xác minh trong dữ liệu hiện có (không tự gán 0đ).")
+        lines.append(
+            f"- Giá vé của {seed['name']}: Hiện CHƯA CÓ thông tin giá vé đã xác minh trong dữ liệu hiện có "
+            "(không có nguồn chính thức ghi miễn phí hay thu phí; tuyệt đối KHÔNG tự gán 0đ và KHÔNG lấy giá của địa điểm khác)."
+        )
 
     if review_count == 0:
         lines.append(
@@ -381,6 +497,7 @@ async def build_lo1_place_grounding(
     return {
         "place_id": place_id,
         "place_name": seed["name"],
+        "switched_from_place_name": switched_from_place_name,
         "checked_date": seed["checked_date"],
         "checked_date_vi": checked_vi,
         "primary_source_name": seed["primary_source_name"],
@@ -395,20 +512,108 @@ async def build_lo1_place_grounding(
     }
 
 
+async def build_active_place_grounding(
+    selection: Dict[str, Optional[str]],
+    switched_from_place_name: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Build grounding dossier for EITHER a curated Lô 16 POI OR any generic non-Lô-16 POI."""
+    pid = selection.get("place_id")
+    pname = selection.get("place_name")
+
+    if pid and pid in CURATED_LO1_POI_PROVENANCE:
+        return await build_lo1_place_grounding(
+            pid, switched_from_place_name=switched_from_place_name
+        )
+
+    db_rec = await fetch_generic_place_record(pid, pname)
+    resolved_id = (db_rec or {}).get("id") or pid or ""
+    resolved_name = (db_rec or {}).get("name") or pname or "Địa điểm đang chọn"
+    city = (db_rec or {}).get("destination_name") or ""
+    opening_hours = (db_rec or {}).get("opening_hours")
+    osm_sid = (db_rec or {}).get("osm_source_id")
+    osm_url = f"https://www.openstreetmap.org/{osm_sid}" if osm_sid else None
+
+    review_count = 0
+    sample_reviews: List[Dict[str, Any]] = []
+    if resolved_id:
+        review_count, sample_reviews = await fetch_trusted_review_stats(resolved_id)
+
+    lines: List[str] = []
+    if switched_from_place_name and switched_from_place_name != resolved_name:
+        lines.append(
+            f"[CHUYỂN NGỮ CẢNH ĐỊA ĐIỂM: Người dùng đã chuyển từ '{switched_from_place_name}' sang địa điểm mới "
+            f"'{resolved_name}' (place_id={resolved_id}). Mọi từ như 'nơi này', 'ở đây', 'địa điểm này' CHỈ áp dụng cho "
+            f"'{resolved_name}'. TUYỆT ĐỐI KHÔNG dùng giá vé, giờ mở cửa hay nguồn của '{switched_from_place_name}'!]"
+        )
+
+    header_loc = f" ({city})" if city else ""
+    lines.append(f"--- [Hồ sơ dữ kiện của địa điểm: {resolved_name}{header_loc}] ---")
+    if osm_url:
+        lines.append(f"- Nguồn bản đồ đối chiếu: OpenStreetMap ({osm_url})")
+    if opening_hours:
+        lines.append(f"- Giờ mở cửa (theo OpenStreetMap): {opening_hours}")
+    else:
+        lines.append("- Giờ mở cửa: Chưa có thông tin giờ mở cửa đã xác minh trong dữ liệu hiện có.")
+
+    lines.append(
+        f"- Giá vé của {resolved_name}: Hiện CHƯA CÓ thông tin giá vé đã xác minh trong dữ liệu hiện có "
+        "(không tự gán 0đ và không suy đoán từ nguồn ngoài)."
+    )
+    if review_count == 0:
+        lines.append(
+            "- Đánh giá của khách trong dữ liệu: 0 đánh giá — Hiện chưa có đánh giá của khách trong dữ liệu."
+        )
+    else:
+        snippets = "; ".join(f"({r['rating']}/5) {r['content']}" for r in sample_reviews)
+        lines.append(f"- Đánh giá xác thực của khách ({review_count} đánh giá): {snippets}")
+
+    missing_items = [
+        "Giá vé tham quan / dịch vụ: Chưa có thông tin giá đã xác minh trong dữ liệu hiện có."
+    ]
+    if not opening_hours:
+        missing_items.append("Giờ mở cửa: Chưa có thông tin đã xác minh trong dữ liệu hiện có.")
+
+    return {
+        "place_id": resolved_id,
+        "place_name": resolved_name,
+        "switched_from_place_name": switched_from_place_name,
+        "checked_date": None,
+        "checked_date_vi": None,
+        "primary_source_name": "OpenStreetMap" if osm_url else None,
+        "primary_source_url": osm_url,
+        "osm_source_url": osm_url,
+        "review_count": review_count,
+        "ticket_price": None,
+        "opening_hours": opening_hours,
+        "missing_items": missing_items,
+        "context_block": "\n".join(lines),
+        "sources": [osm_url] if osm_url else [],
+    }
+
+
 def enforce_poi_grounding_guardrails(
     message: str,
     reply: str,
     dossier: Optional[Dict[str, Any]],
 ) -> str:
-    """Guarantee strict truthfulness on zero-review questions and source/checked-date/missing-field questions."""
+    """Guarantee strict truthfulness on zero-review questions, unverified-price questions, and place switches."""
     if not reply or not dossier:
         return reply
 
     msg = message or ""
     is_review_q = bool(_REVIEW_QUERY_RE.search(msg))
+    is_price_only_q = bool(_PRICE_ONLY_QUERY_RE.search(msg))
     is_price_hours_q = bool(_PRICE_HOURS_SOURCE_QUERY_RE.search(msg))
+    switched_prev = dossier.get("switched_from_place_name")
 
     out = reply.strip()
+
+    # Guard against stale previous-POI leakage on place switch
+    leaked_prev_poi = bool(
+        switched_prev
+        and switched_prev.lower() != dossier["place_name"].lower()
+        and switched_prev.lower() in out.lower()
+    )
 
     # Case 1: Customer review question when review_count == 0
     if is_review_q and dossier["review_count"] == 0 and not is_price_hours_q:
@@ -419,30 +624,65 @@ def enforce_poi_grounding_guardrails(
                 re.IGNORECASE,
             )
         )
-        if not has_honest_no_review:
+        if not has_honest_no_review or leaked_prev_poi:
+            date_clause = (
+                f" tính đến ngày kiểm tra {dossier['checked_date_vi']}"
+                if dossier.get("checked_date_vi")
+                else ""
+            )
             out = (
                 f"Đối với **{dossier['place_name']}**, hiện **chưa có đánh giá của khách trong dữ liệu** hệ thống "
-                f"(0 đánh giá xác thực tính đến ngày kiểm tra {dossier['checked_date_vi']}). "
+                f"(0 đánh giá xác thực{date_clause}). "
                 "Vì vậy Wandy không tổng hợp hay suy đoán nhận xét của khách từ nguồn bên ngoài."
             )
         return out
 
-    # Case 2: Price / opening hours / source question -> ensure source, checked date, and missing items are present
+    # Case 2A: Price question when POI has NO verified ticket_price (e.g. Tháp Đồng Hồ or generic OSM POI)
+    if is_price_only_q and dossier.get("ticket_price") is None:
+        has_unverified_price_statement = bool(
+            re.search(
+                r"(chưa\s+có\s+(?:thông\s+tin\s+)?giá|chưa\s+xác\s+minh|chưa\s+rõ\s+giá|không\s+có\s+thông\s+tin\s+giá)",
+                out,
+                re.IGNORECASE,
+            )
+        )
+        falsely_claims_price = bool(
+            re.search(r"\b\d{1,3}(?:[.,]\d{3})+\s*(?:đ|đồng|vnd|vnđ)\b", out, re.IGNORECASE)
+        )
+        if not has_unverified_price_statement or falsely_claims_price or leaked_prev_poi:
+            src_note = ""
+            if dossier.get("primary_source_url"):
+                date_part = (
+                    f", ngày kiểm tra **{dossier['checked_date_vi']}**"
+                    if dossier.get("checked_date_vi")
+                    else ""
+                )
+                src_note = (
+                    f" Nguồn đối chiếu hiện có là **{dossier.get('primary_source_name') or 'OpenStreetMap'}** "
+                    f"({dossier['primary_source_url']}{date_part})."
+                )
+            return (
+                f"Đối với **{dossier['place_name']}**, hiện **chưa có thông tin giá vé đã xác minh trong dữ liệu hiện có** "
+                f"(chưa có nguồn chính thức xác nhận miễn phí hay mức thu phí cụ thể, nên hệ thống giữ trạng thái **chưa xác minh** và không tự gán 0đ).{src_note}"
+            )
+
+    # Case 2B: Price / opening hours / source question -> ensure source, checked date, and missing items are present
     if is_price_hours_q:
         lower = out.lower()
-        checked_vi = dossier["checked_date_vi"]
-        checked_iso = dossier["checked_date"]
-        src_url = dossier["primary_source_url"]
+        checked_vi = dossier.get("checked_date_vi")
+        checked_iso = dossier.get("checked_date")
+        src_url = dossier.get("primary_source_url")
 
         append_notes: List[str] = []
-        if checked_vi not in out and checked_iso not in out:
-            append_notes.append(
-                f"* **Nguồn & ngày kiểm tra:** {dossier['primary_source_name']} ({src_url}) — Ngày kiểm tra: **{checked_vi}**."
-            )
-        elif src_url.lower() not in lower and dossier["primary_source_name"].lower() not in lower:
-            append_notes.append(
-                f"* **Nguồn đối chiếu:** {dossier['primary_source_name']} ({src_url}) — Ngày kiểm tra: **{checked_vi}**."
-            )
+        if src_url and checked_vi and checked_iso:
+            if checked_vi not in out and checked_iso not in out:
+                append_notes.append(
+                    f"* **Nguồn & ngày kiểm tra:** {dossier['primary_source_name']} ({src_url}) — Ngày kiểm tra: **{checked_vi}**."
+                )
+            elif src_url.lower() not in lower and (dossier["primary_source_name"] or "").lower() not in lower:
+                append_notes.append(
+                    f"* **Nguồn đối chiếu:** {dossier['primary_source_name']} ({src_url}) — Ngày kiểm tra: **{checked_vi}**."
+                )
 
         has_missing_marker = bool(
             re.search(

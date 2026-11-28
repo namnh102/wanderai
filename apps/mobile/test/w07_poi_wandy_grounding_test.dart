@@ -15,11 +15,12 @@ import 'package:wanderai_mobile/features/places/presentation/place_detail_screen
 import 'package:wanderai_mobile/features/places/providers/place_detail_provider.dart';
 
 class _StubPlaceRepo implements PlaceRepository {
-  final PlaceModel place;
-  _StubPlaceRepo(this.place);
+  final Map<String, PlaceModel> placesById;
+  _StubPlaceRepo(PlaceModel single) : placesById = {single.id: single};
+  _StubPlaceRepo.map(this.placesById);
 
   @override
-  Future<PlaceModel> getPlaceById(String id) async => place;
+  Future<PlaceModel> getPlaceById(String id) async => placesById[id]!;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -227,6 +228,148 @@ void main() {
         find.text('Bảo tàng – Thư viện Quảng Ninh'),
         findsWidgets,
       );
+    },
+  );
+
+  testWidgets(
+    'W07 Place Switch: Bảo tàng Quảng Ninh -> Hỏi Wandy -> Tháp Đồng Hồ -> Hỏi Wandy "nơi này có giá vé bao nhiêu?" updates placeId, resets sessionId, and shows unverified price',
+    (tester) async {
+      final btqn = PlaceModel.fromJson(_btqnJson);
+      final thapDongHo = PlaceModel.fromJson(const {
+        'id': '65562a67-84ff-44a0-990d-31917a2a9bd0',
+        'name': 'Tháp Đồng Hồ',
+        'address': null,
+        'latitude': 20.9501,
+        'longitude': 107.0842,
+        'rating': null,
+        'reviewCount': 0,
+        'reviews': <dynamic>[],
+        'isVerified': true,
+        'provenanceCount': 1,
+        'category': {'name': 'attraction'},
+        'destination': {'name': 'Hạ Long'},
+        'openingHours': null,
+        'source': {
+          'name': 'OpenStreetMap',
+          'sourceId': 'way/674228542',
+          'canonicalUrl': 'https://www.openstreetmap.org/way/674228542',
+          'license': 'ODbL 1.0',
+          'attribution': '© OpenStreetMap contributors',
+        },
+        'operationalProvenance': {
+          'checkedDate': '2026-11-27',
+          'checkedDateDisplay': '27/11/2026',
+          'primarySourceName': 'OpenStreetMap',
+          'primarySourceUrl': 'https://www.openstreetmap.org/way/674228542',
+          'corroboratingUrls': <String>[],
+          'ticketPriceStatus': 'unverified',
+          'ticketPriceSummary': null,
+          'ticketTiers': null,
+          'openingHoursStatus': 'unverified',
+          'openingHoursSummary': null,
+          'openingHoursNote': null,
+          'missingOrUnverifiedFields': [
+            {
+              'field': 'ticket_price',
+              'label': 'Giá vé tham quan',
+              'status': 'chưa xác minh',
+              'reason': 'Chưa có nguồn chính thức xác nhận miễn phí hay thu phí.',
+            },
+          ],
+        },
+      });
+
+      final chatRepo = _CapturingChatRepo([
+        const ChatResponse(
+          reply: 'Bảo tàng Quảng Ninh có vé người lớn 40.000đ/lượt.',
+          sessionId: 'sess-museum-old',
+          sources: ['https://baotangthuvienquangninh.vn/vi'],
+          retrievalStatus: RetrievalStatus.ok,
+        ),
+        const ChatResponse(
+          reply:
+              'Đối với Tháp Đồng Hồ, hiện chưa có thông tin giá vé đã xác minh trong dữ liệu hiện có.',
+          sessionId: 'sess-clocktower-new',
+          sources: ['https://www.openstreetmap.org/way/674228542'],
+          retrievalStatus: RetrievalStatus.ok,
+        ),
+      ]);
+
+      final router = GoRouter(
+        initialLocation: '/places/${btqn.id}',
+        routes: [
+          GoRoute(
+            path: '/places/:id',
+            builder: (_, state) =>
+                PlaceDetailScreen(placeId: state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: '/ai',
+            builder: (_, __) => const AiChatScreen(),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            placeDetailPollIntervalProvider.overrideWithValue(null),
+            placeRepositoryProvider.overrideWithValue(
+              _StubPlaceRepo.map({btqn.id: btqn, thapDongHo.id: thapDongHo}),
+            ),
+            chatRepositoryProvider.overrideWithValue(chatRepo),
+          ],
+          child: MaterialApp.router(
+            theme: AppTheme.lightTheme,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Step 1: Bảo tàng Quảng Ninh -> Hỏi Wandy -> send Turn 1
+      await tester.tap(find.byKey(const Key('place_detail_ask_wandy')));
+      await tester.pumpAndSettle();
+      expect(find.text('Đang hỏi về: Bảo tàng Quảng Ninh'), findsOneWidget);
+
+      await tester.tap(find.text('Giá vé và giờ mở cửa theo nguồn nào?'));
+      await tester.pumpAndSettle();
+      expect(chatRepo.captured.length, 1);
+      expect(chatRepo.captured[0].placeId, btqn.id);
+
+      // Step 2: Open Tháp Đồng Hồ -> Hỏi Wandy -> ask "nơi này có giá vé bao nhiêu?"
+      router.go('/places/${thapDongHo.id}');
+      await tester.pumpAndSettle();
+      expect(find.text('Tháp Đồng Hồ'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'Chưa xác minh: Chưa có thông tin giá vé chính thức trong dữ liệu.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('place_detail_ask_wandy')));
+      await tester.pumpAndSettle();
+      expect(find.text('Đang hỏi về: Tháp Đồng Hồ'), findsOneWidget);
+      expect(find.text('Đang hỏi về: Bảo tàng Quảng Ninh'), findsNothing);
+
+      await tester.enterText(
+        find.byType(TextField),
+        'nơi này có giá vé bao nhiêu?',
+      );
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pumpAndSettle();
+
+      expect(chatRepo.captured.length, 2);
+      expect(chatRepo.captured[1].message, 'nơi này có giá vé bao nhiêu?');
+      expect(chatRepo.captured[1].placeId, thapDongHo.id);
+      expect(chatRepo.captured[1].placeName, 'Tháp Đồng Hồ');
+      expect(chatRepo.captured[1].sessionId, isNull); // Rotated cleanly away from sess-museum-old!
+      expect(
+        find.textContaining('chưa có thông tin giá vé đã xác minh'),
+        findsOneWidget,
+      );
+      expect(find.text('OpenStreetMap (way/674228542)'), findsOneWidget);
     },
   );
 }

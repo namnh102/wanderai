@@ -162,3 +162,128 @@ def test_unverified_lo1_poi_thap_dong_ho_keeps_price_and_hours_unverified():
     sent = mock_llm.call_args.kwargs["message"]
     assert "không tự gán 0đ" in sent
     assert "Chưa có thông tin giờ mở cửa đã xác minh" in sent
+
+
+def test_place_switch_from_bao_tang_quang_ninh_to_thap_dong_ho_wipes_museum_context():
+    """Switching from Bảo tàng Quảng Ninh -> Tháp Đồng Hồ on the same session_id and asking
+    'nơi này có giá vé bao nhiêu?' must clear museum LLM history, return only Tháp Đồng Hồ sources,
+    and state clearly that Tháp Đồng Hồ has no verified price (even if LLM attempts to leak 40.000đ)."""
+    with patch(
+        "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+        new=AsyncMock(return_value=(0, [])),
+    ), patch(
+        "app.routers.chat.retrieve_grounding",
+        new=AsyncMock(return_value=("", [])),
+    ) as mock_rg, patch(
+        "app.routers.chat.gemini_provider.clear_session"
+    ) as mock_clear, patch(
+        "app.routers.chat.gemini_provider.chat_with_tools",
+        new_callable=AsyncMock,
+    ) as mock_llm:
+        # Turn 1: Bảo tàng Quảng Ninh
+        mock_llm.return_value = {
+            "response": "Bảo tàng Quảng Ninh có giá vé người lớn 40.000đ/lượt.",
+            "tool_calls": [],
+        }
+        r1 = client.post(
+            "/chat",
+            json={
+                "message": "Giá vé nơi này thế nào?",
+                "session_id": "sess-switch-lo1",
+                "place_id": BTQN_PLACE_ID,
+                "place_name": "Bảo tàng Quảng Ninh",
+            },
+        )
+        assert r1.status_code == 200
+        assert mock_clear.call_count == 0
+
+        # Turn 2: Switch to Tháp Đồng Hồ (unverified price) and ask "nơi này có giá vé bao nhiêu?"
+        # Simulate an LLM reply that mistakenly leaks Bảo tàng Quảng Ninh 40.000đ
+        mock_llm.return_value = {
+            "response": "Vé người lớn của Bảo tàng Quảng Ninh là 40.000đ/lượt.",
+            "tool_calls": [],
+        }
+        r2 = client.post(
+            "/chat",
+            json={
+                "message": "nơi này có giá vé bao nhiêu?",
+                "session_id": "sess-switch-lo1",
+                "place_id": THAP_DONG_HO_PLACE_ID,
+                "place_name": "Tháp Đồng Hồ",
+            },
+        )
+
+    assert r2.status_code == 200
+    b2 = r2.json()
+    assert mock_clear.call_count == 1
+    assert "Tháp Đồng Hồ" in mock_rg.call_args_list[-1].args[0]
+    assert "Bảo tàng Quảng Ninh" not in mock_rg.call_args_list[-1].args[0]
+    assert b2["sources"] == ["https://www.openstreetmap.org/way/674228542"]
+    assert "baotangthuvienquangninh.vn" not in " ".join(b2["sources"])
+    assert "Tháp Đồng Hồ" in b2["reply"]
+    assert "chưa có thông tin giá vé đã xác minh" in b2["reply"].lower()
+    assert "40.000" not in b2["reply"]
+    assert "bảo tàng quảng ninh" not in b2["reply"].lower()
+
+
+def test_place_switch_from_bao_tang_quang_ninh_to_non_lo1_poi_never_falls_back_to_museum():
+    """Switching from Bảo tàng Quảng Ninh -> a non-Lô-16 POI (e.g. Chùa Long Tiên) must override
+    session place context instead of falling back to Bảo tàng Quảng Ninh."""
+    non_lo1_id = "11111111-2222-4333-8444-555555555555"
+    with patch(
+        "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+        new=AsyncMock(return_value=(0, [])),
+    ), patch(
+        "app.services.lo1_poi_provenance.fetch_generic_place_record",
+        new=AsyncMock(
+            return_value={
+                "id": non_lo1_id,
+                "name": "Chùa Long Tiên",
+                "destination_name": "Hạ Long",
+                "opening_hours": None,
+                "osm_source_id": "way/9876543",
+            }
+        ),
+    ), patch(
+        "app.routers.chat.retrieve_grounding",
+        new=AsyncMock(return_value=("", [])),
+    ) as mock_rg, patch(
+        "app.routers.chat.gemini_provider.chat_with_tools",
+        new_callable=AsyncMock,
+    ) as mock_llm:
+        mock_llm.return_value = {
+            "response": "Bảo tàng Quảng Ninh có vé 40.000đ.",
+            "tool_calls": [],
+        }
+        client.post(
+            "/chat",
+            json={
+                "message": "Giá vé?",
+                "session_id": "sess-switch-generic",
+                "place_id": BTQN_PLACE_ID,
+            },
+        )
+
+        mock_llm.return_value = {
+            "response": "Đối với Chùa Long Tiên, hiện chưa có thông tin giá vé đã xác minh trong dữ liệu hiện có.",
+            "tool_calls": [],
+        }
+        r2 = client.post(
+            "/chat",
+            json={
+                "message": "nơi này có giá vé bao nhiêu?",
+                "session_id": "sess-switch-generic",
+                "place_id": non_lo1_id,
+                "place_name": "Chùa Long Tiên",
+            },
+        )
+
+    assert r2.status_code == 200
+    b2 = r2.json()
+    assert "Chùa Long Tiên" in mock_rg.call_args_list[-1].args[0]
+    assert b2["sources"] == ["https://www.openstreetmap.org/way/9876543"]
+    assert "baotangthuvienquangninh.vn" not in " ".join(b2["sources"])
+    assert "Chùa Long Tiên" in b2["reply"]
+    assert "chưa có thông tin giá vé đã xác minh" in b2["reply"].lower()
+    assert "bảo tàng quảng ninh" not in b2["reply"].lower()
+
