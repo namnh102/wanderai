@@ -27,11 +27,23 @@ final authSessionExpiredSignalProvider = StateProvider<int>((ref) => 0);
 /// JWT refreshes, and single retries to the session that originated them.
 class SessionEpochController {
   int _epoch = 0;
+  final List<VoidCallback> _listeners = [];
 
   int get current => _epoch;
 
+  void addListener(VoidCallback listener) {
+    _listeners.add(listener);
+  }
+
+  void removeListener(VoidCallback listener) {
+    _listeners.remove(listener);
+  }
+
   int advance() {
     _epoch++;
+    for (final listener in List<VoidCallback>.from(_listeners)) {
+      listener();
+    }
     return _epoch;
   }
 }

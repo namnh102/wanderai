@@ -1,8 +1,11 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../data/group_models.dart';
 import '../data/group_repository.dart';
+
+const kGroupDetailRefreshFailedMessage = 'Không thể cập nhật thông tin nhóm';
 
 class GroupListState {
   final List<GroupModel> groups;
@@ -179,44 +182,75 @@ class GroupListNotifier extends StateNotifier<GroupListState> {
 }
 
 class GroupDetailState {
+  final String? activeGroupId;
   final GroupModel? group;
+  final Map<String, GroupModel> cachedGroupsById;
   final bool isLoading;
   final bool isMutating;
   final String? errorMessage;
+  final String? refreshErrorMessage;
   final String? actionErrorMessage;
   final bool isForbidden;
   final bool isNotFound;
   final bool isOfflineError;
 
   const GroupDetailState({
+    this.activeGroupId,
     this.group,
+    this.cachedGroupsById = const {},
     this.isLoading = false,
     this.isMutating = false,
     this.errorMessage,
+    this.refreshErrorMessage,
     this.actionErrorMessage,
     this.isForbidden = false,
     this.isNotFound = false,
     this.isOfflineError = false,
   });
 
+  GroupModel? groupFor(String groupId) {
+    if (activeGroupId == groupId && group?.id == groupId) {
+      return group;
+    }
+    return cachedGroupsById[groupId];
+  }
+
+  String? refreshErrorFor(String groupId) =>
+      activeGroupId == groupId ? refreshErrorMessage : null;
+
+  String? actionErrorFor(String groupId) =>
+      activeGroupId == groupId ? actionErrorMessage : null;
+
   GroupDetailState copyWith({
+    String? activeGroupId,
     GroupModel? group,
+    Map<String, GroupModel>? cachedGroupsById,
     bool? isLoading,
     bool? isMutating,
     String? errorMessage,
+    String? refreshErrorMessage,
     String? actionErrorMessage,
     bool? isForbidden,
     bool? isNotFound,
     bool? isOfflineError,
+    bool clearActiveGroupId = false,
     bool clearGroup = false,
     bool clearError = false,
+    bool clearRefreshError = false,
     bool clearActionError = false,
   }) {
     return GroupDetailState(
+      activeGroupId: clearActiveGroupId
+          ? null
+          : (activeGroupId ?? this.activeGroupId),
       group: clearGroup ? null : (group ?? this.group),
+      cachedGroupsById: cachedGroupsById ?? this.cachedGroupsById,
       isLoading: isLoading ?? this.isLoading,
       isMutating: isMutating ?? this.isMutating,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      refreshErrorMessage: clearRefreshError
+          ? null
+          : (refreshErrorMessage ?? this.refreshErrorMessage),
       actionErrorMessage: clearActionError
           ? null
           : (actionErrorMessage ?? this.actionErrorMessage),
@@ -229,12 +263,16 @@ class GroupDetailState {
 
 class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
   final GroupRepository _repo;
+  int _sessionSeq = 0;
   int _loadSeq = 0;
+  int _mutationSeq = 0;
 
   GroupDetailNotifier(this._repo) : super(const GroupDetailState());
 
   void resetForLogout() {
+    _sessionSeq++;
     _loadSeq++;
+    _mutationSeq++;
     state = const GroupDetailState();
   }
 
@@ -242,12 +280,27 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
     state = state.copyWith(clearActionError: true);
   }
 
+  void clearRefreshError() {
+    state = state.copyWith(clearRefreshError: true);
+  }
+
   Future<void> loadGroup(String id) async {
+    final session = _sessionSeq;
     final seq = ++_loadSeq;
+    final isSwitchingGroup = state.activeGroupId != id;
+    if (isSwitchingGroup) {
+      _mutationSeq++;
+    }
+    final cachedGroup = state.groupFor(id);
+    final hasWarmGroup = cachedGroup != null;
     state = state.copyWith(
+      activeGroupId: id,
+      group: cachedGroup,
+      clearGroup: !hasWarmGroup,
       isLoading: true,
-      clearGroup: true,
+      isMutating: isSwitchingGroup ? false : state.isMutating,
       clearError: true,
+      clearRefreshError: isSwitchingGroup || !hasWarmGroup,
       clearActionError: true,
       isForbidden: false,
       isNotFound: false,
@@ -255,37 +308,121 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
     );
     try {
       final group = await _repo.getGroup(id);
-      if (!mounted || seq != _loadSeq) return;
-      state = state.copyWith(group: group, isLoading: false);
+      if (!mounted ||
+          session != _sessionSeq ||
+          seq != _loadSeq ||
+          state.activeGroupId != id) {
+        return;
+      }
+      final nextCache = <String, GroupModel>{
+        ...state.cachedGroupsById,
+        id: group,
+      };
+      state = state.copyWith(
+        activeGroupId: id,
+        group: group,
+        cachedGroupsById: nextCache,
+        isLoading: false,
+        clearError: true,
+        clearRefreshError: true,
+      );
     } on DioException catch (e) {
-      if (!mounted || seq != _loadSeq) return;
+      if (!mounted ||
+          session != _sessionSeq ||
+          seq != _loadSeq ||
+          state.activeGroupId != id) {
+        return;
+      }
       final details = ApiErrorDetails.fromDioException(e);
+      final isRevokedOrMissing =
+          details.statusCode == 403 || details.statusCode == 404;
+
+      if (!isRevokedOrMissing && state.groupFor(id) != null) {
+        state = state.copyWith(
+          isLoading: false,
+          clearError: true,
+          refreshErrorMessage: kGroupDetailRefreshFailedMessage,
+          isForbidden: false,
+          isNotFound: false,
+          isOfflineError: details.isOfflineOrTransient,
+        );
+        return;
+      }
+
+      final nextCache = isRevokedOrMissing
+          ? (Map<String, GroupModel>.from(state.cachedGroupsById)..remove(id))
+          : state.cachedGroupsById;
+
       state = state.copyWith(
         isLoading: false,
+        clearGroup: true,
+        cachedGroupsById: nextCache,
+        clearRefreshError: true,
         isForbidden: details.statusCode == 403,
         isNotFound: details.statusCode == 404,
         isOfflineError: details.isNetworkError,
         errorMessage: _mapLoadError(details),
       );
     } catch (_) {
-      if (!mounted || seq != _loadSeq) return;
+      if (!mounted ||
+          session != _sessionSeq ||
+          seq != _loadSeq ||
+          state.activeGroupId != id) {
+        return;
+      }
+      if (state.groupFor(id) != null) {
+        state = state.copyWith(
+          isLoading: false,
+          clearError: true,
+          refreshErrorMessage: kGroupDetailRefreshFailedMessage,
+        );
+        return;
+      }
       state = state.copyWith(
         isLoading: false,
+        clearGroup: true,
+        clearRefreshError: true,
         errorMessage: 'Không thể tải thông tin nhóm.',
       );
     }
   }
 
   Future<bool> updateGroup(String groupId, UpdateGroupRequest request) async {
-    final seq = ++_loadSeq;
-    state = state.copyWith(isMutating: true, clearActionError: true);
+    final session = _sessionSeq;
+    final mutSeq = ++_mutationSeq;
+    final boundGroupId = state.activeGroupId ?? groupId;
+    state = state.copyWith(
+      activeGroupId: boundGroupId,
+      isMutating: true,
+      clearActionError: true,
+    );
     try {
       final updated = await _repo.updateGroup(groupId, request);
-      if (!mounted || seq != _loadSeq) return false;
-      state = state.copyWith(group: updated, isMutating: false);
+      if (!mounted ||
+          session != _sessionSeq ||
+          mutSeq != _mutationSeq ||
+          state.activeGroupId != groupId) {
+        return false;
+      }
+      final nextCache = <String, GroupModel>{
+        ...state.cachedGroupsById,
+        groupId: updated,
+      };
+      state = state.copyWith(
+        activeGroupId: groupId,
+        group: updated,
+        cachedGroupsById: nextCache,
+        isMutating: false,
+        clearRefreshError: true,
+      );
       return true;
     } on DioException catch (e) {
-      if (!mounted || seq != _loadSeq) return false;
+      if (!mounted ||
+          session != _sessionSeq ||
+          mutSeq != _mutationSeq ||
+          state.activeGroupId != groupId) {
+        return false;
+      }
       final details = ApiErrorDetails.fromDioException(e);
       state = state.copyWith(
         isMutating: false,
@@ -298,7 +435,12 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
       );
       return false;
     } catch (_) {
-      if (!mounted || seq != _loadSeq) return false;
+      if (!mounted ||
+          session != _sessionSeq ||
+          mutSeq != _mutationSeq ||
+          state.activeGroupId != groupId) {
+        return false;
+      }
       state = state.copyWith(
         isMutating: false,
         actionErrorMessage: 'Đã có lỗi xảy ra khi cập nhật nhóm.',
@@ -308,16 +450,42 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
   }
 
   Future<bool> addMember(String groupId, String userId) async {
-    final seq = ++_loadSeq;
-    state = state.copyWith(isMutating: true, clearActionError: true);
+    final session = _sessionSeq;
+    final mutSeq = ++_mutationSeq;
+    final boundGroupId = state.activeGroupId ?? groupId;
+    state = state.copyWith(
+      activeGroupId: boundGroupId,
+      isMutating: true,
+      clearActionError: true,
+    );
     try {
       await _repo.addMember(groupId, AddGroupMemberRequest(userId: userId));
       final refreshed = await _repo.getGroup(groupId);
-      if (!mounted || seq != _loadSeq) return false;
-      state = state.copyWith(group: refreshed, isMutating: false);
+      if (!mounted ||
+          session != _sessionSeq ||
+          mutSeq != _mutationSeq ||
+          state.activeGroupId != groupId) {
+        return false;
+      }
+      final nextCache = <String, GroupModel>{
+        ...state.cachedGroupsById,
+        groupId: refreshed,
+      };
+      state = state.copyWith(
+        activeGroupId: groupId,
+        group: refreshed,
+        cachedGroupsById: nextCache,
+        isMutating: false,
+        clearRefreshError: true,
+      );
       return true;
     } on DioException catch (e) {
-      if (!mounted || seq != _loadSeq) return false;
+      if (!mounted ||
+          session != _sessionSeq ||
+          mutSeq != _mutationSeq ||
+          state.activeGroupId != groupId) {
+        return false;
+      }
       final details = ApiErrorDetails.fromDioException(e);
       state = state.copyWith(
         isMutating: false,
@@ -330,7 +498,12 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
       );
       return false;
     } catch (_) {
-      if (!mounted || seq != _loadSeq) return false;
+      if (!mounted ||
+          session != _sessionSeq ||
+          mutSeq != _mutationSeq ||
+          state.activeGroupId != groupId) {
+        return false;
+      }
       state = state.copyWith(
         isMutating: false,
         actionErrorMessage: 'Đã có lỗi xảy ra khi thêm thành viên.',
@@ -340,16 +513,42 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
   }
 
   Future<bool> removeMember(String groupId, String userId) async {
-    final seq = ++_loadSeq;
-    state = state.copyWith(isMutating: true, clearActionError: true);
+    final session = _sessionSeq;
+    final mutSeq = ++_mutationSeq;
+    final boundGroupId = state.activeGroupId ?? groupId;
+    state = state.copyWith(
+      activeGroupId: boundGroupId,
+      isMutating: true,
+      clearActionError: true,
+    );
     try {
       await _repo.removeMember(groupId, userId);
       final refreshed = await _repo.getGroup(groupId);
-      if (!mounted || seq != _loadSeq) return false;
-      state = state.copyWith(group: refreshed, isMutating: false);
+      if (!mounted ||
+          session != _sessionSeq ||
+          mutSeq != _mutationSeq ||
+          state.activeGroupId != groupId) {
+        return false;
+      }
+      final nextCache = <String, GroupModel>{
+        ...state.cachedGroupsById,
+        groupId: refreshed,
+      };
+      state = state.copyWith(
+        activeGroupId: groupId,
+        group: refreshed,
+        cachedGroupsById: nextCache,
+        isMutating: false,
+        clearRefreshError: true,
+      );
       return true;
     } on DioException catch (e) {
-      if (!mounted || seq != _loadSeq) return false;
+      if (!mounted ||
+          session != _sessionSeq ||
+          mutSeq != _mutationSeq ||
+          state.activeGroupId != groupId) {
+        return false;
+      }
       final details = ApiErrorDetails.fromDioException(e);
       state = state.copyWith(
         isMutating: false,
@@ -362,7 +561,12 @@ class GroupDetailNotifier extends StateNotifier<GroupDetailState> {
       );
       return false;
     } catch (_) {
-      if (!mounted || seq != _loadSeq) return false;
+      if (!mounted ||
+          session != _sessionSeq ||
+          mutSeq != _mutationSeq ||
+          state.activeGroupId != groupId) {
+        return false;
+      }
       state = state.copyWith(
         isMutating: false,
         actionErrorMessage: 'Đã có lỗi xảy ra khi xóa thành viên.',
@@ -417,6 +621,16 @@ final groupListProvider =
 );
 
 final groupDetailProvider =
-    StateNotifierProvider<GroupDetailNotifier, GroupDetailState>(
-  (ref) => GroupDetailNotifier(ref.read(groupRepositoryProvider)),
-);
+    StateNotifierProvider<GroupDetailNotifier, GroupDetailState>((ref) {
+  final notifier = GroupDetailNotifier(ref.read(groupRepositoryProvider));
+  final epochController = ref.read(sessionEpochControllerProvider);
+  void handleEpochAdvance() {
+    notifier.resetForLogout();
+  }
+
+  epochController.addListener(handleEpochAdvance);
+  ref.onDispose(() {
+    epochController.removeListener(handleEpochAdvance);
+  });
+  return notifier;
+});

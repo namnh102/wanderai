@@ -16,6 +16,7 @@ import '../../../../core/widgets/app_text_field.dart';
 import '../../../trips/data/trip_models.dart';
 import '../../data/group_itinerary_models.dart';
 import '../../providers/group_itinerary_provider.dart';
+import '../../providers/group_provider.dart';
 
 String _generateClientRequestId(String prefix) {
   final rng = Random();
@@ -43,9 +44,42 @@ class _GroupItineraryTabViewState extends ConsumerState<GroupItineraryTabView> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(
-      () =>
-          ref.read(groupItineraryProvider.notifier).loadItinerary(widget.groupId),
+    Future.microtask(() {
+      if (!mounted) return;
+      ref.read(groupItineraryProvider.notifier).loadItinerary(widget.groupId);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant GroupItineraryTabView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.groupId != widget.groupId) {
+      _isReordering = false;
+      _draftDays = const [];
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(groupItineraryProvider.notifier).loadItinerary(widget.groupId);
+      });
+    }
+  }
+
+  Widget _buildRefreshErrorBanner(GroupItineraryState state, String message) {
+    return AppStateBanner(
+      key: const Key('group_itinerary_refresh_error_banner'),
+      tone: AppStateBannerTone.error,
+      message: message,
+      actionLabel: 'Thử lại',
+      onAction: () {
+        if (!state.isLoading) {
+          if (ref.read(groupDetailProvider).refreshErrorFor(widget.groupId) !=
+              null) {
+            ref.read(groupDetailProvider.notifier).loadGroup(widget.groupId);
+          }
+          ref
+              .read(groupItineraryProvider.notifier)
+              .loadItinerary(widget.groupId);
+        }
+      },
     );
   }
 
@@ -133,108 +167,122 @@ class _GroupItineraryTabViewState extends ConsumerState<GroupItineraryTabView> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(groupItineraryProvider);
+    final isCurrentGroup = state.activeGroupId == widget.groupId;
+    final model = state.itineraryFor(widget.groupId);
+    final refreshError = state.refreshErrorFor(widget.groupId);
+    final actionError = state.actionErrorFor(widget.groupId);
 
-    if (state.isLoading && state.itinerary == null) {
+    if (model == null) {
+      if (isCurrentGroup && !state.isLoading && state.errorMessage != null) {
+        if (state.isTripAccessForbidden) {
+          return Padding(
+            key: const Key('group_itinerary_trip_forbidden_state'),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: AppEmptyState(
+              icon: Icons.lock_outline_rounded,
+              title: 'Chưa có quyền truy cập lịch trình chuyến đi',
+              description: state.errorMessage!,
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+          child: AppErrorState(
+            key: const Key('group_itinerary_error_state'),
+            title: state.isForbidden
+                ? 'Không có quyền truy cập'
+                : 'Không thể tải lịch trình nhóm',
+            message: state.errorMessage!,
+            onRetry: () => ref
+                .read(groupItineraryProvider.notifier)
+                .loadItinerary(widget.groupId),
+          ),
+        );
+      }
+
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
         child: AppLoading(message: 'Đang tải lịch trình nhóm...'),
       );
     }
 
-    if (state.errorMessage != null && state.itinerary == null) {
-      if (state.isTripAccessForbidden) {
-        return Padding(
-          key: const Key('group_itinerary_trip_forbidden_state'),
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-          child: AppEmptyState(
-            icon: Icons.lock_outline_rounded,
-            title: 'Chưa có quyền truy cập lịch trình chuyến đi',
-            description: state.errorMessage!,
-          ),
-        );
-      }
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-        child: AppErrorState(
-          key: const Key('group_itinerary_error_state'),
-          title: state.isForbidden
-              ? 'Không có quyền truy cập'
-              : 'Không thể tải lịch trình nhóm',
-          message: state.errorMessage!,
-          onRetry: () => ref
-              .read(groupItineraryProvider.notifier)
-              .loadItinerary(widget.groupId),
-        ),
-      );
-    }
-
-    final model = state.itinerary;
-    if (model == null) {
-      return const SizedBox.shrink();
-    }
-
     if (!model.tripLinked) {
-      return Padding(
-        key: const Key('group_itinerary_unlinked_state'),
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child: AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (refreshError != null) ...[
+            _buildRefreshErrorBanner(state, refreshError),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          Padding(
+            key: const Key('group_itinerary_unlinked_state'),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.luggage_outlined,
-                    color: AppColors.primary,
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.luggage_outlined,
+                        color: AppColors.primary,
+                      ),
+                      SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          'Nhóm chưa gắn chuyến đi hợp lệ',
+                          style: AppTypography.h3,
+                        ),
+                      ),
+                    ],
                   ),
-                  SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Nhóm chưa gắn chuyến đi hợp lệ',
-                      style: AppTypography.h3,
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    model.guidanceMessage ??
+                        (model.canAttachTrip
+                            ? 'Mở màn Chi tiết chuyến đi để tạo hoặc mở nhóm đồng hành gắn với chuyến đi trước khi đề xuất và bình chọn lịch trình.'
+                            : 'Chờ chủ chuyến hoặc trưởng nhóm gắn chuyến đi hợp lệ trước khi đề xuất và bình chọn lịch trình.'),
+                    style: AppTypography.bodyM.copyWith(
+                      color: AppColors.textSecondary,
                     ),
                   ),
+                  if (model.canAttachTrip) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    AppButton(
+                      key: const Key('group_itinerary_open_trips_button'),
+                      text: 'Mở danh sách chuyến đi',
+                      icon: Icons.arrow_forward_rounded,
+                      variant: AppButtonVariant.secondary,
+                      isFullWidth: false,
+                      onPressed: () => context.go('/trips'),
+                    ),
+                  ],
                 ],
               ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                model.guidanceMessage ??
-                    (model.canAttachTrip
-                        ? 'Mở màn Chi tiết chuyến đi để tạo hoặc mở nhóm đồng hành gắn với chuyến đi trước khi đề xuất và bình chọn lịch trình.'
-                        : 'Chờ chủ chuyến hoặc trưởng nhóm gắn chuyến đi hợp lệ trước khi đề xuất và bình chọn lịch trình.'),
-                style: AppTypography.bodyM.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              if (model.canAttachTrip) ...[
-                const SizedBox(height: AppSpacing.md),
-                AppButton(
-                  key: const Key('group_itinerary_open_trips_button'),
-                  text: 'Mở danh sách chuyến đi',
-                  icon: Icons.arrow_forward_rounded,
-                  variant: AppButtonVariant.secondary,
-                  isFullWidth: false,
-                  onPressed: () => context.go('/trips'),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
+        ],
       );
     }
 
     final isCancelled = model.tripStatus == 'CANCELLED';
     final hasReorderableDay = model.days.any((d) => d.items.length >= 2);
     final displayDays = _isReordering ? _draftDays : model.days;
+    final isBusyForCurrent =
+        isCurrentGroup && (state.isLoading || state.isMutating);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (state.actionErrorMessage != null) ...[
+        if (refreshError != null) ...[
+          _buildRefreshErrorBanner(state, refreshError),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        if (actionError != null) ...[
           AppStateBanner(
             key: const Key('group_itinerary_action_error_banner'),
             tone: AppStateBannerTone.error,
-            message: state.actionErrorMessage!,
+            message: actionError,
             actionLabel: 'Đóng',
             onAction: () =>
                 ref.read(groupItineraryProvider.notifier).clearActionError(),
@@ -253,19 +301,40 @@ class _GroupItineraryTabViewState extends ConsumerState<GroupItineraryTabView> {
                 text: 'Đề xuất hoạt động',
                 icon: Icons.add_location_alt_outlined,
                 isFullWidth: false,
-                isLoading: state.isMutating,
-                onPressed: state.isMutating ? null : _openProposeDialog,
+                isLoading: isCurrentGroup && state.isMutating,
+                onPressed: isCurrentGroup && state.isMutating
+                    ? null
+                    : _openProposeDialog,
               ),
-            if (model.canReorder && hasReorderableDay && !_isReordering)
-              AppButton(
-                key: const Key('group_itinerary_reorder_toggle'),
-                text: 'Đổi thứ tự',
-                icon: Icons.swap_vert_rounded,
-                variant: AppButtonVariant.secondary,
-                isFullWidth: false,
-                onPressed:
-                    state.isMutating ? null : () => _enterReorderMode(model),
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (model.canReorder && hasReorderableDay && !_isReordering)
+                  AppButton(
+                    key: const Key('group_itinerary_reorder_toggle'),
+                    text: 'Đổi thứ tự',
+                    icon: Icons.swap_vert_rounded,
+                    variant: AppButtonVariant.secondary,
+                    isFullWidth: false,
+                    onPressed: isCurrentGroup && state.isMutating
+                        ? null
+                        : () => _enterReorderMode(model),
+                  ),
+                if (!_isReordering) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  IconButton(
+                    key: const Key('group_itinerary_refresh_button'),
+                    tooltip: 'Làm mới lịch trình',
+                    icon: const Icon(Icons.refresh_rounded),
+                    onPressed: isBusyForCurrent
+                        ? null
+                        : () => ref
+                            .read(groupItineraryProvider.notifier)
+                            .loadItinerary(widget.groupId),
+                  ),
+                ],
+              ],
+            ),
           ],
         ),
         if (_isReordering) ...[
@@ -283,7 +352,9 @@ class _GroupItineraryTabViewState extends ConsumerState<GroupItineraryTabView> {
                 ),
                 TextButton(
                   key: const Key('group_itinerary_reorder_cancel'),
-                  onPressed: state.isMutating ? null : _cancelReorderMode,
+                  onPressed: isCurrentGroup && state.isMutating
+                      ? null
+                      : _cancelReorderMode,
                   child: const Text('Hủy'),
                 ),
                 const SizedBox(width: AppSpacing.xs),
@@ -292,8 +363,9 @@ class _GroupItineraryTabViewState extends ConsumerState<GroupItineraryTabView> {
                   text: 'Lưu thứ tự',
                   icon: Icons.check_rounded,
                   isFullWidth: false,
-                  isLoading: state.isMutating,
-                  onPressed: state.isMutating ? null : _saveReorder,
+                  isLoading: isCurrentGroup && state.isMutating,
+                  onPressed:
+                      isCurrentGroup && state.isMutating ? null : _saveReorder,
                 ),
               ],
             ),
@@ -329,7 +401,7 @@ class _GroupItineraryTabViewState extends ConsumerState<GroupItineraryTabView> {
                       day.items[idx],
                       idx,
                       day.items.length,
-                      state.isMutating,
+                      isCurrentGroup && state.isMutating,
                       isCancelled,
                     ),
                 ],
@@ -508,8 +580,10 @@ class _GroupItineraryTabViewState extends ConsumerState<GroupItineraryTabView> {
                   ),
                   AppBadge(
                     key: Key('group_itinerary_score_${item.id}'),
-                    label: 'Điểm: ${item.score >= 0 ? '+${item.score}' : item.score}',
-                    color: item.score >= 0 ? AppColors.primary : AppColors.error,
+                    label:
+                        'Điểm: ${item.score >= 0 ? '+${item.score}' : item.score}',
+                    color:
+                        item.score >= 0 ? AppColors.primary : AppColors.error,
                     backgroundColor: item.score >= 0
                         ? AppColors.primaryContainer
                         : AppColors.errorContainer,

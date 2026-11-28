@@ -209,9 +209,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/groups/:id',
-        builder: (context, state) => GroupDetailScreen(
-          groupId: state.pathParameters['id']!,
-        ),
+        builder: (context, state) {
+          final id = state.pathParameters['id']!;
+          return GroupDetailScreen(
+            key: ValueKey('group_detail_$id'),
+            groupId: id,
+          );
+        },
       ),
       GoRoute(
         path: '/places/:id',
