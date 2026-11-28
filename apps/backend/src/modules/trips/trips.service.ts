@@ -1122,9 +1122,27 @@ export class TripsService {
       knownCostTotal += dayCost;
       totalUnknownCostItems += dayUnknownCostCount;
 
+      const rawDayDate = typeof day?.date === 'string' ? day.date.trim() : '';
+      const isStrictIsoDayDate =
+        /^\d{4}-\d{2}-\d{2}$/.test(rawDayDate) &&
+        !Number.isNaN(Date.parse(`${rawDayDate}T00:00:00.000Z`));
+      let normalizedDayDate: string | undefined;
+      if (isStrictIsoDayDate) {
+        normalizedDayDate = rawDayDate;
+      } else if (trip.startDate instanceof Date && !Number.isNaN(trip.startDate.getTime())) {
+        const derivedUtc = new Date(
+          Date.UTC(
+            trip.startDate.getUTCFullYear(),
+            trip.startDate.getUTCMonth(),
+            trip.startDate.getUTCDate() + Math.max(0, dayNumber - 1),
+          ),
+        );
+        normalizedDayDate = derivedUtc.toISOString().slice(0, 10);
+      }
+
       return {
         dayNumber,
-        date: day?.date,
+        ...(normalizedDayDate ? { date: normalizedDayDate } : {}),
         title: day?.title || `Ngày ${dayNumber}`,
         dayCost,
         unknownCostItemCount: dayUnknownCostCount,

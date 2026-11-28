@@ -1990,5 +1990,75 @@ describe('TripsService & Trip DTO Validation', () => {
         'Đã xác minh 580.000đ · 1 khoản chưa biết giá (vượt ngân sách ít nhất 80.000đ)',
       );
     });
+
+    it('normalizes non-ISO LLM day.date labels (e.g. "Ngày 1") on dateless Save-POI trips so Preview -> Apply succeeds with 201', async () => {
+      const destId = 'd1111111-1111-4111-8111-111111111111';
+      const tripRes = await request(app.getHttpServer())
+        .post('/trips')
+        .send({
+          title: 'Chuyến Hạ Long tạo nhanh từ Lưu POI',
+          destinationId: destId,
+        })
+        .expect(201);
+      const tripId = tripRes.body.data.id as string;
+
+      const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            date: 'Ngày 1',
+            title: 'Dấu ấn Văn hóa bên Vịnh Kỳ quan',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:15',
+                activity: 'Tham quan Bảo tàng Quảng Ninh',
+                place_name: 'Bảo tàng Quảng Ninh',
+                estimated_cost: 80000,
+              },
+            ],
+          },
+        ],
+      });
+
+      const previewRes = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt: 'Hai người lớn đi Hạ Long từ 09:00 đến 11:30',
+          partySize: 2,
+          budgetOverride: 500000,
+        })
+        .expect(201);
+
+      expect(previewRes.body.data.canApply).toBe(true);
+      expect(previewRes.body.data.days[0].date).toBeUndefined();
+
+      await request(app.getHttpServer())
+        .post(`/trips/${tripId}/itinerary/bulk`)
+        .set('Idempotency-Key', 'dateless-trip-apply-001')
+        .send({
+          replaceExisting: true,
+          clientRequestId: 'dateless-trip-apply-001',
+          days: previewRes.body.data.days.map((d: any) => ({
+            dayNumber: d.dayNumber,
+            ...(d.date !== undefined ? { date: d.date } : {}),
+            title: d.title,
+            items: d.items.map((it: any) => ({
+              orderIndex: it.orderIndex,
+              startTime: it.startTime,
+              endTime: it.endTime,
+              activity: it.activity,
+              placeId: it.placeId,
+              notes: it.notes,
+              estimatedCost: it.estimatedCost,
+            })),
+          })),
+        })
+        .expect(201);
+    });
   });
 });
