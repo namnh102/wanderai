@@ -852,8 +852,31 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     );
   }
 
+  String _formatConsistentDayTitle(int dayNumber, String? rawTitle) {
+    final trimmed = rawTitle?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return 'Ngày $dayNumber';
+    }
+    if (trimmed.startsWith('Ngày') || trimmed.startsWith('Ngay')) {
+      return trimmed;
+    }
+    return 'Ngày $dayNumber: $trimmed';
+  }
+
+  String? _formatConsistentDayDateVi(DateTime? date) {
+    if (date == null) return null;
+    final dd = date.day.toString().padLeft(2, '0');
+    final mm = date.month.toString().padLeft(2, '0');
+    return '$dd/$mm/${date.year}';
+  }
+
   Widget _buildAiPreviewDayCard(AiPlanDayModel day, ColorScheme cs) {
     final dayUnknownCount = day.effectiveUnknownCostCount;
+    final parsedIso = day.normalizedIsoDate != null
+        ? DateTime.tryParse(day.normalizedIsoDate!)
+        : null;
+    final formattedDate = _formatConsistentDayDateVi(parsedIso);
+    final formattedTitle = _formatConsistentDayTitle(day.dayNumber, day.title);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
@@ -868,10 +891,27 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  day.title,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      formattedTitle,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                    if (formattedDate != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        formattedDate,
+                        key: Key('preview_day_date_${day.dayNumber}'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: cs.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               const SizedBox(width: 8),
@@ -1612,6 +1652,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
 
   Widget _buildDayHeader(ItineraryModel day, ColorScheme cs) {
     final borderColor = cs.outlineVariant.withValues(alpha: 0.5);
+    final formattedTitle = _formatConsistentDayTitle(day.dayNumber, day.title);
+    final formattedDate = _formatConsistentDayDateVi(day.date);
     return Container(
       margin: const EdgeInsets.only(top: 4),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1627,14 +1669,27 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              day.title != null && day.title!.isNotEmpty
-                  ? (day.title!.startsWith('Ngay') ||
-                          day.title!.startsWith('Ngày')
-                      ? day.title!
-                      : 'Ngày ${day.dayNumber}: ${day.title}')
-                  : 'Ngày ${day.dayNumber}',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  formattedTitle,
+                  style:
+                      const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                if (formattedDate != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    formattedDate,
+                    key: Key('saved_day_date_${day.dayNumber}'),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: cs.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           TextButton(
