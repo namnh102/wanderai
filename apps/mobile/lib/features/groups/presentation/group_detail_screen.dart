@@ -40,8 +40,28 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       if (ref.read(profileProvider).user == null) {
         ref.read(profileProvider.notifier).loadProfile();
       }
+      ref.read(groupItineraryProvider.notifier).activateGroup(widget.groupId);
       ref.read(groupDetailProvider.notifier).loadGroup(widget.groupId);
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant GroupDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.groupId != widget.groupId) {
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(groupItineraryProvider.notifier).activateGroup(widget.groupId);
+        ref.read(groupDetailProvider.notifier).loadGroup(widget.groupId);
+        if (_selectedSection == 1) {
+          ref
+              .read(groupItineraryProvider.notifier)
+              .loadItinerary(widget.groupId);
+        } else if (_selectedSection == 2) {
+          ref.read(groupExpenseProvider.notifier).loadLedger(widget.groupId);
+        }
+      });
+    }
   }
 
   Future<void> _openEditDialog(GroupModel group) async {
@@ -110,20 +130,39 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(
+      profileProvider.select((s) => s.user?.id),
+      (previous, next) {
+        if (previous != null && next != null && previous != next) {
+          ref.read(groupDetailProvider.notifier).resetForLogout();
+          ref.read(groupItineraryProvider.notifier).resetForLogout();
+          ref.read(groupExpenseProvider.notifier).resetForLogout();
+          ref.read(groupDetailProvider.notifier).loadGroup(widget.groupId);
+          if (_selectedSection == 1) {
+            ref
+                .read(groupItineraryProvider.notifier)
+                .loadItinerary(widget.groupId);
+          } else if (_selectedSection == 2) {
+            ref.read(groupExpenseProvider.notifier).loadLedger(widget.groupId);
+          }
+        }
+      },
+    );
     final state = ref.watch(groupDetailProvider);
     final currentUserId = ref.watch(profileProvider.select((s) => s.user?.id));
+    final group = state.groupFor(widget.groupId);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          state.group?.name ?? 'Chi tiết nhóm',
+          group?.name ?? 'Chi tiết nhóm',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
       ),
       body: ResponsiveWrapper(
         maxWidth: 720,
-        child: _buildBody(context, state, currentUserId),
+        child: _buildBody(context, state, group, currentUserId),
       ),
     );
   }
@@ -131,81 +170,118 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   Widget _buildBody(
     BuildContext context,
     GroupDetailState state,
+    GroupModel? group,
     String? currentUserId,
   ) {
-    if (state.isLoading && state.group == null) {
-      return const AppLoading(message: 'Đang tải thông tin nhóm...');
-    }
+    final isCurrentGroup = state.activeGroupId == widget.groupId;
 
-    if (state.group == null && state.errorMessage != null) {
-      if (state.isForbidden) {
-        return Center(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AppErrorState(
-                  key: const Key('group_detail_forbidden_state'),
-                  title: 'Truy cập bị từ chối (403)',
-                  message: state.errorMessage!,
-                  onRetry: () => ref
-                      .read(groupDetailProvider.notifier)
-                      .loadGroup(widget.groupId),
-                ),
-                AppButton(
-                  text: 'Quay lại danh sách nhóm',
-                  variant: AppButtonVariant.tonal,
-                  isFullWidth: false,
-                  onPressed: () => context.go('/groups'),
-                ),
-              ],
+    if (group == null) {
+      if (!isCurrentGroup || state.isLoading) {
+        return const AppLoading(message: 'Đang tải thông tin nhóm...');
+      }
+
+      if (state.errorMessage != null) {
+        if (state.isForbidden) {
+          return Center(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AppErrorState(
+                    key: const Key('group_detail_forbidden_state'),
+                    title: 'Truy cập bị từ chối (403)',
+                    message: state.errorMessage!,
+                    onRetry: () => ref
+                        .read(groupDetailProvider.notifier)
+                        .loadGroup(widget.groupId),
+                  ),
+                  AppButton(
+                    text: 'Quay lại danh sách nhóm',
+                    variant: AppButtonVariant.tonal,
+                    isFullWidth: false,
+                    onPressed: () => context.go('/groups'),
+                  ),
+                ],
+              ),
             ),
-          ),
+          );
+        }
+
+        return AppErrorState(
+          title: state.isNotFound
+              ? 'Không tìm thấy nhóm'
+              : (state.isOfflineError
+                  ? 'Không có kết nối mạng'
+                  : 'Không thể tải nhóm'),
+          message: state.errorMessage!,
+          onRetry: () =>
+              ref.read(groupDetailProvider.notifier).loadGroup(widget.groupId),
         );
       }
 
-      return AppErrorState(
-        title: state.isNotFound
-            ? 'Không tìm thấy nhóm'
-            : (state.isOfflineError
-                ? 'Không có kết nối mạng'
-                : 'Không thể tải nhóm'),
-        message: state.errorMessage!,
-        onRetry: () =>
-            ref.read(groupDetailProvider.notifier).loadGroup(widget.groupId),
-      );
-    }
-
-    final group = state.group;
-    if (group == null) {
       return const AppLoading(message: 'Đang tải thông tin nhóm...');
     }
 
     final resolvedRole = group.resolveMyRole(currentUserId) ?? GroupRole.member;
     final isAdmin = group.canManage(currentUserId);
+    final actionError = state.actionErrorFor(widget.groupId);
+    final groupRefreshError = state.refreshErrorFor(widget.groupId);
+    final itineraryRefreshError = ref.watch(
+      groupItineraryProvider.select((s) => s.refreshErrorFor(widget.groupId)),
+    );
+    final showGroupRefreshBanner = groupRefreshError != null &&
+        (_selectedSection != 1 || itineraryRefreshError == null);
 
     return RefreshIndicator(
       onRefresh: () async {
-        await ref.read(groupDetailProvider.notifier).loadGroup(widget.groupId);
-        if (_selectedSection == 1) {
-          await ref
-              .read(groupItineraryProvider.notifier)
-              .loadItinerary(widget.groupId);
-        } else if (_selectedSection == 2) {
-          await ref
-              .read(groupExpenseProvider.notifier)
-              .loadLedger(widget.groupId);
-        }
+        final refreshGroupId = group.id;
+        final section = _selectedSection;
+        await Future.wait([
+          ref.read(groupDetailProvider.notifier).loadGroup(refreshGroupId),
+          if (section == 1)
+            ref
+                .read(groupItineraryProvider.notifier)
+                .loadItinerary(refreshGroupId),
+          if (section == 2)
+            ref
+                .read(groupExpenseProvider.notifier)
+                .loadLedger(refreshGroupId),
+        ]);
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
-          if (state.actionErrorMessage != null) ...[
+          if (showGroupRefreshBanner) ...[
+            AppStateBanner(
+              key: const Key('group_detail_refresh_error_banner'),
+              tone: AppStateBannerTone.error,
+              message: groupRefreshError,
+              actionLabel: 'Thử lại',
+              onAction: () {
+                if (!state.isLoading) {
+                  ref
+                      .read(groupDetailProvider.notifier)
+                      .loadGroup(widget.groupId);
+                  if (_selectedSection == 1) {
+                    ref
+                        .read(groupItineraryProvider.notifier)
+                        .loadItinerary(widget.groupId);
+                  } else if (_selectedSection == 2) {
+                    ref
+                        .read(groupExpenseProvider.notifier)
+                        .loadLedger(widget.groupId);
+                  }
+                }
+              },
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          if (actionError != null) ...[
             AppStateBanner(
               key: const Key('group_detail_action_error_banner'),
               tone: AppStateBannerTone.error,
-              message: state.actionErrorMessage!,
+              message: actionError,
               actionLabel: 'Đóng',
               onAction: () =>
                   ref.read(groupDetailProvider.notifier).clearActionError(),
