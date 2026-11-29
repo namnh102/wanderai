@@ -254,15 +254,17 @@ Artifacts: `docs/beta/mobile/BENCHMARKS.md`, `docs/beta/mobile/benchmarks/before
    ```
    Edit root `.env` and set at minimum:
    - `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/wanderai`
-   - `JWT_SECRET` and `JWT_REFRESH_SECRET`: per `apps/backend/src/modules/auth/jwt-config.ts`, **both are strictly required at NestJS startup**, must each be **`>= 32` characters**, have **`>= 8` distinct characters**, be **distinct from each other**, and **must not** contain placeholders (`<replace_with_...>`, `change-in-production`, `wanderai-dev-`). Generate two strong secrets:
+   - `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `AI_INTERNAL_AUTH_SECRET`: per `apps/backend/src/modules/auth/jwt-config.ts` and `AiProxyService`, **all three are strictly required**, must each be **`>= 32` characters**, have **`>= 8` distinct characters**, be **distinct from one another**, and **must not** contain placeholders (`<replace_with_...>`, `change-in-production`, `wanderai-dev-`). **`AI_INTERNAL_AUTH_SECRET` must be byte-identical in `apps/backend/.env` and `apps/ai-service/.env`.** Generate three strong secrets:
      ```powershell
-     node -e "const c=require('crypto'); console.log('JWT_SECRET=' + c.randomBytes(32).toString('hex')); console.log('JWT_REFRESH_SECRET=' + c.randomBytes(32).toString('hex'));"
+     node -e "const c=require('crypto'); console.log('JWT_SECRET=' + c.randomBytes(32).toString('hex')); console.log('JWT_REFRESH_SECRET=' + c.randomBytes(32).toString('hex')); console.log('AI_INTERNAL_AUTH_SECRET=' + c.randomBytes(32).toString('hex'));"
      ```
+   - In `apps/ai-service/.env` (synced below), set `GEMINI_API_KEY=<live-key>`. If using a Free Tier Gemini key that reaches the 20 req/day quota on `gemini-3.5-flash`, also set `CHAT_MODEL=gemini-3.5-flash-lite` and `PLANNER_MODEL=gemini-3.5-flash-lite`.
    - For Step 6 (`youtube-updates-thap-dong-ho.e2e-spec.ts`), keep `YOUTUBE_WEBSUB_VERIFY_TOKEN=`, `YOUTUBE_WEBSUB_SECRET=`, and `YOUTUBE_EVENTS_INTERNAL_SECRET=` **blank** for now (as in `.env.example`); you will set strong secrets immediately afterward in Section B.4.
-   - Then sync `.env` to `apps/backend/.env` (Option A — recommended) **or** export root `.env` into your current PowerShell session (Option B):
+   - Then sync `.env` to **both** `apps/backend/.env` and `apps/ai-service/.env` (Option A — recommended) **or** export root `.env` into your current PowerShell session (Option B):
      ```powershell
-     # Option A (recommended): copy root .env into apps/backend/.env and verify git still ignores it
+     # Option A (recommended): copy root .env into both service directories and verify git ignores them
      Copy-Item .env apps/backend/.env
+     Copy-Item .env apps/ai-service/.env
      git status --short
 
      # Option B (alternative, per-shell): export root .env variables into the active PowerShell session
@@ -271,13 +273,13 @@ Artifacts: `docs/beta/mobile/BENCHMARKS.md`, `docs/beta/mobile/benchmarks/before
        [Environment]::SetEnvironmentVariable($k.Trim(), $v.Trim(), 'Process')
      }
      ```
-     *(Whenever you edit root `.env` in Sections B.2–B.4, re-run `Copy-Item .env apps/backend/.env` or re-export into the active shell before running `prisma`, `test:e2e`, or `start:dev`.)*
-4. **Apply all 10 Prisma migrations** (`apps/backend/prisma/migrations/`):
+     *(Whenever you edit root `.env` in Sections B.2–B.4, re-run `Copy-Item .env apps/backend/.env; Copy-Item .env apps/ai-service/.env` or re-export into the active shell before running `prisma`, `test:e2e`, `start:dev`, or `uvicorn`.)*
+4. **Apply all 13 Prisma migrations** (`apps/backend/prisma/migrations/`):
    ```powershell
    cd D:\Do_an\wanderai_beta_integration
    pnpm --dir apps/backend exec prisma migrate deploy
    ```
-   All 10 migrations (5 with `down.sql` rollback scripts):
+   All 13 migrations:
    1. `20260922161107_init` (`migration.sql`)
    2. `20261001073816_add_place_sources` (`migration.sql`)
    3. `20261001083200_add_trip_context_fields` (`migration.sql`)
@@ -285,10 +287,13 @@ Artifacts: `docs/beta/mobile/BENCHMARKS.md`, `docs/beta/mobile/benchmarks/before
    5. `20261004020000_provenance_remediation_followup` (`migration.sql`)
    6. `20261110000000_sync_schema_drift` (`migration.sql` + `down.sql` + `ROLLBACK_AND_RECOVERY.md`)
    7. `20261125000000_add_youtube_poi_updates` (`migration.sql` + `down.sql`)
-   8. `20261125120000_add_password_reset_and_oauth_accounts` (`migration.sql` + `down.sql`)
-   9. `20261125180000_add_youtube_destination_and_scope` (`migration.sql` + `down.sql`)
-   10. `20261125200000_tier5_token_version_and_itinerary_idempotency` (`migration.sql` + `down.sql`)
-5. **Seed a fresh database AND reconcile Freeze V2 POIs (required for `Tháp Đồng Hồ`)**:
+   8. `20261125040000_w08_buddy_consent_and_block` (`migration.sql` + `down.sql`)
+   9. `20261125120000_add_password_reset_and_oauth_accounts` (`migration.sql` + `down.sql`)
+   10. `20261125180000_add_youtube_destination_and_scope` (`migration.sql` + `down.sql`)
+   11. `20261125200000_tier5_token_version_and_itinerary_idempotency` (`migration.sql` + `down.sql`)
+   12. `20261126180000_w10_itinerary_voting_and_shared_expenses` (`migration.sql` + `down.sql`)
+   13. `20261128170000_add_trip_invites` (`migration.sql`)
+5. **Seed a fresh database, reconcile Freeze V2 POIs, and ingest OSM pgvector RAG documents**:
    ```powershell
    cd D:\Do_an\wanderai_beta_integration
    pnpm --dir apps/backend exec prisma db seed
@@ -296,6 +301,10 @@ Artifacts: `docs/beta/mobile/BENCHMARKS.md`, `docs/beta/mobile/benchmarks/before
    pnpm --dir apps/backend run db:import-curated
    # REQUIRED for Hạ Long / Tháp Đồng Hồ (65562a67-84ff-44a0-990d-31917a2a9bd0) & all 759 Freeze V2 POIs:
    pnpm --dir apps/backend exec ts-node prisma/reconcile-freeze-v2.ts
+   # REQUIRED to populate 759 verified OSM RAG embeddings in `documents` for Wandy `/ai/chat`:
+   Push-Location apps/ai-service
+   python -m app.rag.ingest_osm
+   Pop-Location
    ```
    - **Important**: `prisma db seed` (`database/seed/places.json`) and `db:import-curated` (`data/curated/places_canonical.json`) do **not** contain Hạ Long, `Tháp Đồng Hồ` (`65562a67-84ff-44a0-990d-31917a2a9bd0`), or `place_sources` rows (and `youtube-updates-thap-dong-ho.e2e-spec.ts` deletes its temporary `Tháp Đồng Hồ` row in `afterAll` if it created it).
    - `apps/backend/prisma/reconcile-freeze-v2.ts` non-destructively (zero `TRUNCATE`) upserts categories, 50 destinations (including `ha-long`), all **759 Freeze V2 POIs** from `data/curated/gomate_places_freeze_v2.json` (including `Tháp Đồng Hồ`) + `place_sources`, and applies factual Wikimedia/OSM descriptions & media from `data/enrichment/poi_enrichment_pilot_60_v1.json`. Without running it, Sections B.4 and B.5 fail with `404 PLACE_NOT_FOUND` on a fresh database.
@@ -310,7 +319,7 @@ Artifacts: `docs/beta/mobile/BENCHMARKS.md`, `docs/beta/mobile/benchmarks/before
    # Full backend E2E (requires PostgreSQL + AI_SERVICE_URL):
    pnpm --dir apps/backend run test:e2e
    ```
-   - **Pass Criteria**: All 10 migrations apply with `0` errors; `reconcile-freeze-v2.ts` reports `missingFreezeV2Count: 0` (`759/759` Freeze V2 POIs present); `auth-recovery-oauth.e2e-spec.ts` and `youtube-updates-thap-dong-ho.e2e-spec.ts` pass against live PostgreSQL without modifying `data/curated/gomate_places_freeze_v2.json`.
+   - **Pass Criteria**: All 13 migrations apply with `0` errors; `reconcile-freeze-v2.ts` reports `missingFreezeV2Count: 0` (`759/759` Freeze V2 POIs present); `python -m app.rag.ingest_osm` populates `759` verified OSM RAG chunks with `0` null embeddings; `auth-recovery-oauth.e2e-spec.ts` and `youtube-updates-thap-dong-ho.e2e-spec.ts` pass against live PostgreSQL without modifying `data/curated/gomate_places_freeze_v2.json`.
 
 ---
 
