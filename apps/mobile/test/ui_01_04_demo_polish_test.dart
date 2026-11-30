@@ -2,11 +2,15 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:wanderai_mobile/core/theme/app_theme.dart';
 import 'package:wanderai_mobile/features/ai_chat/data/chat_models.dart';
 import 'package:wanderai_mobile/features/ai_chat/data/chat_repository.dart';
 import 'package:wanderai_mobile/features/ai_chat/presentation/ai_chat_screen.dart';
 import 'package:wanderai_mobile/features/ai_chat/providers/chat_provider.dart';
+import 'package:wanderai_mobile/features/groups/data/group_models.dart';
+import 'package:wanderai_mobile/features/groups/data/group_repository.dart';
+import 'package:wanderai_mobile/features/groups/presentation/group_list_screen.dart';
 import 'package:wanderai_mobile/features/recommendations/data/recommendation_models.dart';
 import 'package:wanderai_mobile/features/recommendations/data/recommendation_repository.dart';
 import 'package:wanderai_mobile/features/recommendations/presentation/recommendation_screen.dart';
@@ -14,6 +18,40 @@ import 'package:wanderai_mobile/features/trips/data/trip_models.dart';
 import 'package:wanderai_mobile/features/trips/data/trip_repository.dart';
 import 'package:wanderai_mobile/features/trips/presentation/trip_detail_screen.dart';
 import 'package:wanderai_mobile/features/trips/providers/trip_provider.dart';
+
+class _StubGroupRepo extends GroupRepository {
+  List<GroupModel> groups = [];
+  CreateGroupRequest? lastCreateRequest;
+  Map<String, dynamic>? lastCreatePayload;
+
+  _StubGroupRepo() : super(Dio());
+
+  @override
+  Future<List<GroupModel>> listGroups() async => groups;
+
+  @override
+  Future<GroupModel> getGroup(String id) async =>
+      groups.firstWhere((g) => g.id == id);
+
+  @override
+  Future<GroupModel> createGroup(CreateGroupRequest request) async {
+    lastCreateRequest = request;
+    lastCreatePayload = request.toJson();
+    final created = GroupModel(
+      id: 'group-created-ui04',
+      name: request.name.trim(),
+      description: request.description?.trim(),
+      tripId: (request.tripId != null && request.tripId!.trim().isNotEmpty)
+          ? request.tripId!.trim()
+          : null,
+      myRole: GroupRole.admin,
+      memberCount: 1,
+      members: const [],
+    );
+    groups = [created, ...groups];
+    return created;
+  }
+}
 
 class _StubTripRepo extends TripRepository {
   TripModel trip;
@@ -230,6 +268,168 @@ void main() {
         await tester.tap(find.byKey(const Key('trip_itinerary_reorder_toggle')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('trip_itinerary_reorder_toolbar')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'UI-04c: Member B tapping Nhóm đồng hành opens /groups without tripId so Create Group dialog is NOT pre-locked to Owner A trip',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final tripRepo = _StubTripRepo(_buildSharedHalongTrip());
+        final groupRepo = _StubGroupRepo();
+        String? pushedGroupsUri;
+        final router = GoRouter(
+          initialLocation: '/trips/trip-halong-ui04',
+          routes: [
+            GoRoute(
+              path: '/trips/:id',
+              builder: (_, s) =>
+                  TripDetailScreen(tripId: s.pathParameters['id']!),
+            ),
+            GoRoute(
+              path: '/groups',
+              builder: (_, s) {
+                pushedGroupsUri = s.uri.toString();
+                return GroupListScreen(
+                  initialTripId: s.uri.queryParameters['tripId'],
+                );
+              },
+            ),
+            GoRoute(
+              path: '/groups/:id',
+              builder: (_, s) => Scaffold(
+                body: Text('Opened group ${s.pathParameters['id']}'),
+              ),
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              tripRepositoryProvider.overrideWithValue(tripRepo),
+              groupRepositoryProvider.overrideWithValue(groupRepo),
+              currentTripViewerIdProvider.overrideWithValue('user-member-b'),
+            ],
+            child: MaterialApp.router(
+              theme: AppTheme.lightTheme,
+              routerConfig: router,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('trip_detail_open_groups_button')));
+        await tester.pumpAndSettle();
+
+        expect(pushedGroupsUri, '/groups');
+        expect(find.text('Nhóm chuyến đi'), findsOneWidget);
+
+        // Open Create Group dialog from empty state CTA and verify NO trip lock
+        await tester.tap(find.text('Tạo nhóm mới'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Tạo nhóm đồng hành'), findsOneWidget);
+        expect(find.text('Liên kết chuyến đi'), findsNothing);
+
+        await tester.enterText(
+          find.byKey(const Key('group_create_name_input')),
+          'Nhóm riêng của B',
+        );
+        await tester.tap(find.text('Tạo nhóm'));
+        await tester.pumpAndSettle();
+
+        expect(groupRepo.lastCreatePayload, isNotNull);
+        expect(groupRepo.lastCreatePayload!['name'], 'Nhóm riêng của B');
+        expect(groupRepo.lastCreatePayload!.containsKey('tripId'), isFalse);
+        expect(find.text('Opened group group-created-ui04'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'UI-04d: Owner A tapping Nhóm đồng hành opens /groups?tripId=<id> and preserves trip-linked group creation',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final tripRepo = _StubTripRepo(_buildSharedHalongTrip());
+        final groupRepo = _StubGroupRepo();
+        String? pushedGroupsUri;
+        final router = GoRouter(
+          initialLocation: '/trips/trip-halong-ui04',
+          routes: [
+            GoRoute(
+              path: '/trips/:id',
+              builder: (_, s) =>
+                  TripDetailScreen(tripId: s.pathParameters['id']!),
+            ),
+            GoRoute(
+              path: '/groups',
+              builder: (_, s) {
+                pushedGroupsUri = s.uri.toString();
+                return GroupListScreen(
+                  initialTripId: s.uri.queryParameters['tripId'],
+                );
+              },
+            ),
+            GoRoute(
+              path: '/groups/:id',
+              builder: (_, s) => Scaffold(
+                body: Text('Opened group ${s.pathParameters['id']}'),
+              ),
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              tripRepositoryProvider.overrideWithValue(tripRepo),
+              groupRepositoryProvider.overrideWithValue(groupRepo),
+              currentTripViewerIdProvider.overrideWithValue('user-owner-a'),
+            ],
+            child: MaterialApp.router(
+              theme: AppTheme.lightTheme,
+              routerConfig: router,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('trip_detail_open_groups_button')));
+        await tester.pumpAndSettle();
+
+        expect(pushedGroupsUri, '/groups?tripId=trip-halong-ui04');
+        expect(find.text('Nhóm chuyến đi'), findsOneWidget);
+
+        await tester.tap(find.text('Tạo nhóm mới'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Tạo nhóm đồng hành'), findsOneWidget);
+        expect(find.text('Liên kết chuyến đi'), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('group_create_name_input')),
+          'Nhóm Hạ Long của A',
+        );
+        await tester.tap(find.text('Tạo nhóm'));
+        await tester.pumpAndSettle();
+
+        expect(
+          groupRepo.lastCreatePayload,
+          {'name': 'Nhóm Hạ Long của A', 'tripId': 'trip-halong-ui04'},
+        );
+        expect(find.text('Opened group group-created-ui04'), findsOneWidget);
       },
     );
 

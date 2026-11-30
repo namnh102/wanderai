@@ -1152,7 +1152,9 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             key: const Key('trip_detail_open_groups_button'),
             icon: const Icon(Icons.groups_outlined),
             tooltip: 'Nhóm đồng hành',
-            onPressed: () => context.push('/groups?tripId=${trip.id}'),
+            onPressed: () => context.push(
+              isOwner ? '/groups?tripId=${trip.id}' : '/groups',
+            ),
           ),
           if (isOwner) ...[
             IconButton(
