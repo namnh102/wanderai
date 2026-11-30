@@ -22,6 +22,15 @@ from app.services.rag import RAGService, RetrievalResult, RetrievalStatus
 from app.tools.calculate_budget import CalculateBudgetTool
 from app.tools.get_weather import GetWeatherTool
 from app.tools.search_places import SearchPlacesTool
+from app.tools.search_poi_photos import (
+    MAX_VERIFIED_POI_PHOTOS,
+    NEEDS_PLACE_SELECTION_REPLY,
+    SearchPoiPhotosTool,
+    format_combined_photo_and_video_reply,
+    format_poi_photo_reply,
+    is_photo_poi_query,
+    suggest_candidate_places_for_photo_query,
+)
 from app.tools.search_poi_videos import (
     MAX_EXPERIENCE_VIDEOS,
     SearchPoiVideosTool,
@@ -33,6 +42,7 @@ logger = logging.getLogger("wanderai.chat")
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
+_PHOTO_TOOL = SearchPoiPhotosTool()
 _VIDEO_TOOL = SearchPoiVideosTool()
 
 # Production toolset excludes SearchHotelsTool because no verified hotel inventory is connected.
@@ -40,6 +50,7 @@ _TOOLS = [
     GetWeatherTool(),
     SearchPlacesTool(),
     CalculateBudgetTool(),
+    _PHOTO_TOOL,
     _VIDEO_TOOL,
 ]
 
@@ -84,6 +95,23 @@ class VideoSearchTrace(BaseModel):
     urls_returned: List[str] = []
 
 
+class PhotoRecommendationItem(BaseModel):
+    image_url: str
+    caption: str
+    artist: Optional[str] = None
+    license: Optional[str] = None
+    source_name: str
+    source_url: str
+    place_id: str
+    place_name: str
+
+
+class PlaceSelectionCandidate(BaseModel):
+    place_id: str
+    place_name: str
+    city: Optional[str] = None
+
+
 class ChatResponse(BaseModel):
     reply: str
     session_id: str
@@ -97,6 +125,12 @@ class ChatResponse(BaseModel):
     planning_context: Optional[Dict[str, Any]] = None
     videos: List[VideoRecommendationItem] = []
     video_trace: Optional[VideoSearchTrace] = None
+    # Optional verified POI photo fields (backward-compatible defaults for older clients & non-photo messages)
+    photos: List[PhotoRecommendationItem] = []
+    photo_status: Optional[str] = None
+    photo_place_id: Optional[str] = None
+    photo_place_name: Optional[str] = None
+    place_candidates: List[PlaceSelectionCandidate] = []
 
 
 _rag_service: Optional[RAGService] = None
@@ -419,39 +453,92 @@ async def chat(
             },
         )
 
-    rag_query = (
-        f"{place_dossier['place_name']}: {request.message}"
-        if (place_dossier and place_dossier["place_name"].lower() not in request.message.lower())
-        else request.message
-    )
-    raw_grounding = await retrieve_grounding(rag_query)
-    grounding = _normalize_retrieval_result(raw_grounding)
+    wants_photos = is_photo_poi_query(request.message)
+    wants_videos = is_video_experience_query(request.message)
 
-    if grounding.status == "error":
-        raise HTTPException(
-            status_code=503,
-            detail="Kho dữ liệu tri thức du lịch tạm thời không khả dụng. Vui lòng thử lại sau.",
+    # When the user asks to view photos ("Cho tôi xem ảnh ở đây", "Quán này trông thế nào?", "Có ảnh bảo tàng không?")
+    # without an identified active POI, ask the user to choose a place first instead of guessing.
+    if place_dossier is None and wants_photos:
+        candidate_rows = await suggest_candidate_places_for_photo_query(
+            request.message, limit=4
+        )
+        return ChatResponse(
+            reply=NEEDS_PLACE_SELECTION_REPLY,
+            session_id=session_id,
+            tools_used=[],
+            tool_calls=[],
+            sources=[],
+            retrieval_status="empty",
+            can_plan_trip=False,
+            planning_context=None,
+            photos=[],
+            photo_status="needs_place_selection",
+            place_candidates=[PlaceSelectionCandidate(**c) for c in candidate_rows],
         )
 
-    context = grounding.context if grounding.status == "ok" else ""
-    sources = list(grounding.sources) if grounding.status == "ok" else []
-    effective_retrieval_status: RetrievalStatus = grounding.status
-
-    if place_dossier is not None:
-        context = (
-            f"{place_dossier['context_block']}\n\n{context}"
-            if context
-            else place_dossier["context_block"]
+    if place_dossier is not None and (wants_photos or wants_videos):
+        context = place_dossier["context_block"]
+        sources = list(place_dossier["sources"])
+        effective_retrieval_status: RetrievalStatus = "ok" if sources else "empty"
+    else:
+        rag_query = (
+            f"{place_dossier['place_name']}: {request.message}"
+            if (place_dossier and place_dossier["place_name"].lower() not in request.message.lower())
+            else request.message
         )
-        for src_url in place_dossier["sources"]:
-            if src_url not in sources:
-                sources.append(src_url)
-        if sources:
-            effective_retrieval_status = "ok"
+        raw_grounding = await retrieve_grounding(rag_query)
+        grounding = _normalize_retrieval_result(raw_grounding)
 
+        if grounding.status == "error":
+            raise HTTPException(
+                status_code=503,
+                detail="Kho dữ liệu tri thức du lịch tạm thời không khả dụng. Vui lòng thử lại sau.",
+            )
+
+        context = grounding.context if grounding.status == "ok" else ""
+        sources = list(grounding.sources) if grounding.status == "ok" else []
+        effective_retrieval_status = grounding.status
+
+        if place_dossier is not None:
+            context = (
+                f"{place_dossier['context_block']}\n\n{context}"
+                if context
+                else place_dossier["context_block"]
+            )
+            for src_url in place_dossier["sources"]:
+                if src_url not in sources:
+                    sources.append(src_url)
+            if sources:
+                effective_retrieval_status = "ok"
+
+    photo_tool_result: Optional[Dict[str, Any]] = None
     video_tool_result: Optional[Dict[str, Any]] = None
     pre_executed_tool_logs: List[ToolCallLog] = []
-    if place_dossier is not None and is_video_experience_query(request.message):
+
+    if place_dossier is not None and wants_photos:
+        photo_tool_args = {
+            "place_id": place_dossier.get("place_id"),
+            "place_name": place_dossier["place_name"],
+        }
+        photo_tool_result = await _PHOTO_TOOL.execute(photo_tool_args)
+        pre_executed_tool_logs.append(
+            ToolCallLog(
+                tool=_PHOTO_TOOL.name,
+                args=photo_tool_args,
+                result=photo_tool_result,
+            )
+        )
+        photo_ctx_summary = json.dumps(
+            {
+                "photo_status": photo_tool_result.get("photo_status"),
+                "count": photo_tool_result.get("count"),
+                "photos": photo_tool_result.get("photos"),
+            },
+            ensure_ascii=False,
+        )
+        context = f"{context}\n\n[Kết quả công cụ {_PHOTO_TOOL.name}]:\n{photo_ctx_summary}"
+
+    if place_dossier is not None and wants_videos:
         video_tool_args = {
             "place_id": place_dossier.get("place_id"),
             "place_name": place_dossier["place_name"],
@@ -481,9 +568,11 @@ async def chat(
         )
         context = f"{context}\n\n[Kết quả công cụ {_VIDEO_TOOL.name}]:\n{video_ctx_summary}"
 
-    # Skip redundant destination-only or already-executed video tool calls when answering grounded POI questions
+    # Skip redundant destination-only or already-executed media tool calls when answering grounded POI questions
     if place_dossier is not None:
         excluded_names = {"search_places"}
+        if photo_tool_result is not None:
+            excluded_names.add(_PHOTO_TOOL.name)
         if video_tool_result is not None:
             excluded_names.add(_VIDEO_TOOL.name)
         active_tools = [t for t in _TOOLS if t.name not in excluded_names]
@@ -515,10 +604,27 @@ async def chat(
     reply = enforce_c4_chat_budget_presentation(raw_reply, planning_context)
     reply = enforce_poi_grounding_guardrails(request.message, reply, place_dossier)
 
+    response_photos: List[PhotoRecommendationItem] = []
+    response_photo_status: Optional[str] = None
+    response_photo_place_id: Optional[str] = None
+    response_photo_place_name: Optional[str] = None
+    if photo_tool_result is not None:
+        raw_photos = list(photo_tool_result.get("photos") or [])[:MAX_VERIFIED_POI_PHOTOS]
+        response_photos = [PhotoRecommendationItem(**p) for p in raw_photos]
+        response_photo_status = photo_tool_result.get("photo_status")
+        response_photo_place_id = photo_tool_result.get("place_id")
+        response_photo_place_name = photo_tool_result.get("place_name")
+
     response_videos: List[VideoRecommendationItem] = []
     response_video_trace: Optional[VideoSearchTrace] = None
     if video_tool_result is not None:
-        reply = format_poi_video_reply(video_tool_result)
+        video_reply_text = format_poi_video_reply(video_tool_result)
+        if photo_tool_result is not None:
+            reply = format_combined_photo_and_video_reply(
+                photo_tool_result, video_reply_text
+            )
+        else:
+            reply = video_reply_text
         raw_vids = list(video_tool_result.get("videos") or [])[:MAX_EXPERIENCE_VIDEOS]
         response_videos = [VideoRecommendationItem(**v) for v in raw_vids]
         response_video_trace = VideoSearchTrace(
@@ -539,6 +645,8 @@ async def chat(
             "[WANDY_VIDEO_TRACE] %s",
             json.dumps(response_video_trace.model_dump(), ensure_ascii=False),
         )
+    elif photo_tool_result is not None:
+        reply = format_poi_photo_reply(photo_tool_result)
 
     raw_tool_calls = result.get("tool_calls", [])
 
@@ -563,6 +671,10 @@ async def chat(
         planning_context=planning_context,
         videos=response_videos,
         video_trace=response_video_trace,
+        photos=response_photos,
+        photo_status=response_photo_status,
+        photo_place_id=response_photo_place_id,
+        photo_place_name=response_photo_place_name,
     )
 
 
