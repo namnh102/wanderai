@@ -1,8 +1,13 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  BadRequestException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AUTH_ERROR_CODES } from '../../common/constants/auth-error-codes';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import {
@@ -10,6 +15,11 @@ import {
   JwtTokenPayload,
   ValidatedJwtConfig,
 } from './jwt-config';
+
+export interface AuthTokenPair {
+  access_token: string;
+  refresh_token: string;
+}
 
 @Injectable()
 export class AuthService {
@@ -24,54 +34,85 @@ export class AuthService {
   }
 
   // Đăng ký: validate → hash password → tạo user + profile → trả tokens
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto): Promise<AuthTokenPair> {
     const existingUser = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase().trim() },
     });
 
     if (existingUser) {
-      throw new BadRequestException('Email đã được sử dụng');
+      throw new BadRequestException({
+        message: 'Email đã được sử dụng',
+        errorCode: AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS,
+      });
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, 12);
 
-    const user = await this.prisma.user.create({
-      data: {
-        email: dto.email.toLowerCase().trim(),
-        passwordHash: hashedPassword,
-        profile: {
-          create: { displayName: dto.name.trim() },
+    let user: Awaited<ReturnType<PrismaService['user']['create']>>;
+    try {
+      user = await this.prisma.user.create({
+        data: {
+          email: dto.email.toLowerCase().trim(),
+          passwordHash: hashedPassword,
+          profile: {
+            create: { displayName: dto.name.trim() },
+          },
         },
-      },
-      include: { profile: true },
-    });
+        include: { profile: true },
+      });
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (code === 'P2002') {
+        throw new BadRequestException({
+          message: 'Email đã được sử dụng',
+          errorCode: AUTH_ERROR_CODES.EMAIL_ALREADY_EXISTS,
+        });
+      }
+      throw error;
+    }
 
-    return this.generateTokens(user.id, user.email);
+    return this.generateTokens(user.id, user.email, user.tokenVersion ?? 0);
   }
 
   // Đăng nhập: tìm user → compare password → trả tokens
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto): Promise<AuthTokenPair> {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase().trim() },
       include: { profile: true },
     });
 
-    if (!user || user.deletedAt) {
-      throw new UnauthorizedException('Email hoặc mật khẩu không đúng');
+    if (!user || user.deletedAt || !user.passwordHash) {
+      throw new UnauthorizedException({
+        message: 'Email hoặc mật khẩu không đúng',
+        errorCode: AUTH_ERROR_CODES.INVALID_CREDENTIALS,
+      });
     }
 
     const isValid = await bcrypt.compare(dto.password, user.passwordHash);
     if (!isValid) {
-      throw new UnauthorizedException('Email hoặc mật khẩu không đúng');
+      throw new UnauthorizedException({
+        message: 'Email hoặc mật khẩu không đúng',
+        errorCode: AUTH_ERROR_CODES.INVALID_CREDENTIALS,
+      });
     }
 
-    return this.generateTokens(user.id, user.email);
+    return this.generateTokens(user.id, user.email, user.tokenVersion ?? 0);
   }
 
   // Refresh token: verify signature/expiry/type → kiểm tra tài khoản active → tạo cặp tokens mới
-  async refreshToken(refreshTokenStr: string) {
-    if (!refreshTokenStr || typeof refreshTokenStr !== 'string' || !refreshTokenStr.trim()) {
-      throw new UnauthorizedException('Refresh token không hợp lệ');
+  async refreshToken(refreshTokenStr: string): Promise<AuthTokenPair> {
+    if (
+      !refreshTokenStr ||
+      typeof refreshTokenStr !== 'string' ||
+      !refreshTokenStr.trim()
+    ) {
+      throw new UnauthorizedException({
+        message: 'Refresh token không hợp lệ',
+        errorCode: AUTH_ERROR_CODES.INVALID_CREDENTIALS,
+      });
     }
 
     let payload: JwtTokenPayload;
@@ -80,7 +121,10 @@ export class AuthService {
         secret: this.jwtConfig.refreshSecret,
       });
     } catch {
-      throw new UnauthorizedException('Refresh token không hợp lệ');
+      throw new UnauthorizedException({
+        message: 'Refresh token không hợp lệ',
+        errorCode: AUTH_ERROR_CODES.INVALID_CREDENTIALS,
+      });
     }
 
     if (
@@ -89,7 +133,10 @@ export class AuthService {
       !payload.sub.trim() ||
       payload.type !== 'refresh'
     ) {
-      throw new UnauthorizedException('Refresh token không hợp lệ');
+      throw new UnauthorizedException({
+        message: 'Refresh token không hợp lệ',
+        errorCode: AUTH_ERROR_CODES.INVALID_CREDENTIALS,
+      });
     }
 
     const user = await this.prisma.user.findUnique({
@@ -97,16 +144,52 @@ export class AuthService {
     });
 
     if (!user || user.deletedAt) {
-      throw new UnauthorizedException('Refresh token không hợp lệ');
+      throw new UnauthorizedException({
+        message: 'Refresh token không hợp lệ',
+        errorCode: AUTH_ERROR_CODES.INVALID_CREDENTIALS,
+      });
     }
 
-    return this.generateTokens(user.id, user.email);
+    const currentVersion = user.tokenVersion ?? 0;
+    if (
+      (currentVersion > 0 && payload.tv !== currentVersion) ||
+      (payload.tv !== undefined && payload.tv !== currentVersion)
+    ) {
+      throw new UnauthorizedException({
+        message: 'Refresh token đã bị thu hồi',
+        errorCode: AUTH_ERROR_CODES.INVALID_CREDENTIALS,
+      });
+    }
+
+    return this.generateTokens(user.id, user.email, currentVersion);
+  }
+
+  issueTokensForUser(
+    userId: string,
+    email: string,
+    tokenVersion = 0,
+  ): AuthTokenPair {
+    return this.generateTokens(userId, email, tokenVersion);
   }
 
   // Tạo cặp access + refresh tokens
-  private generateTokens(userId: string, email: string) {
-    const accessPayload: JwtTokenPayload = { sub: userId, email, type: 'access' };
-    const refreshPayload: JwtTokenPayload = { sub: userId, email, type: 'refresh' };
+  generateTokens(
+    userId: string,
+    email: string,
+    tokenVersion = 0,
+  ): AuthTokenPair {
+    const accessPayload: JwtTokenPayload = {
+      sub: userId,
+      email,
+      type: 'access',
+      tv: tokenVersion,
+    };
+    const refreshPayload: JwtTokenPayload = {
+      sub: userId,
+      email,
+      type: 'refresh',
+      tv: tokenVersion,
+    };
 
     const accessToken = this.jwtService.sign(accessPayload, {
       secret: this.jwtConfig.accessSecret,

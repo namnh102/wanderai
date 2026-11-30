@@ -1,12 +1,21 @@
 """Chat Router — AI chat voi Function Calling that su, fail-closed RAG/LLM va session isolation."""
-from typing import Any, List, Optional
+import os
+import re
+from typing import Any, Dict, List, Optional
 import uuid
+
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from app.security.internal_auth import InternalPrincipal, require_internal_principal
 from app.services.chat_llm import LLMProviderError, SessionOwnershipError, gemini_provider
+from app.services.lo1_poi_provenance import (
+    build_active_place_grounding,
+    enforce_poi_grounding_guardrails,
+    resolve_target_place_selection,
+)
 from app.services.rag import RAGService, RetrievalResult, RetrievalStatus
 from app.tools.calculate_budget import CalculateBudgetTool
 from app.tools.get_weather import GetWeatherTool
@@ -26,6 +35,8 @@ class ChatRequest(BaseModel):
     message: str
     session_id: Optional[str] = None
     user_id: Optional[str] = None
+    place_id: Optional[str] = None
+    place_name: Optional[str] = None
 
 
 class ToolCallLog(BaseModel):
@@ -43,9 +54,23 @@ class ChatResponse(BaseModel):
     # these represent retrieved context candidates, NOT claim-level verified answer citations (W07 G5=HOLD).
     sources: List[str] = []
     retrieval_status: RetrievalStatus = "ok"
+    can_plan_trip: bool = False
+    planning_context: Optional[Dict[str, Any]] = None
 
 
 _rag_service: Optional[RAGService] = None
+_session_active_place: Dict[tuple[str, str], Dict[str, Optional[str]]] = {}
+_MAX_SESSION_PLACE_ENTRIES = 500
+
+
+def _bind_session_place(
+    user_id: str, session_id: str, selection: Dict[str, Optional[str]]
+) -> None:
+    key = (user_id, session_id)
+    if key not in _session_active_place and len(_session_active_place) >= _MAX_SESSION_PLACE_ENTRIES:
+        oldest_key = next(iter(_session_active_place))
+        _session_active_place.pop(oldest_key, None)
+    _session_active_place[key] = dict(selection)
 
 
 async def retrieve_grounding(message: str) -> RetrievalResult:
@@ -95,12 +120,194 @@ NO_CONTEXT_INSTRUCTION = (
 )
 
 
+C4_CHAT_BUDGET_INSTRUCTION = (
+    "Quy tắc trình bày ngân sách (C4): Khi lập hoặc tư vấn lịch trình mà có bất kỳ địa điểm/khoản mục nào chưa biết giá "
+    "hoặc chưa có thông tin giá xác minh trong dữ liệu, chỉ cộng các khoản đã biết giá và ghi rõ theo mẫu: "
+    "\"Đã biết <tổng tiền đã biết>đ; còn khoản chưa xác minh\" (ví dụ: \"Đã biết 80.000đ; còn khoản chưa xác minh\"). "
+    "Tuyệt đối KHÔNG lấy tổng ngân sách trừ đi phần đã biết để báo \"còn dư ...\" hay \"số tiền còn lại ...\" như số dư cuối cùng."
+)
+
+_VN_WORD_NUMBERS = {
+    "một": 1,
+    "mot": 1,
+    "hai": 2,
+    "ba": 3,
+    "bốn": 4,
+    "bon": 4,
+    "tư": 4,
+    "năm": 5,
+    "nam": 5,
+    "sáu": 6,
+    "sau": 6,
+    "bảy": 7,
+    "bay": 7,
+    "tám": 8,
+    "tam": 8,
+    "chín": 9,
+    "chin": 9,
+    "mười": 10,
+    "muoi": 10,
+}
+
+_PLANNING_INTENT_RE = re.compile(
+    r"(lập\s+(?:giúp\s+(?:tôi|mình)\s+)?(?:một\s+)?lịch|lịch\s*trình|lên\s+lịch|kế\s*hoạch\s*(?:đi|chuyến|tham\s*quan)|đi\s+.+\s+từ\s+\d{1,2}\s*(?:h|:|giờ))",
+    re.IGNORECASE,
+)
+
+
+def _format_dot_vnd(amount: int) -> str:
+    return f"{amount:,}".replace(",", ".")
+
+
+def extract_planning_request_context(message: str, reply: str = "") -> tuple[bool, Optional[Dict[str, Any]]]:
+    """Deterministically detect itinerary-planning intent and extract party size, time window, budget, and interests."""
+    msg = (message or "").strip()
+    if not msg:
+        return False, None
+
+    has_intent = bool(_PLANNING_INTENT_RE.search(msg))
+    if not has_intent and reply:
+        has_intent = bool(
+            re.search(r"lịch\s*trình", reply, re.IGNORECASE)
+            and re.search(r"\b\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}\b", reply)
+        )
+    if not has_intent:
+        return False, None
+
+    lower = msg.lower()
+
+    # 1. Party size & description (e.g., "Hai người lớn", "3 người")
+    party_size: Optional[int] = None
+    party_description: Optional[str] = None
+    m_party_num = re.search(r"\b(\d{1,2})\s*(người\s*lớn|người|khách|bạn)\b", lower)
+    if m_party_num:
+        party_size = int(m_party_num.group(1))
+        party_description = f"{party_size} {m_party_num.group(2).strip()}"
+    else:
+        for word, val in _VN_WORD_NUMBERS.items():
+            m_word = re.search(rf"\b{word}\s+(người\s*lớn|người|khách)\b", lower)
+            if m_word:
+                party_size = val
+                party_description = f"{val} {m_word.group(1).strip()}"
+                break
+
+    # 2. Time window (e.g., "từ 8h đến 12h", "từ 08:30 đến 12:00")
+    time_start: Optional[str] = None
+    time_end: Optional[str] = None
+    m_time = re.search(
+        r"từ\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\s*(?:đến|tới|-)\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?",
+        lower,
+    )
+    if m_time:
+        sh, sm, eh, em = (
+            int(m_time.group(1)),
+            int(m_time.group(2) or 0),
+            int(m_time.group(3)),
+            int(m_time.group(4) or 0),
+        )
+        if 0 <= sh <= 23 and 0 <= sm <= 59 and 0 <= eh <= 23 and 0 <= em <= 59:
+            time_start = f"{sh:02d}:{sm:02d}"
+            time_end = f"{eh:02d}:{em:02d}"
+
+    # 3. Total budget in VND (e.g., "500.000 đồng", "500k", "1.5 triệu")
+    total_budget: Optional[int] = None
+    m_trieu = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)\b", lower)
+    m_vnd = re.search(r"(\d{1,3}(?:[.,]\d{3})+|\d{5,9})\s*(?:đồng|vnd|vnđ|đ)\b", lower)
+    m_k = re.search(r"\b(\d{2,5})\s*k\b", lower)
+    if m_trieu:
+        total_budget = int(round(float(m_trieu.group(1).replace(",", ".")) * 1_000_000))
+    elif m_vnd:
+        digits = re.sub(r"[^\d]", "", m_vnd.group(1))
+        if digits:
+            total_budget = int(digits)
+    elif m_k:
+        total_budget = int(m_k.group(1)) * 1000
+
+    # 4. Interests
+    interests: List[str] = []
+    interest_map = [
+        (("bảo tàng", "museum"), "museum"),
+        (("văn hóa", "lịch sử", "di tích", "chùa", "đền"), "culture"),
+        (("biển", "bãi tắm", "đảo"), "beach"),
+        (("ẩm thực", "ăn uống", "quán ăn", "đặc sản"), "food"),
+        (("thiên nhiên", "núi", "hang động", "vịnh"), "nature"),
+        (("chụp ảnh", "check-in", "sống ảo"), "photography"),
+        (("chợ", "mua sắm"), "shopping"),
+    ]
+    for keywords, tag in interest_map:
+        if any(kw in lower for kw in keywords) and tag not in interests:
+            interests.append(tag)
+
+    return True, {
+        "raw_prompt": msg,
+        "party_size": party_size,
+        "party_description": party_description,
+        "time_window_start": time_start,
+        "time_window_end": time_end,
+        "total_budget": total_budget,
+        "interests": interests,
+    }
+
+
+def enforce_c4_chat_budget_presentation(reply: str, planning_ctx: Optional[Dict[str, Any]] = None) -> str:
+    """Ensure chat itinerary replies never present misleading remaining surplus when prices are unknown."""
+    if not reply:
+        return reply
+
+    has_unknown_price = bool(
+        re.search(
+            r"(chưa\s+biết\s+giá|chưa\s+có\s+(?:thông\s+tin|dữ\s+liệu)\s+giá|chưa\s+xác\s+minh)",
+            reply,
+            re.IGNORECASE,
+        )
+    )
+    if not has_unknown_price:
+        return reply
+
+    surplus_line_re = re.compile(
+        r"^[^\n]*(?:còn\s+dư|số\s+tiền\s+còn\s+(?:dư|lại)|tiền\s+dư|ngân\s+sách\s+còn\s+lại)[^\n]*\d[\d.,]*\s*(?:đồng|vnd|vnđ|đ)[^\n]*$",
+        re.IGNORECASE | re.MULTILINE,
+    )
+
+    # Extract known total if explicitly stated or sum item totals when unambiguous
+    known_amount: Optional[int] = None
+    budget_val = (planning_ctx or {}).get("total_budget")
+    m_surplus_num = surplus_line_re.search(reply)
+    if m_surplus_num and isinstance(budget_val, int) and budget_val > 0:
+        m_num = re.search(r"(\d{1,3}(?:[.,]\d{3})+|\d{4,9})\s*(?:đồng|vnd|vnđ|đ)", m_surplus_num.group(0), re.IGNORECASE)
+        if m_num:
+            surplus_digits = int(re.sub(r"[^\d]", "", m_num.group(1)))
+            if 0 <= surplus_digits <= budget_val:
+                known_amount = budget_val - surplus_digits
+
+    if known_amount is None:
+        m_known = re.search(
+            r"(?:đã\s+biết|đã\s+xác\s+minh|tổng\s+tiền\s+vé|chi\s+phí\s+cho\s+\d+\s+người\s+lớn)[^\n:]*:\s*\**(\d{1,3}(?:[.,]\d{3})+|\d{4,9})\s*(?:đồng|vnd|vnđ|đ)",
+            reply,
+            re.IGNORECASE,
+        )
+        if m_known:
+            known_amount = int(re.sub(r"[^\d]", "", m_known.group(1)))
+
+    c4_line = (
+        f"* **Tổng hợp chi phí (theo quy tắc C4):** Đã biết {_format_dot_vnd(known_amount)}đ; còn khoản chưa xác minh (chưa đủ căn cứ tính tiền dư cuối cùng)."
+        if known_amount is not None
+        else "* **Tổng hợp chi phí (theo quy tắc C4):** Còn khoản chưa xác minh giá nên chưa đủ căn cứ tính tiền dư cuối cùng."
+    )
+
+    cleaned = surplus_line_re.sub(c4_line, reply)
+    if "còn khoản chưa xác minh" not in cleaned.lower() and known_amount is not None:
+        cleaned = f"{cleaned.rstrip()}\n\n{c4_line}"
+    return cleaned
+
+
 def build_grounded_message(message: str, context: str) -> str:
     if not context:
-        return f"{NO_CONTEXT_INSTRUCTION}\n\nCâu hỏi của người dùng: {message}"
+        return f"{NO_CONTEXT_INSTRUCTION}\n\n{C4_CHAT_BUDGET_INSTRUCTION}\n\nCâu hỏi của người dùng: {message}"
     return (
         "Dữ liệu truy xuất từ nguồn mở (OpenStreetMap, Wikivoyage). Khi nói về các địa điểm/thông tin có trong dữ liệu này, "
         "chỉ dùng đúng dữ liệu bên dưới; không bịa thêm giờ mở cửa, giá vé hay thông tin không có trong dữ liệu.\n\n"
+        f"{C4_CHAT_BUDGET_INSTRUCTION}\n\n"
         f"{context}\n\nCâu hỏi của người dùng: {message}"
     )
 
@@ -126,8 +333,57 @@ async def chat(
         )
 
     session_id = normalized_req_sid or str(uuid.uuid4())
+    session_place_key = (principal.user_id, session_id)
+    prior_place = _session_active_place.get(session_place_key)
+    resolved_selection = resolve_target_place_selection(
+        request.message,
+        explicit_place_id=request.place_id,
+        explicit_place_name=request.place_name,
+        session_place=prior_place,
+    )
+    place_dossier: Optional[Dict[str, Any]] = None
+    if resolved_selection:
+        prior_pid = (prior_place or {}).get("place_id")
+        prior_pname = (prior_place or {}).get("place_name")
+        new_pid = resolved_selection.get("place_id")
+        new_pname = resolved_selection.get("place_name")
+        switched_place = bool(
+            prior_place
+            and (
+                (prior_pid and new_pid and prior_pid != new_pid)
+                or (not prior_pid and prior_pname and new_pname and prior_pname.lower() != new_pname.lower())
+            )
+        )
+        switched_from_name = prior_pname if switched_place else None
+        if switched_place:
+            # Wipe prior POI turns from LLM memory on the same session_id so old prices/sources never bleed
+            try:
+                gemini_provider.clear_session(session_id, user_id=principal.user_id)
+            except SessionOwnershipError as exc:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Không có quyền truy cập phiên trò chuyện này.",
+                ) from exc
 
-    raw_grounding = await retrieve_grounding(request.message)
+        place_dossier = await build_active_place_grounding(
+            resolved_selection,
+            switched_from_place_name=switched_from_name,
+        )
+        _bind_session_place(
+            principal.user_id,
+            session_id,
+            {
+                "place_id": (place_dossier or {}).get("place_id") or new_pid,
+                "place_name": (place_dossier or {}).get("place_name") or new_pname,
+            },
+        )
+
+    rag_query = (
+        f"{place_dossier['place_name']}: {request.message}"
+        if (place_dossier and place_dossier["place_name"].lower() not in request.message.lower())
+        else request.message
+    )
+    raw_grounding = await retrieve_grounding(rag_query)
     grounding = _normalize_retrieval_result(raw_grounding)
 
     if grounding.status == "error":
@@ -138,11 +394,31 @@ async def chat(
 
     context = grounding.context if grounding.status == "ok" else ""
     sources = list(grounding.sources) if grounding.status == "ok" else []
+    effective_retrieval_status: RetrievalStatus = grounding.status
+
+    if place_dossier is not None:
+        context = (
+            f"{place_dossier['context_block']}\n\n{context}"
+            if context
+            else place_dossier["context_block"]
+        )
+        for src_url in place_dossier["sources"]:
+            if src_url not in sources:
+                sources.append(src_url)
+        if sources:
+            effective_retrieval_status = "ok"
+
+    # Skip redundant destination-only tool calls when answering grounded POI dossier questions
+    active_tools = (
+        [t for t in _TOOLS if t.name != "search_places"]
+        if place_dossier is not None
+        else _TOOLS
+    )
 
     try:
         result = await gemini_provider.chat_with_tools(
             message=build_grounded_message(request.message, context),
-            tools=_TOOLS,
+            tools=active_tools,
             session_id=session_id,
             user_id=principal.user_id,
         )
@@ -157,7 +433,12 @@ async def chat(
             detail=exc.detail,
         ) from exc
 
-    reply = result["response"]
+    raw_reply = result["response"]
+    can_plan_trip, planning_context = extract_planning_request_context(
+        request.message, raw_reply
+    )
+    reply = enforce_c4_chat_budget_presentation(raw_reply, planning_context)
+    reply = enforce_poi_grounding_guardrails(request.message, reply, place_dossier)
     raw_tool_calls = result.get("tool_calls", [])
 
     tool_logs = [
@@ -176,7 +457,9 @@ async def chat(
         tools_used=tools_used,
         tool_calls=tool_logs,
         sources=sources,
-        retrieval_status=grounding.status,
+        retrieval_status=effective_retrieval_status,
+        can_plan_trip=can_plan_trip,
+        planning_context=planning_context,
     )
 
 
@@ -202,6 +485,7 @@ async def clear_chat(
 
     try:
         gemini_provider.clear_session(session_id, user_id=principal.user_id)
+        _session_active_place.pop((principal.user_id, normalized_path_sid), None)
     except SessionOwnershipError as exc:
         raise HTTPException(
             status_code=403,

@@ -17,11 +17,12 @@ NGUYÊN TẮC QUAN TRỌNG:
    - Sắp xếp thứ tự các điểm hợp lý theo cung đường địa lý, tránh việc sáng ở đầu tỉnh chiều chạy ngược về cuối tỉnh gây mất thời gian di chuyển.
 2. NGÂN SÁCH THỰC TẾ:
    - Ước lượng chi phí (estimated_cost) cho từng hoạt động theo đơn vị {currency}.
-   - Đối với điểm tham quan miễn phí hoặc bãi biển công cộng, ghi rõ chi phí là 0.
+   - Đối với điểm tham quan thực sự miễn phí hoặc bãi biển công cộng, ghi rõ chi phí là 0.
+   - Nếu không chắc hoặc chưa có thông tin giá thực tế của địa điểm, đặt `"estimated_cost": null` (không điền 0 thay cho chưa biết).
    - Tổng chi phí các hoạt động cộng lại nên dao động xung quanh ngân sách ({budget_formatted} {currency}).
 3. TIẾN TRÌNH TỪNG NGÀY:
    - Mỗi ngày sắp xếp từ 4 đến 6 hoạt động logic theo thời gian (sáng, trưa thưởng thức ẩm thực đặc sản, chiều tham quan/vui chơi, tối ăn uống dạo phố).
-   - Có thời gian bắt đầu (start_time) và kết thúc (end_time) theo định dạng HH:MM (VD: '07:30', '09:00').
+   - Có đầy đủ thời gian bắt đầu (start_time) và kết thúc (end_time) theo định dạng HH:MM (VD: '07:30', '09:00'), đảm bảo end_time sau start_time và các hoạt động trong cùng ngày không chồng giờ nhau.
 4. PHẢI ĐỦ {days} NGÀY:
    - Mảng days phải có đúng {days} phần tử, tương ứng day_number từ 1 đến {days}.
 
@@ -91,6 +92,7 @@ def build_planner_prompt(
     travel_style: str | None = None,
     interests: list[str] | None = None,
     notes: str | None = None,
+    grounding_context: str | None = None,
 ) -> str:
     """Build formatted prompt using TRAVEL_PLANNER_V1 template."""
     style_label = STYLE_TRANSLATIONS.get(travel_style or "", travel_style or "Khám phá tổng hợp")
@@ -106,7 +108,18 @@ def build_planner_prompt(
     end_str = end_date or f"Ngày {days}"
     sample_date_1 = start_date if start_date else ""
 
-    additional = f"- Ghi chú bổ sung: {notes}" if notes else ""
+    additional_parts: list[str] = []
+    if notes:
+        additional_parts.append(f"- Ghi chú bổ sung (BẮT BUỘC tôn trọng khung giờ, số người và ưu tiên): {notes}")
+    if grounding_context:
+        additional_parts.append(
+            "DỮ LIỆU ĐỊA ĐIỂM ĐÃ XÁC MINH TẠI ĐIỂM ĐẾN (ưu tiên chọn đúng các địa điểm phù hợp bên dưới, "
+            "nhân đúng giá vé theo số người nếu đã có giá xác minh, và BẮT BUỘC đặt `\"estimated_cost\": null` "
+            "cho bất kỳ địa điểm/khoản mục nào chưa biết giá; nếu người dùng chỉ đi trong một khung giờ ngắn "
+            "như 08:00-12:00 thì chỉ xếp 2-4 hoạt động nằm trọn trong đúng khung giờ đó):\n"
+            f"{grounding_context}"
+        )
+    additional = "\n".join(additional_parts)
 
     return TRAVEL_PLANNER_V1.format(
         destination=destination,

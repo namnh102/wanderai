@@ -1,0 +1,287 @@
+import { NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AiProxyService } from '../ai-proxy/ai-proxy.service';
+import { foldVietnameseSearch, PlacesService } from './places.service';
+
+describe('PlacesService.findAll diacritic-insensitive search & pagination', () => {
+  let placesService: PlacesService;
+  let prismaMock: {
+    place: {
+      findMany: jest.Mock;
+      findUnique: jest.Mock;
+      count: jest.Mock;
+    };
+  };
+
+  const samplePlaces = [
+    {
+      id: '65562a67-84ff-44a0-990d-31917a2a9bd0',
+      name: 'Tháp Đồng Hồ',
+      nameEn: 'Clock Tower',
+      address: 'Hạ Long, Quảng Ninh',
+      priceMin: 0,
+      priceMax: 0,
+      rating: 4.8,
+      reviewCount: 2,
+      destinationId: 'dest-hl',
+      destination: { id: 'dest-hl', name: 'Hạ Long', slug: 'ha-long', province: 'Quảng Ninh' },
+      category: { id: 'cat-1', name: 'landmark', icon: null, color: null },
+      placeSources: [
+        {
+          sourceName: 'osm',
+          sourceId: 'way/674228542',
+          confidenceScore: 0.99,
+          rawData: {
+            tags: {
+              'addr:street': 'Đường 25 Tháng 4',
+              'addr:city': 'Hạ Long',
+            },
+          },
+        },
+      ],
+      _count: { reviews: 2 },
+    },
+    {
+      id: '75562a67-84ff-44a0-990d-31917a2a9bd1',
+      name: 'Tháp Bút Hạ Long',
+      nameEn: null,
+      address: null,
+      priceMin: 10000,
+      priceMax: 20000,
+      rating: 4.5,
+      reviewCount: 0,
+      destinationId: 'dest-hl',
+      destination: { id: 'dest-hl', name: 'Hạ Long', slug: 'ha-long', province: 'Quảng Ninh' },
+      category: { id: 'cat-1', name: 'landmark', icon: null, color: null },
+      placeSources: [
+        {
+          sourceName: 'osm',
+          sourceId: 'node/1001',
+          confidenceScore: 0.9,
+          rawData: null,
+        },
+      ],
+      _count: { reviews: 0 },
+    },
+    {
+      id: '85562a67-84ff-44a0-990d-31917a2a9bd2',
+      name: 'Bãi Cháy Tháp Vọng Cảnh',
+      nameEn: 'Bai Chay Tower',
+      address: 'Bãi Cháy, Hạ Long',
+      priceMin: null,
+      priceMax: null,
+      rating: 4.2,
+      reviewCount: 1,
+      destinationId: 'dest-hl',
+      destination: { id: 'dest-hl', name: 'Hạ Long', slug: 'ha-long', province: 'Quảng Ninh' },
+      category: { id: 'cat-1', name: 'landmark', icon: null, color: null },
+      placeSources: [
+        {
+          sourceName: 'osm',
+          sourceId: 'node/1002',
+          confidenceScore: 0.9,
+          rawData: null,
+        },
+      ],
+      _count: { reviews: 1 },
+    },
+    {
+      id: '95562a67-84ff-44a0-990d-31917a2a9bd3',
+      name: 'Bảo tàng Quảng Ninh',
+      nameEn: 'Quang Ninh Museum',
+      address: 'Trần Quốc Nghiễn, Hạ Long',
+      priceMin: null,
+      priceMax: null,
+      rating: 4.9,
+      reviewCount: 3,
+      destinationId: 'dest-hl',
+      destination: { id: 'dest-hl', name: 'Hạ Long', slug: 'ha-long', province: 'Quảng Ninh' },
+      category: { id: 'cat-2', name: 'museum', icon: null, color: null },
+      placeSources: [
+        {
+          sourceName: 'osm',
+          sourceId: 'way/2003',
+          confidenceScore: 0.95,
+          rawData: null,
+        },
+      ],
+      _count: { reviews: 3 },
+    },
+  ];
+
+  beforeEach(() => {
+    prismaMock = {
+      place: {
+        findMany: jest.fn().mockResolvedValue(samplePlaces),
+        findUnique: jest.fn(),
+        count: jest.fn().mockResolvedValue(samplePlaces.length),
+      },
+    };
+    placesService = new PlacesService(
+      prismaMock as unknown as PrismaService,
+      {} as AiProxyService,
+    );
+  });
+
+  it('folds Vietnamese accents and đ/Đ consistently', () => {
+    expect(foldVietnameseSearch('  Tháp   Đồng Hồ  ')).toBe('thap dong ho');
+    expect(foldVietnameseSearch('Đường 25/4')).toBe('duong 25/4');
+  });
+
+  it.each(['Thap', 'Thap Dong Ho', 'Tháp Đồng Hồ'])(
+    'matches Tháp Đồng Hồ for query "%s" while preserving factual osmAddress',
+    async (query) => {
+      const result = await placesService.findAll(1, 20, query, undefined, 'dest-hl', true);
+
+      const ids = result.items.map((item) => item.id);
+      expect(ids).toContain('65562a67-84ff-44a0-990d-31917a2a9bd0');
+      const clockTower = result.items.find(
+        (item) => item.id === '65562a67-84ff-44a0-990d-31917a2a9bd0',
+      );
+      expect(clockTower?.address).toBe('Đường 25 Tháng 4, Hạ Long');
+      expect(clockTower).not.toHaveProperty('priceMin');
+      expect(clockTower).not.toHaveProperty('priceMax');
+    },
+  );
+
+  it('returns empty items and total: 0 when search has no matches', async () => {
+    const result = await placesService.findAll(1, 20, 'khongtontai');
+
+    expect(result).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      limit: 20,
+      totalPages: 0,
+    });
+  });
+
+  it('paginates folded search results accurately across pages (total, totalPages, slice)', async () => {
+    // 'Thap' matches 3 of the 4 samplePlaces: Tháp Đồng Hồ, Tháp Bút Hạ Long, Bãi Cháy Tháp Vọng Cảnh
+    const page1 = await placesService.findAll(1, 2, 'Thap');
+    expect(page1.total).toBe(3);
+    expect(page1.totalPages).toBe(2);
+    expect(page1.items.map((i) => i.id)).toEqual([
+      '65562a67-84ff-44a0-990d-31917a2a9bd0',
+      '75562a67-84ff-44a0-990d-31917a2a9bd1',
+    ]);
+
+    const page2 = await placesService.findAll(2, 2, 'Thap');
+    expect(page2.total).toBe(3);
+    expect(page2.totalPages).toBe(2);
+    expect(page2.items.map((i) => i.id)).toEqual([
+      '85562a67-84ff-44a0-990d-31917a2a9bd2',
+    ]);
+  });
+
+  it('uses database skip/take and count directly when search is omitted', async () => {
+    prismaMock.place.findMany.mockResolvedValue(samplePlaces.slice(2, 4));
+    prismaMock.place.count.mockResolvedValue(4);
+
+    const result = await placesService.findAll(2, 2, undefined, undefined, 'dest-hl', true);
+
+    expect(prismaMock.place.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skip: 2,
+        take: 2,
+      }),
+    );
+    expect(prismaMock.place.count).toHaveBeenCalledTimes(1);
+    expect(result.total).toBe(4);
+    expect(result.totalPages).toBe(2);
+    expect(result.items).toHaveLength(2);
+  });
+
+  it('GAP-06: findById throws NotFoundException with errorCode PLACE_NOT_FOUND for missing, soft-deleted, and unsourced places', async () => {
+    const missingId = '99999999-9999-4999-8999-999999999999';
+    const deletedId = '88888888-8888-4888-8888-888888888888';
+    const unsourcedId = '00000000-0000-4000-8000-000000000999';
+
+    prismaMock.place.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: deletedId,
+        deletedAt: new Date('2026-11-01T00:00:00.000Z'),
+        placeSources: [{ id: 'src-1' }],
+      })
+      .mockResolvedValueOnce({
+        id: unsourcedId,
+        deletedAt: null,
+        placeSources: [],
+      });
+
+    for (const id of [missingId, deletedId, unsourcedId]) {
+      let caught: unknown;
+      try {
+        await placesService.findById(id);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(NotFoundException);
+      expect((caught as NotFoundException).getResponse()).toMatchObject({
+        errorCode: 'PLACE_NOT_FOUND',
+      });
+    }
+  });
+
+  it('W07 Lô 16: findById exposes official operationalProvenance, checkedDate, verified ticket tiers, and missing-field markers for Bảo tàng Quảng Ninh while keeping reviewCount=0 and rating=null', async () => {
+    prismaMock.place.findUnique.mockResolvedValueOnce({
+      id: '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+      name: 'Bảo tàng Quảng Ninh',
+      nameEn: null,
+      description: 'Bảo tàng bên đường bao biển Trần Quốc Nghiễn.',
+      address: 'Đường Trần Quốc Nghiễn, Phường Hồng Gai, TP. Hạ Long, Quảng Ninh',
+      latitude: 20.9486771,
+      longitude: 107.0975562,
+      priceMin: 10000,
+      priceMax: 40000,
+      openingHours: 'Hàng ngày: 08:00–12:00, 13:00–17:00',
+      rating: 4.7,
+      reviewCount: 0,
+      deletedAt: null,
+      destination: { id: 'dest-hl', name: 'Hạ Long', slug: 'ha-long', province: 'Quảng Ninh' },
+      category: { id: 'cat-2', name: 'museum', icon: 'museum', color: '#607D8B' },
+      placeSources: [
+        {
+          id: 'src-osm',
+          sourceName: 'osm',
+          sourceId: 'node/5395107122',
+          confidenceScore: 1,
+          rawData: {
+            tags: {
+              'addr:street': 'Đường Trần Quốc Nghiễn',
+              'addr:suburb': 'Phường Hồng Gai',
+              'addr:city': 'TP. Hạ Long, Quảng Ninh',
+              opening_hours: 'Hàng ngày: 08:00–12:00, 13:00–17:00',
+            },
+          },
+        },
+      ],
+      reviews: [],
+    });
+
+    const detail = await placesService.findById('8f2b5a69-1293-4efe-8fc5-3a74193edd0f');
+    expect(detail.reviewCount).toBe(0);
+    expect(detail.rating).toBeNull();
+    expect(detail).not.toHaveProperty('priceMin');
+    expect(detail).not.toHaveProperty('priceMax');
+    expect(detail.operationalProvenance).toBeDefined();
+    expect(detail.operationalProvenance?.primarySourceUrl).toBe(
+      'https://baotangthuvienquangninh.vn/vi',
+    );
+    expect(detail.operationalProvenance?.checkedDate).toBe('2026-11-27');
+    expect(detail.operationalProvenance?.checkedDateDisplay).toBe('27/11/2026');
+    expect(detail.operationalProvenance?.ticketPriceSummary).toContain('40.000đ');
+    const missingFields = detail.operationalProvenance?.missingOrUnverifiedFields.map(
+      (f) => f.field,
+    );
+    expect(missingFields).toEqual(
+      expect.arrayContaining([
+        'visitor_reviews',
+        'opening_hours_evening_pilot',
+        'audio_guide_fee',
+        'phone',
+      ]),
+    );
+  });
+});
