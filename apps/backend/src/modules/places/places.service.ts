@@ -284,7 +284,11 @@ export class PlacesService {
       // Dữ kiện dẫn xuất từ OSM tags (null = không có dữ liệu). Không dùng places.address (importer-generated).
       address: osmAddress(raw),
       description: place.description,
-      openingHours: osmOpeningHours(raw) ?? place.openingHours,
+      openingHours:
+        operationalProvenance?.openingHoursStatus === 'partial_conflict' &&
+        operationalProvenance.openingHoursSummary
+          ? operationalProvenance.openingHoursSummary
+          : osmOpeningHours(raw) ?? place.openingHours,
       website: osmWebsite(raw),
       phone: resolvedPhone,
       enrichmentMeta,

@@ -1,4 +1,5 @@
 """Chat Router — AI chat voi Function Calling that su, fail-closed RAG/LLM va session isolation."""
+import inspect
 import os
 import re
 from typing import Any, Dict, List, Optional
@@ -14,6 +15,7 @@ from app.services.chat_llm import LLMProviderError, SessionOwnershipError, gemin
 from app.services.lo1_poi_provenance import (
     build_active_place_grounding,
     enforce_poi_grounding_guardrails,
+    is_alternative_places_query,
     resolve_target_place_selection,
 )
 from app.services.rag import RAGService, RetrievalResult, RetrievalStatus
@@ -73,12 +75,21 @@ def _bind_session_place(
     _session_active_place[key] = dict(selection)
 
 
-async def retrieve_grounding(message: str) -> RetrievalResult:
+async def retrieve_grounding(
+    message: str,
+    place_id: Optional[str] = None,
+) -> RetrievalResult:
     """Retrieve verified knowledge with explicit tri-state status (ok | empty | error)."""
     global _rag_service
     try:
         if _rag_service is None:
             _rag_service = RAGService()
+        if place_id:
+            return await _rag_service.retrieve_with_status(
+                message,
+                top_k=4,
+                place_id=place_id,
+            )
         return await _rag_service.retrieve_with_status(message, top_k=4)
     except Exception as e:  # noqa: BLE001
         return RetrievalResult(
@@ -378,12 +389,35 @@ async def chat(
             },
         )
 
+    wants_alternatives = is_alternative_places_query(request.message)
+    active_place_id = (
+        (place_dossier or {}).get("place_id") or (resolved_selection or {}).get("place_id")
+    )
+    scoped_place_id = (
+        active_place_id if (active_place_id and not wants_alternatives) else None
+    )
+
     rag_query = (
         f"{place_dossier['place_name']}: {request.message}"
         if (place_dossier and place_dossier["place_name"].lower() not in request.message.lower())
         else request.message
     )
-    raw_grounding = await retrieve_grounding(rag_query)
+    if scoped_place_id:
+        try:
+            sig = inspect.signature(retrieve_grounding)
+            accepts_place_id = "place_id" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD
+                for p in sig.parameters.values()
+            )
+        except (TypeError, ValueError):
+            accepts_place_id = True
+        raw_grounding = (
+            await retrieve_grounding(rag_query, place_id=scoped_place_id)
+            if accepts_place_id
+            else await retrieve_grounding(rag_query)
+        )
+    else:
+        raw_grounding = await retrieve_grounding(rag_query)
     grounding = _normalize_retrieval_result(raw_grounding)
 
     if grounding.status == "error":
@@ -393,25 +427,35 @@ async def chat(
         )
 
     context = grounding.context if grounding.status == "ok" else ""
-    sources = list(grounding.sources) if grounding.status == "ok" else []
+    rag_sources = list(grounding.sources) if grounding.status == "ok" else []
+    sources: List[str] = []
     effective_retrieval_status: RetrievalStatus = grounding.status
 
     if place_dossier is not None:
-        context = (
-            f"{place_dossier['context_block']}\n\n{context}"
-            if context
-            else place_dossier["context_block"]
+        poi_focus_instruction = (
+            f"[ƯU TIÊN ĐÚNG ĐỊA ĐIỂM ĐANG CHỌN: Câu hỏi gắn với '{place_dossier['place_name']}' "
+            f"(place_id={place_dossier['place_id']}). Chỉ dùng bằng chứng của đúng địa điểm này; "
+            "KHÔNG tự ý gợi ý hay chèn tên quán ăn/địa điểm khác trừ khi người dùng hỏi địa điểm thay thế.]\n"
+            if not wants_alternatives
+            else ""
         )
+        dossier_ctx = f"{poi_focus_instruction}{place_dossier['context_block']}"
+        context = f"{dossier_ctx}\n\n{context}" if context else dossier_ctx
         for src_url in place_dossier["sources"]:
+            if src_url not in sources:
+                sources.append(src_url)
+        for src_url in rag_sources:
             if src_url not in sources:
                 sources.append(src_url)
         if sources:
             effective_retrieval_status = "ok"
+    else:
+        sources = rag_sources
 
-    # Skip redundant destination-only tool calls when answering grounded POI dossier questions
+    # Keep SearchPlacesTool enabled when no POI is bound OR when the user explicitly asks for alternative places
     active_tools = (
         [t for t in _TOOLS if t.name != "search_places"]
-        if place_dossier is not None
+        if (place_dossier is not None and not wants_alternatives)
         else _TOOLS
     )
 

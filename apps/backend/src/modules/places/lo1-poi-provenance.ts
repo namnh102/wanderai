@@ -364,22 +364,30 @@ export const CURATED_LO1_POI_PROVENANCE: Record<string, CuratedLo1ProvenanceSeed
   },
   '62a874a9-13e2-44d2-95b5-30e980b98965': {
     name: 'Bánh Xèo Bà Dưỡng',
-    checkedDate: '2026-11-27',
-    primarySourceName: 'OpenStreetMap (khảo sát thực địa 30/10/2026)',
-    primarySourceUrl: 'https://www.openstreetmap.org/node/4541527689',
-    corroboratingUrls: [],
+    checkedDate: '2026-11-30',
+    primarySourceName: 'Visit Da Nang & OpenStreetMap (đối chiếu 2 nguồn)',
+    primarySourceUrl: 'https://visitdanang.travel/vi/banh-xeo-ba-duong',
+    corroboratingUrls: ['https://www.openstreetmap.org/node/4541527689'],
     ticketPriceStatus: 'unverified',
     ticketPriceSummary: null,
     ticketTiers: null,
-    openingHoursStatus: 'verified',
-    openingHoursSummary: 'Mo-Su 09:30-21:30',
-    openingHoursNote: null,
+    openingHoursStatus: 'partial_conflict',
+    openingHoursSummary: '09:30–21:00 (Visit Da Nang) · Mo-Su 09:30-21:30 (OpenStreetMap)',
+    openingHoursNote:
+      'Hai nguồn ghi giờ đóng cửa khác nhau (kiểm tra ngày 30/11/2026): Chuyên trang Du lịch Đà Nẵng Visit Da Nang (https://visitdanang.travel/vi/banh-xeo-ba-duong) ghi 09:30–21:00; OpenStreetMap (https://www.openstreetmap.org/node/4541527689, khảo sát thực địa 30/10/2026) ghi Mo-Su 09:30-21:30. Từ sau 21:00 chưa thể khẳng định chắc chắn còn phục vụ nên cần xác nhận trước khi đến.',
     curatedMissingFields: [
+      {
+        field: 'closing_time_conflict',
+        label: 'Giờ đóng cửa buổi tối (21:00 hay 21:30)',
+        status: 'chưa xác minh',
+        reason:
+          'Visit Da Nang (https://visitdanang.travel/vi/banh-xeo-ba-duong, kiểm tra 30/11/2026) ghi đóng cửa lúc 21:00 trong khi OpenStreetMap (https://www.openstreetmap.org/node/4541527689, kiểm tra 30/11/2026) ghi 21:30; cần gọi xác nhận trước khi đến sau 21:00.',
+      },
       {
         field: 'restaurant_price_range',
         label: 'Khoảng giá món ăn hiện hành',
         status: 'chưa xác minh',
-        reason: 'Quán chưa có thực đơn chính thức trực tuyến năm 2026 (bài tham khảo năm 2015 đã hết hạn giá).',
+        reason: 'Quán chưa công bố bảng giá trực tuyến chính thức năm 2026.',
       },
     ],
   },
