@@ -441,8 +441,11 @@ def normalize_day_items_for_party_pricing(
             normalized_items.append(itm)
             continue
 
-        # Canonicalize place_name so Backend _resolveVerifiedPlacesForPreview matches placeId 1:1
-        itm["place_name"] = rule.canonical_name
+        # Canonicalize place_name when LLM emitted an alias/sub-zone (preserving valid suffixed names like "Tháp Đồng Hồ Hạ Long")
+        pname_fold_now = _fold_vi(str(place_name) if place_name is not None else "")
+        canon_fold = _fold_vi(rule.canonical_name)
+        if not pname_fold_now.startswith(canon_fold):
+            itm["place_name"] = rule.canonical_name
         cost_key = "estimated_cost" if "estimated_cost" in itm or "cost" not in itm else "cost"
         raw_val = itm.get(cost_key)
         parsed_cost: Optional[int] = None
