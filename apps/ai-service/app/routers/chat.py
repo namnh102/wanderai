@@ -1,4 +1,6 @@
 """Chat Router — AI chat voi Function Calling that su, fail-closed RAG/LLM va session isolation."""
+import json
+import logging
 import os
 import re
 from typing import Any, Dict, List, Optional
@@ -20,14 +22,25 @@ from app.services.rag import RAGService, RetrievalResult, RetrievalStatus
 from app.tools.calculate_budget import CalculateBudgetTool
 from app.tools.get_weather import GetWeatherTool
 from app.tools.search_places import SearchPlacesTool
+from app.tools.search_poi_videos import (
+    MAX_EXPERIENCE_VIDEOS,
+    SearchPoiVideosTool,
+    format_poi_video_reply,
+    is_video_experience_query,
+)
+
+logger = logging.getLogger("wanderai.chat")
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
+
+_VIDEO_TOOL = SearchPoiVideosTool()
 
 # Production toolset excludes SearchHotelsTool because no verified hotel inventory is connected.
 _TOOLS = [
     GetWeatherTool(),
     SearchPlacesTool(),
     CalculateBudgetTool(),
+    _VIDEO_TOOL,
 ]
 
 
@@ -45,6 +58,28 @@ class ToolCallLog(BaseModel):
     result: Any
 
 
+class VideoRecommendationItem(BaseModel):
+    title: str
+    channel_name: str
+    url: str
+    source_mode: str
+    is_fallback: bool = False
+    badge_label: str
+    open_button_label: str = "Mở nguồn"
+
+
+class VideoSearchTrace(BaseModel):
+    place_id: Optional[str] = None
+    place_name: str
+    city: Optional[str] = None
+    address: Optional[str] = None
+    actual_query: str
+    tool_called: str
+    search_mode: str
+    missing_config: List[str] = []
+    urls_returned: List[str] = []
+
+
 class ChatResponse(BaseModel):
     reply: str
     session_id: str
@@ -56,6 +91,8 @@ class ChatResponse(BaseModel):
     retrieval_status: RetrievalStatus = "ok"
     can_plan_trip: bool = False
     planning_context: Optional[Dict[str, Any]] = None
+    videos: List[VideoRecommendationItem] = []
+    video_trace: Optional[VideoSearchTrace] = None
 
 
 _rag_service: Optional[RAGService] = None
@@ -408,12 +445,46 @@ async def chat(
         if sources:
             effective_retrieval_status = "ok"
 
-    # Skip redundant destination-only tool calls when answering grounded POI dossier questions
-    active_tools = (
-        [t for t in _TOOLS if t.name != "search_places"]
-        if place_dossier is not None
-        else _TOOLS
-    )
+    video_tool_result: Optional[Dict[str, Any]] = None
+    pre_executed_tool_logs: List[ToolCallLog] = []
+    if place_dossier is not None and is_video_experience_query(request.message):
+        video_tool_args = {
+            "place_id": place_dossier.get("place_id"),
+            "place_name": place_dossier["place_name"],
+            "city": place_dossier.get("city"),
+            "address": place_dossier.get("address"),
+        }
+        video_tool_result = await _VIDEO_TOOL.execute(video_tool_args)
+        logged_args = {
+            **video_tool_args,
+            "query": video_tool_result.get("actual_query"),
+        }
+        pre_executed_tool_logs.append(
+            ToolCallLog(
+                tool=_VIDEO_TOOL.name,
+                args=logged_args,
+                result=video_tool_result,
+            )
+        )
+        video_ctx_summary = json.dumps(
+            {
+                "actual_query": video_tool_result.get("actual_query"),
+                "search_mode": video_tool_result.get("search_mode"),
+                "missing_config": video_tool_result.get("missing_config"),
+                "videos": video_tool_result.get("videos"),
+            },
+            ensure_ascii=False,
+        )
+        context = f"{context}\n\n[Kết quả công cụ {_VIDEO_TOOL.name}]:\n{video_ctx_summary}"
+
+    # Skip redundant destination-only or already-executed video tool calls when answering grounded POI questions
+    if place_dossier is not None:
+        excluded_names = {"search_places"}
+        if video_tool_result is not None:
+            excluded_names.add(_VIDEO_TOOL.name)
+        active_tools = [t for t in _TOOLS if t.name not in excluded_names]
+    else:
+        active_tools = _TOOLS
 
     try:
         result = await gemini_provider.chat_with_tools(
@@ -439,9 +510,32 @@ async def chat(
     )
     reply = enforce_c4_chat_budget_presentation(raw_reply, planning_context)
     reply = enforce_poi_grounding_guardrails(request.message, reply, place_dossier)
+
+    response_videos: List[VideoRecommendationItem] = []
+    response_video_trace: Optional[VideoSearchTrace] = None
+    if video_tool_result is not None:
+        reply = format_poi_video_reply(video_tool_result)
+        raw_vids = list(video_tool_result.get("videos") or [])[:MAX_EXPERIENCE_VIDEOS]
+        response_videos = [VideoRecommendationItem(**v) for v in raw_vids]
+        response_video_trace = VideoSearchTrace(
+            place_id=video_tool_result.get("place_id"),
+            place_name=video_tool_result.get("place_name") or "",
+            city=video_tool_result.get("city"),
+            address=video_tool_result.get("address"),
+            actual_query=video_tool_result.get("actual_query") or "",
+            tool_called=_VIDEO_TOOL.name,
+            search_mode=video_tool_result.get("search_mode") or "curated_fallback",
+            missing_config=list(video_tool_result.get("missing_config") or []),
+            urls_returned=list(video_tool_result.get("urls_returned") or [])[:MAX_EXPERIENCE_VIDEOS],
+        )
+        logger.info(
+            "[WANDY_VIDEO_TRACE] %s",
+            json.dumps(response_video_trace.model_dump(), ensure_ascii=False),
+        )
+
     raw_tool_calls = result.get("tool_calls", [])
 
-    tool_logs = [
+    tool_logs = pre_executed_tool_logs + [
         ToolCallLog(
             tool=tc["tool"],
             args=tc.get("args", {}),
@@ -449,7 +543,7 @@ async def chat(
         )
         for tc in raw_tool_calls
     ]
-    tools_used = [tc["tool"] for tc in raw_tool_calls]
+    tools_used = [tl.tool for tl in tool_logs]
 
     return ChatResponse(
         reply=reply,
@@ -460,6 +554,8 @@ async def chat(
         retrieval_status=effective_retrieval_status,
         can_plan_trip=can_plan_trip,
         planning_context=planning_context,
+        videos=response_videos,
+        video_trace=response_video_trace,
     )
 
 

@@ -187,6 +187,111 @@ class WandyPlanningContext {
   }
 }
 
+class WandyVideoItem {
+  final String title;
+  final String channelName;
+  final String url;
+  final String sourceMode;
+  final bool isFallback;
+  final String badgeLabel;
+  final String openButtonLabel;
+
+  const WandyVideoItem({
+    required this.title,
+    required this.channelName,
+    required this.url,
+    this.sourceMode = 'curated_fallback',
+    this.isFallback = true,
+    this.badgeLabel = 'Video đã chọn',
+    this.openButtonLabel = 'Mở nguồn',
+  });
+
+  factory WandyVideoItem.fromJson(Map<String, dynamic> json) {
+    final fallback = json['is_fallback'] as bool? ??
+        json['isFallback'] as bool? ??
+        ((json['source_mode'] ?? json['sourceMode']) == 'curated_fallback');
+    final rawBadge =
+        (json['badge_label'] as String?) ?? (json['badgeLabel'] as String?);
+    final rawOpen = (json['open_button_label'] as String?) ??
+        (json['openButtonLabel'] as String?);
+    return WandyVideoItem(
+      title: (json['title'] as String?)?.trim() ?? '',
+      channelName: ((json['channel_name'] as String?) ??
+                  (json['channelName'] as String?))
+              ?.trim() ??
+          'YouTube',
+      url: (json['url'] as String?)?.trim() ?? '',
+      sourceMode: ((json['source_mode'] as String?) ??
+                  (json['sourceMode'] as String?))
+              ?.trim() ??
+          'curated_fallback',
+      isFallback: fallback,
+      badgeLabel: (rawBadge != null && rawBadge.trim().isNotEmpty)
+          ? rawBadge.trim()
+          : (fallback ? 'Video đã chọn' : 'YouTube trực tiếp'),
+      openButtonLabel: (rawOpen != null && rawOpen.trim().isNotEmpty)
+          ? rawOpen.trim()
+          : 'Mở nguồn',
+    );
+  }
+}
+
+class WandyVideoTrace {
+  final String? placeId;
+  final String placeName;
+  final String? city;
+  final String? address;
+  final String actualQuery;
+  final String toolCalled;
+  final String searchMode;
+  final List<String> missingConfig;
+  final List<String> urlsReturned;
+
+  const WandyVideoTrace({
+    this.placeId,
+    required this.placeName,
+    this.city,
+    this.address,
+    required this.actualQuery,
+    required this.toolCalled,
+    required this.searchMode,
+    this.missingConfig = const [],
+    this.urlsReturned = const [],
+  });
+
+  factory WandyVideoTrace.fromJson(Map<String, dynamic> json) {
+    final rawMissing = (json['missing_config'] as List<dynamic>?) ??
+        (json['missingConfig'] as List<dynamic>?) ??
+        const [];
+    final rawUrls = (json['urls_returned'] as List<dynamic>?) ??
+        (json['urlsReturned'] as List<dynamic>?) ??
+        const [];
+    return WandyVideoTrace(
+      placeId: (json['place_id'] as String?) ?? (json['placeId'] as String?),
+      placeName: ((json['place_name'] as String?) ??
+                  (json['placeName'] as String?))
+              ?.trim() ??
+          '',
+      city: (json['city'] as String?)?.trim(),
+      address: (json['address'] as String?)?.trim(),
+      actualQuery: ((json['actual_query'] as String?) ??
+                  (json['actualQuery'] as String?))
+              ?.trim() ??
+          '',
+      toolCalled: ((json['tool_called'] as String?) ??
+                  (json['toolCalled'] as String?))
+              ?.trim() ??
+          'search_poi_experience_videos',
+      searchMode: ((json['search_mode'] as String?) ??
+                  (json['searchMode'] as String?))
+              ?.trim() ??
+          'curated_fallback',
+      missingConfig: rawMissing.map((e) => e.toString()).toList(),
+      urlsReturned: rawUrls.map((e) => e.toString()).toList(),
+    );
+  }
+}
+
 class ChatMessage {
   final String id;
   final MessageRole role;
@@ -199,6 +304,8 @@ class ChatMessage {
   final bool canPlanTrip;
   final String? sourceUserPrompt;
   final WandyPlanningContext? planningContext;
+  final List<WandyVideoItem> videos;
+  final WandyVideoTrace? videoTrace;
 
   const ChatMessage({
     required this.id,
@@ -211,6 +318,8 @@ class ChatMessage {
     this.canPlanTrip = false,
     this.sourceUserPrompt,
     this.planningContext,
+    this.videos = const [],
+    this.videoTrace,
   });
 
   bool get isUser => role == MessageRole.user;
@@ -227,6 +336,8 @@ class ChatMessage {
     bool? canPlanTrip,
     String? sourceUserPrompt,
     WandyPlanningContext? planningContext,
+    List<WandyVideoItem>? videos,
+    WandyVideoTrace? videoTrace,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -239,6 +350,8 @@ class ChatMessage {
       canPlanTrip: canPlanTrip ?? this.canPlanTrip,
       sourceUserPrompt: sourceUserPrompt ?? this.sourceUserPrompt,
       planningContext: planningContext ?? this.planningContext,
+      videos: videos ?? this.videos,
+      videoTrace: videoTrace ?? this.videoTrace,
     );
   }
 }
@@ -272,6 +385,8 @@ class ChatResponse {
   final RetrievalStatus retrievalStatus;
   final bool canPlanTrip;
   final WandyPlanningContext? planningContext;
+  final List<WandyVideoItem> videos;
+  final WandyVideoTrace? videoTrace;
 
   const ChatResponse({
     required this.reply,
@@ -281,11 +396,14 @@ class ChatResponse {
     this.retrievalStatus = RetrievalStatus.ok,
     this.canPlanTrip = false,
     this.planningContext,
+    this.videos = const [],
+    this.videoTrace,
   });
 
   factory ChatResponse.fromJson(Map<String, dynamic> json) {
     final toolsList = json['tools_used'] as List<dynamic>? ?? [];
     final sourcesList = json['sources'] as List<dynamic>? ?? [];
+    final videosList = json['videos'] as List<dynamic>? ?? [];
     final status = RetrievalStatus.fromJsonValue(
       json['retrieval_status'] as String?,
     );
@@ -293,6 +411,13 @@ class ChatResponse {
         ? sourcesList.map((e) => e.toString()).toList()
         : const <String>[];
     final rawPlanCtx = json['planning_context'];
+    final rawVideoTrace = json['video_trace'];
+    final parsedVideos = videosList
+        .whereType<Map<String, dynamic>>()
+        .map(WandyVideoItem.fromJson)
+        .where((v) => v.url.isNotEmpty)
+        .take(3)
+        .toList();
 
     return ChatResponse(
       reply: json['reply'] as String? ?? '',
@@ -303,6 +428,10 @@ class ChatResponse {
       canPlanTrip: json['can_plan_trip'] as bool? ?? false,
       planningContext: rawPlanCtx is Map<String, dynamic>
           ? WandyPlanningContext.fromJson(rawPlanCtx)
+          : null,
+      videos: parsedVideos,
+      videoTrace: rawVideoTrace is Map<String, dynamic>
+          ? WandyVideoTrace.fromJson(rawVideoTrace)
           : null,
     );
   }

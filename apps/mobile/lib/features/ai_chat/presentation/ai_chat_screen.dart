@@ -203,6 +203,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                           _buildSuggestionChip(
                             'Giá vé và giờ mở cửa theo nguồn nào?',
                           ),
+                          _buildSuggestionChip(
+                            'Có video trải nghiệm ở đây không?',
+                          ),
                         ],
                       ),
                     ],
@@ -374,6 +377,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       color: isUser ? AppColors.onPrimary : AppColors.textPrimary,
                     ),
                   ),
+                  if (!isUser && !message.isError && message.videos.isNotEmpty)
+                    _buildVideosSection(message, cs),
                   if (!isUser &&
                       !message.isError &&
                       message.retrievalStatus == RetrievalStatus.ok &&
@@ -668,6 +673,172 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVideosSection(ChatMessage message, ColorScheme cs) {
+    final items = message.videos.take(3).toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+    final missingCfg = message.videoTrace?.missingConfig ?? const <String>[];
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Divider(height: 12, thickness: 0.8, color: AppColors.border),
+          if (missingCfg.isNotEmpty)
+            Container(
+              key: Key('wandy_video_missing_config_${message.id}'),
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppColors.accentCoralContainer.withValues(alpha: 0.45),
+                borderRadius: AppRadius.smRadius,
+                border: Border.all(
+                  color: AppColors.accentCoral.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.info_outline,
+                    size: 13,
+                    color: AppColors.onAccentCoral,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Thiếu cấu hình tìm trực tiếp: ${missingCfg.join(', ')} · Liên kết dự phòng gắn nhãn "Video đã chọn"',
+                      style: AppTypography.bodyS.copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.onAccentCoral,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: 6),
+            Container(
+              key: Key('wandy_video_card_${message.id}_$i'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: AppRadius.smRadius,
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.ondemand_video_rounded,
+                        size: 14,
+                        color: AppColors.accentCoral,
+                      ),
+                      const SizedBox(width: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: items[i].isFallback
+                              ? AppColors.accentCoralContainer
+                              : AppColors.primaryContainer,
+                          borderRadius: AppRadius.pillRadius,
+                        ),
+                        child: Text(
+                          items[i].badgeLabel,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: items[i].isFallback
+                                ? AppColors.onAccentCoral
+                                : AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    items[i].title,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                      height: 1.3,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 5),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.tv_rounded,
+                        size: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          'Kênh: ${items[i].channelName}',
+                          style: AppTypography.bodyS.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        key: Key('wandy_video_open_source_${message.id}_$i'),
+                        onPressed: () => _launchSourceUrl(items[i].url),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          side: BorderSide(
+                            color: AppColors.primary.withValues(alpha: 0.45),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.open_in_new,
+                          size: 12,
+                          color: AppColors.primary,
+                        ),
+                        label: Text(
+                          items[i].openButtonLabel,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

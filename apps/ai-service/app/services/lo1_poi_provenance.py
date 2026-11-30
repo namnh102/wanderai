@@ -386,7 +386,7 @@ async def fetch_generic_place_record(
             if place_id:
                 row = await conn.fetchrow(
                     """
-                    SELECT p.id::text AS id, p.name, p.opening_hours,
+                    SELECT p.id::text AS id, p.name, p.address, p.opening_hours,
                            d.name AS destination_name,
                            ps.source_id AS osm_source_id
                     FROM places p
@@ -400,7 +400,7 @@ async def fetch_generic_place_record(
             elif place_name:
                 row = await conn.fetchrow(
                     """
-                    SELECT p.id::text AS id, p.name, p.opening_hours,
+                    SELECT p.id::text AS id, p.name, p.address, p.opening_hours,
                            d.name AS destination_name,
                            ps.source_id AS osm_source_id
                     FROM places p
@@ -497,6 +497,8 @@ async def build_lo1_place_grounding(
     return {
         "place_id": place_id,
         "place_name": seed["name"],
+        "city": seed["city"],
+        "address": seed["address"],
         "switched_from_place_name": switched_from_place_name,
         "checked_date": seed["checked_date"],
         "checked_date_vi": checked_vi,
@@ -529,6 +531,7 @@ async def build_active_place_grounding(
     resolved_id = (db_rec or {}).get("id") or pid or ""
     resolved_name = (db_rec or {}).get("name") or pname or "Địa điểm đang chọn"
     city = (db_rec or {}).get("destination_name") or ""
+    address = (db_rec or {}).get("address")
     opening_hours = (db_rec or {}).get("opening_hours")
     osm_sid = (db_rec or {}).get("osm_source_id")
     osm_url = f"https://www.openstreetmap.org/{osm_sid}" if osm_sid else None
@@ -576,6 +579,8 @@ async def build_active_place_grounding(
     return {
         "place_id": resolved_id,
         "place_name": resolved_name,
+        "city": city or None,
+        "address": address,
         "switched_from_place_name": switched_from_place_name,
         "checked_date": None,
         "checked_date_vi": None,
