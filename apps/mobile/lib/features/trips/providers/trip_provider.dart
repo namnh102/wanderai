@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../data/trip_models.dart';
 import '../data/trip_repository.dart';
 import '../../../core/network/api_client.dart';
@@ -449,4 +450,14 @@ final tripDetailProvider =
     StateNotifierProvider<TripDetailNotifier, TripDetailState>((ref) {
   final repo = ref.read(tripRepositoryProvider);
   return TripDetailNotifier(repo);
+});
+
+/// Resolves the authenticated viewer's `userId` synchronously from the active
+/// session token without firing background `/users/me` or `SharedPreferences`
+/// platform channel calls in isolated widget tests.
+final currentTripViewerIdProvider = Provider<String?>((ref) {
+  if (ref.exists(authProvider)) {
+    ref.watch(authProvider);
+  }
+  return ref.read(authRepositoryProvider).currentUserId;
 });

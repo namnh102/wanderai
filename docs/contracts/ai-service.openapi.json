@@ -128,6 +128,55 @@
             "title": "Can Plan Trip",
             "type": "boolean"
           },
+          "photo_place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Place Id"
+          },
+          "photo_place_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Place Name"
+          },
+          "photo_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Status"
+          },
+          "photos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PhotoRecommendationItem"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "place_candidates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlaceSelectionCandidate"
+            },
+            "title": "Place Candidates",
+            "type": "array"
+          },
           "planning_context": {
             "anyOf": [
               {
@@ -180,6 +229,24 @@
               "type": "string"
             },
             "title": "Tools Used",
+            "type": "array"
+          },
+          "video_trace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoSearchTrace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "videos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/VideoRecommendationItem"
+            },
+            "title": "Videos",
             "type": "array"
           }
         },
@@ -424,6 +491,66 @@
         "title": "MetadataDto",
         "type": "object"
       },
+      "PhotoRecommendationItem": {
+        "properties": {
+          "artist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artist"
+          },
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "place_id": {
+            "title": "Place Id",
+            "type": "string"
+          },
+          "place_name": {
+            "title": "Place Name",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_url",
+          "caption",
+          "source_name",
+          "source_url",
+          "place_id",
+          "place_name"
+        ],
+        "title": "PhotoRecommendationItem",
+        "type": "object"
+      },
       "PlaceRecommendationRequest": {
         "properties": {
           "destination": {
@@ -503,6 +630,35 @@
           "unsupported_user_features"
         ],
         "title": "PlaceRecommendationResponse",
+        "type": "object"
+      },
+      "PlaceSelectionCandidate": {
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "place_id": {
+            "title": "Place Id",
+            "type": "string"
+          },
+          "place_name": {
+            "title": "Place Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place_id",
+          "place_name"
+        ],
+        "title": "PlaceSelectionCandidate",
         "type": "object"
       },
       "PlanRequest": {
@@ -1079,6 +1235,168 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VideoRecommendationItem": {
+        "properties": {
+          "badge_label": {
+            "title": "Badge Label",
+            "type": "string"
+          },
+          "channel_name": {
+            "title": "Channel Name",
+            "type": "string"
+          },
+          "is_fallback": {
+            "default": false,
+            "title": "Is Fallback",
+            "type": "boolean"
+          },
+          "open_button_label": {
+            "default": "Mở nguồn",
+            "title": "Open Button Label",
+            "type": "string"
+          },
+          "source_mode": {
+            "title": "Source Mode",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Id"
+          }
+        },
+        "required": [
+          "title",
+          "channel_name",
+          "url",
+          "source_mode",
+          "badge_label"
+        ],
+        "title": "VideoRecommendationItem",
+        "type": "object"
+      },
+      "VideoSearchTrace": {
+        "properties": {
+          "actual_query": {
+            "title": "Actual Query",
+            "type": "string"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "missing_config": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Config",
+            "type": "array"
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id"
+          },
+          "place_name": {
+            "title": "Place Name",
+            "type": "string"
+          },
+          "provider_response": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Response"
+          },
+          "search_mode": {
+            "title": "Search Mode",
+            "type": "string"
+          },
+          "tool_called": {
+            "title": "Tool Called",
+            "type": "string"
+          },
+          "urls_returned": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Urls Returned",
+            "type": "array"
+          },
+          "video_ids_returned": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Video Ids Returned",
+            "type": "array"
+          }
+        },
+        "required": [
+          "place_name",
+          "actual_query",
+          "tool_called",
+          "search_mode"
+        ],
+        "title": "VideoSearchTrace",
         "type": "object"
       }
     }

@@ -244,15 +244,41 @@ CURATED_LO1_POI_PROVENANCE: Dict[str, Dict[str, Any]] = {
     "62a874a9-13e2-44d2-95b5-30e980b98965": {
         "name": "Bánh Xèo Bà Dưỡng",
         "city": "Đà Nẵng",
-        "checked_date": "2026-11-27",
-        "primary_source_name": "OpenStreetMap (khảo sát thực địa 30/10/2026)",
-        "primary_source_url": "https://www.openstreetmap.org/node/4541527689",
+        "checked_date": "2026-11-30",
+        "primary_source_name": "Chuyên trang Du lịch Đà Nẵng — Visit Da Nang",
+        "primary_source_url": "https://visitdanang.travel/vi/banh-xeo-ba-duong",
         "osm_source_url": "https://www.openstreetmap.org/node/4541527689",
         "address": "23 Kiệt 280 Hoàng Diệu, Phường Bình Hiên, Quận Hải Châu, TP. Đà Nẵng",
-        "opening_hours": "Mo-Su 09:30-21:30",
+        "opening_hours": (
+            "Chưa thống nhất giờ đóng cửa giữa hai nguồn (kiểm tra ngày 30/11/2026): "
+            "Visit Da Nang ghi 09:30–21:00 (đóng cửa 21:00); "
+            "OpenStreetMap ghi Mo-Su 09:30-21:30 (đóng cửa 21:30)."
+        ),
+        "opening_hours_sources": [
+            {
+                "source_name": "Chuyên trang Du lịch Đà Nẵng — Visit Da Nang",
+                "source_url": "https://visitdanang.travel/vi/banh-xeo-ba-duong",
+                "recorded_hours": "09:30 - 21:00",
+                "closing_time": "21:00",
+                "checked_date": "2026-11-30",
+            },
+            {
+                "source_name": "OpenStreetMap (node/4541527689, khảo sát thực địa 30/10/2026)",
+                "source_url": "https://www.openstreetmap.org/node/4541527689",
+                "recorded_hours": "Mo-Su 09:30-21:30",
+                "closing_time": "21:30",
+                "checked_date": "2026-11-30",
+            },
+        ],
+        "opening_hours_conflict_reason": (
+            "Hai nguồn ghi nhận hai mốc giờ đóng cửa lệch nhau 30 phút (21:00 theo Visit Da Nang và 21:30 theo OpenStreetMap), "
+            "đồng thời thực tế quán đông khách có thể hết bánh hoặc ngưng nhận khách sớm trước giờ đóng cửa; "
+            "vì vậy trong khoảng 21:00–21:30 chưa thể khẳng định chắc chắn quán còn phục vụ mà cần liên hệ xác nhận trước khi đến."
+        ),
         "ticket_price": None,
         "missing_or_unverified": [
-            "Khoảng giá món ăn năm 2026: Chưa xác minh (bài tổng hợp năm 2015 đã hết hạn giá)."
+            "Giờ đóng cửa buổi tối (21:00 hay 21:30): Hai nguồn ghi lệch nhau — Visit Da Nang (https://visitdanang.travel/vi/banh-xeo-ba-duong, kiểm tra 30/11/2026) ghi 09:30–21:00, còn OpenStreetMap (https://www.openstreetmap.org/node/4541527689, kiểm tra 30/11/2026) ghi Mo-Su 09:30-21:30; chưa thể khẳng định sau 21:00 còn phục vụ nếu chưa xác nhận trực tiếp.",
+            "Khoảng giá món ăn năm 2026: Chưa xác minh (quán chưa công bố bảng giá trực tuyến chính thức năm 2026).",
         ],
     },
 }
@@ -273,10 +299,30 @@ _PRICE_ONLY_QUERY_RE = re.compile(
     re.IGNORECASE,
 )
 
-_PRICE_HOURS_SOURCE_QUERY_RE = re.compile(
-    r"(giá\s*vé|gia\s*ve|vé\s+vào|chi\s*phí|bao\s+nhiêu\s+tiền|vé\s+bao\s+nhiêu|giá\s+bao\s+nhiêu|giờ\s*mở\s*cửa|gio\s*mo\s*cua|mấy\s+giờ|nguồn\s+nào|theo\s+nguồn)",
+_HOURS_AVAILABILITY_QUERY_RE = re.compile(
+    r"(giờ\s*mở\s*cửa|gio\s*mo\s*cua|giờ\s*đóng\s*cửa|gio\s*dong\s*cua|đóng\s*cửa|mở\s*cửa|mấy\s+giờ|"
+    r"còn\s+(?:ăn|mở|bán|phục\s*vụ|nhận\s*khách)|ăn\s+được\s+không|ghé\s+(?:ăn|kịp)|"
+    r"\b(?:[01]?\d|2[0-3])[:h][0-5]\d\b)",
     re.IGNORECASE,
 )
+
+_PRICE_HOURS_SOURCE_QUERY_RE = re.compile(
+    r"(giá\s*vé|gia\s*ve|vé\s+vào|chi\s*phí|bao\s+nhiêu\s+tiền|vé\s+bao\s+nhiêu|giá\s+bao\s+nhiêu|"
+    r"giờ\s*mở\s*cửa|gio\s*mo\s*cua|giờ\s*đóng\s*cửa|đóng\s*cửa|còn\s+(?:ăn|mở|bán|phục\s*vụ)|ăn\s+được\s+không|"
+    r"mấy\s+giờ|nguồn\s+nào|theo\s+nguồn|\b(?:[01]?\d|2[0-3])[:h][0-5]\d\b)",
+    re.IGNORECASE,
+)
+
+_ALTERNATIVE_PLACES_QUERY_RE = re.compile(
+    r"(thay\s+thế|(?:quán|nhà\s+hàng|địa\s+điểm|chỗ|nơi|điểm\s+tham\s+quan|bảo\s+tàng|lựa\s+chọn|phương\s+án)\s+khác|"
+    r"gần\s+(?:đó|đây)|xung\s+quanh|lân\s+cận|ngoài\s+ra\s+còn|(?:gợi\s+ý|tìm)\s+thêm\s+(?:quán|nhà\s+hàng|địa\s+điểm|chỗ))",
+    re.IGNORECASE,
+)
+
+
+def is_alternative_places_query(message: str) -> bool:
+    """Return True only when the user explicitly asks to expand to alternative or nearby places."""
+    return bool(_ALTERNATIVE_PLACES_QUERY_RE.search(message or ""))
 
 
 def resolve_target_place_selection(
@@ -386,7 +432,7 @@ async def fetch_generic_place_record(
             if place_id:
                 row = await conn.fetchrow(
                     """
-                    SELECT p.id::text AS id, p.name, p.opening_hours,
+                    SELECT p.id::text AS id, p.name, p.address, p.opening_hours,
                            d.name AS destination_name,
                            ps.source_id AS osm_source_id
                     FROM places p
@@ -400,7 +446,7 @@ async def fetch_generic_place_record(
             elif place_name:
                 row = await conn.fetchrow(
                     """
-                    SELECT p.id::text AS id, p.name, p.opening_hours,
+                    SELECT p.id::text AS id, p.name, p.address, p.opening_hours,
                            d.name AS destination_name,
                            ps.source_id AS osm_source_id
                     FROM places p
@@ -460,7 +506,29 @@ async def build_lo1_place_grounding(
     else:
         lines.append("- Địa chỉ: Chưa xác minh trong dữ liệu hiện có.")
 
-    if seed["opening_hours"]:
+    hours_sources = seed.get("opening_hours_sources") or []
+    conflict_reason = seed.get("opening_hours_conflict_reason")
+
+    if hours_sources:
+        lines.append(
+            "- Giờ mở cửa / đóng cửa (GHI NHẬN XUNG ĐỘT GIỮA CÁC NGUỒN — BẮT BUỘC NÊU ĐỦ TỪNG NGUỒN, GIỜ, URL VÀ NGÀY KIỂM TRA):"
+        )
+        for idx, hs in enumerate(hours_sources, 1):
+            hs_checked_vi = format_checked_date_vi(hs["checked_date"])
+            lines.append(
+                f"  * Nguồn {idx}: {hs['source_name']} ({hs['source_url']}) — "
+                f"Giờ ghi nhận: {hs['recorded_hours']} (đóng cửa lúc {hs['closing_time']}) — "
+                f"Ngày kiểm tra: {hs_checked_vi} ({hs['checked_date']})"
+            )
+        if conflict_reason:
+            lines.append(f"  * Lý do chưa thể khẳng định chắc chắn: {conflict_reason}")
+            lines.append(
+                "  * QUY TẮC BẮT BUỘC KHI NGƯỜI DÙNG HỎI KHUNG GIỜ TỐI (như 21:00–21:30, ví dụ 21:15 còn ăn được không): "
+                "TUYỆT ĐỐI KHÔNG khẳng định chắc chắn 'còn ăn được' hay 'đã đóng cửa'. "
+                "Phải nêu rõ cả hai mốc đóng cửa 21:00 và 21:30 kèm tên nguồn, URL và ngày kiểm tra tương ứng, "
+                "giải thích rõ vì sao chưa thể khẳng định chắc chắn, và khuyên người dùng gọi xác nhận trước khi đến."
+            )
+    elif seed["opening_hours"]:
         lines.append(f"- Giờ mở cửa (có bằng chứng): {seed['opening_hours']}")
     else:
         lines.append("- Giờ mở cửa: Chưa có thông tin giờ mở cửa đã xác minh trong dữ liệu hiện có.")
@@ -490,6 +558,10 @@ async def build_lo1_place_grounding(
             lines.append(f"  * [Còn thiếu / Chưa xác minh] {item}")
 
     sources: List[str] = []
+    for hs in hours_sources:
+        u = hs.get("source_url")
+        if u and u not in sources:
+            sources.append(u)
     for url in (seed["primary_source_url"], seed["osm_source_url"]):
         if url and url not in sources:
             sources.append(url)
@@ -497,6 +569,8 @@ async def build_lo1_place_grounding(
     return {
         "place_id": place_id,
         "place_name": seed["name"],
+        "city": seed["city"],
+        "address": seed["address"],
         "switched_from_place_name": switched_from_place_name,
         "checked_date": seed["checked_date"],
         "checked_date_vi": checked_vi,
@@ -506,6 +580,8 @@ async def build_lo1_place_grounding(
         "review_count": review_count,
         "ticket_price": seed["ticket_price"],
         "opening_hours": seed["opening_hours"],
+        "opening_hours_sources": hours_sources,
+        "opening_hours_conflict_reason": conflict_reason,
         "missing_items": missing_items,
         "context_block": "\n".join(lines),
         "sources": sources,
@@ -529,6 +605,7 @@ async def build_active_place_grounding(
     resolved_id = (db_rec or {}).get("id") or pid or ""
     resolved_name = (db_rec or {}).get("name") or pname or "Địa điểm đang chọn"
     city = (db_rec or {}).get("destination_name") or ""
+    address = (db_rec or {}).get("address")
     opening_hours = (db_rec or {}).get("opening_hours")
     osm_sid = (db_rec or {}).get("osm_source_id")
     osm_url = f"https://www.openstreetmap.org/{osm_sid}" if osm_sid else None
@@ -576,6 +653,8 @@ async def build_active_place_grounding(
     return {
         "place_id": resolved_id,
         "place_name": resolved_name,
+        "city": city or None,
+        "address": address,
         "switched_from_place_name": switched_from_place_name,
         "checked_date": None,
         "checked_date_vi": None,
@@ -666,7 +745,64 @@ def enforce_poi_grounding_guardrails(
                 f"(chưa có nguồn chính thức xác nhận miễn phí hay mức thu phí cụ thể, nên hệ thống giữ trạng thái **chưa xác minh** và không tự gán 0đ).{src_note}"
             )
 
-    # Case 2B: Price / opening hours / source question -> ensure source, checked date, and missing items are present
+    # Case 2B: Multi-source conflicted closing hours (e.g. Bánh Xèo Bà Dưỡng 21:00 vs 21:30)
+    hours_sources = dossier.get("opening_hours_sources") or []
+    is_hours_q = bool(_HOURS_AVAILABILITY_QUERY_RE.search(msg))
+    if len(hours_sources) >= 2 and is_hours_q:
+        has_all_closing_times = all(hs["closing_time"] in out for hs in hours_sources)
+        has_all_urls = all(hs["source_url"].lower() in out.lower() for hs in hours_sources)
+        checked_vi = dossier.get("checked_date_vi") or ""
+        checked_iso = dossier.get("checked_date") or ""
+        has_checked_date = (checked_vi and checked_vi in out) or (checked_iso and checked_iso in out)
+        has_uncertainty = bool(
+            re.search(
+                r"(chưa\s+thể\s+khẳng\s+định|chưa\s+chắc\s+chắn|không\s+thể\s+khẳng\s+định|lệch\s+nhau|mâu\s+thuẫn|khác\s+nhau)",
+                out,
+                re.IGNORECASE,
+            )
+        )
+        unqualified_yes = bool(
+            re.search(
+                r"(có,\s*bạn\s+vẫn\s+có\s+thể|bạn\s+vẫn\s+có\s+thể\s+(?:ghé\s+)?ăn\s+được)",
+                out,
+                re.IGNORECASE,
+            )
+        ) and not has_uncertainty
+
+        if unqualified_yes or not has_all_closing_times or not has_uncertainty or leaked_prev_poi:
+            src_bullets = "\n".join(
+                f"* **{hs['source_name']}** ({hs['source_url']}): ghi giờ hoạt động **{hs['recorded_hours']}** "
+                f"(đóng cửa lúc **{hs['closing_time']}**, ngày kiểm tra **{format_checked_date_vi(hs['checked_date'])}**)."
+                for hs in hours_sources
+            )
+            reason_text = dossier.get("opening_hours_conflict_reason") or (
+                "Hai nguồn ghi nhận giờ đóng cửa khác nhau (21:00 và 21:30), đồng thời quán có thể hết bánh sớm khi đông khách."
+            )
+            m_time = re.search(r"\b(?:[01]?\d|2[0-3])[:h][0-5]\d\b", msg)
+            target_clause = (
+                f"lúc **{m_time.group(0)}** quán còn phục vụ hay không"
+                if m_time
+                else "giờ đóng cửa chính xác buổi tối của quán"
+            )
+            return (
+                f"Đối với **{dossier['place_name']}**, hiện **chưa thể khẳng định chắc chắn** {target_clause} "
+                f"vì hai nguồn dữ liệu đã kiểm chứng đang ghi nhận **hai mốc giờ đóng cửa khác nhau (`21:00` và `21:30`)**:\n\n"
+                f"{src_bullets}\n\n"
+                f"**Lý do chưa thể khẳng định & khuyến nghị:** {reason_text} "
+                f"Bạn nên gọi điện xác nhận trực tiếp với quán trước khi di chuyển."
+            )
+
+        if not has_all_urls or not has_checked_date:
+            src_lines = [
+                f"* **Nguồn đối chiếu {idx}:** {hs['source_name']} ({hs['source_url']}) — "
+                f"Giờ ghi nhận: **{hs['recorded_hours']}** (đóng cửa **{hs['closing_time']}**) — "
+                f"Ngày kiểm tra: **{format_checked_date_vi(hs['checked_date'])}**."
+                for idx, hs in enumerate(hours_sources, 1)
+            ]
+            out = out + "\n\n" + "\n".join(src_lines)
+        return out
+
+    # Case 2C: Price / opening hours / source question -> ensure source, checked date, and missing items are present
     if is_price_hours_q:
         lower = out.lower()
         checked_vi = dossier.get("checked_date_vi")

@@ -194,6 +194,7 @@ class RAGRetriever:
         query: str,
         top_k: int = 5,
         destination_id: Optional[str] = None,
+        place_id: Optional[str] = None,
         topic: Optional[str] = None,
         source_name: Optional[str] = None,
         language: Optional[str] = None,
@@ -221,6 +222,11 @@ class RAGRetriever:
         if destination_id:
             conditions.append(f"destination_id = ${param_idx}::uuid")
             params.append(destination_id)
+            param_idx += 1
+
+        if place_id:
+            conditions.append(f"place_id = ${param_idx}::uuid")
+            params.append(place_id)
             param_idx += 1
 
         if topic:
@@ -266,10 +272,11 @@ class RAGRetriever:
         async with pool.acquire() as conn:
             rows = await conn.fetch(sql, *params)
 
+        effective_min_sim = 0.0 if place_id else min_similarity
         results = []
         for r in rows:
             sim = float(r["similarity"])
-            if sim >= min_similarity:
+            if sim >= effective_min_sim:
                 results.append({
                     "chunk_id": r["chunk_id"],
                     "document_id": r["document_id"],

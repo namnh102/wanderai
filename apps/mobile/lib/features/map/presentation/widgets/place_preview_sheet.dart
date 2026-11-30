@@ -242,6 +242,7 @@ class PlacePreviewSheet extends StatelessWidget {
       case 'park': case 'nature': return Icons.park;
       case 'market': return Icons.store;
       case 'cafe': return Icons.local_cafe;
+      case 'nightlife': case 'nightlife_entertainment': return Icons.nightlife;
       default: return Icons.place;
     }
   }
@@ -258,6 +259,7 @@ class PlacePreviewSheet extends StatelessWidget {
       case 'market': return 'Chợ';
       case 'cafe': return 'Cà phê';
       case 'entertainment': return 'Giải trí';
+      case 'nightlife': case 'nightlife_entertainment': return 'Giải trí về đêm';
       case 'culture': return 'Văn hóa';
       case 'nature': return 'Thiên nhiên';
       default: return category;

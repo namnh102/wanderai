@@ -18,8 +18,13 @@ final bool _isFlutterTestRuntime =
 
 class TripMembersAndInvitesCard extends ConsumerStatefulWidget {
   final TripModel trip;
+  final bool isOwner;
 
-  const TripMembersAndInvitesCard({super.key, required this.trip});
+  const TripMembersAndInvitesCard({
+    super.key,
+    required this.trip,
+    this.isOwner = true,
+  });
 
   @override
   ConsumerState<TripMembersAndInvitesCard> createState() =>
@@ -30,14 +35,15 @@ class _TripMembersAndInvitesCardState
     extends ConsumerState<TripMembersAndInvitesCard> {
   List<TripInviteDetailModel> _invites = const [];
   bool _loadingInvites = false;
-  bool _canManageInvites = true;
+  late bool _canManageInvites = widget.isOwner;
   String? _loadedForTripId;
 
   @override
   void initState() {
     super.initState();
-    // Avoid firing unmocked background Dio requests during unrelated widget tests.
-    if (!_isFlutterTestRuntime) {
+    // Avoid firing unmocked background Dio requests during unrelated widget tests,
+    // and never call owner-only GET /trips/:id/invites when viewing as a non-owner member.
+    if (!_isFlutterTestRuntime && widget.isOwner) {
       Future.microtask(_maybeLoadInvites);
     }
   }
@@ -45,17 +51,19 @@ class _TripMembersAndInvitesCardState
   @override
   void didUpdateWidget(covariant TripMembersAndInvitesCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.trip.id != widget.trip.id) {
+    if (oldWidget.trip.id != widget.trip.id ||
+        oldWidget.isOwner != widget.isOwner) {
       _loadedForTripId = null;
       _invites = const [];
-      _canManageInvites = true;
-      if (!_isFlutterTestRuntime) {
+      _canManageInvites = widget.isOwner;
+      if (!_isFlutterTestRuntime && widget.isOwner) {
         Future.microtask(_maybeLoadInvites);
       }
     }
   }
 
   Future<void> _maybeLoadInvites({bool force = false}) async {
+    if (!widget.isOwner) return;
     if (!force && _loadedForTripId == widget.trip.id) return;
 
     setState(() {
@@ -192,7 +200,9 @@ class _TripMembersAndInvitesCardState
                     ),
                   ],
                 ),
-                if (_canManageInvites && widget.trip.status != 'CANCELLED')
+                if (widget.isOwner &&
+                    _canManageInvites &&
+                    widget.trip.status != 'CANCELLED')
                   TextButton.icon(
                     key: const Key('trip_invite_open_dialog_button'),
                     style: TextButton.styleFrom(

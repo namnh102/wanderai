@@ -76,6 +76,13 @@ export interface YoutubeSerializedUpdateItem {
   groundingEvidence: unknown;
 }
 
+export interface YoutubeDataApiConfigStatus {
+  provider: "youtube_data_api_v3";
+  configured: boolean;
+  missingConfig: string[];
+  fallbackLabel: string;
+}
+
 @Injectable()
 export class YoutubeService {
   private pilotDescriptionsCache: Map<string, string> | null = null;
@@ -84,6 +91,25 @@ export class YoutubeService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
   ) {}
+
+  getYoutubeDataApiConfigStatus(): YoutubeDataApiConfigStatus {
+    const raw = (
+      this.configService.get<string>("YOUTUBE_API_KEY") ?? ""
+    ).trim();
+    const lower = raw.toLowerCase();
+    const isValid =
+      raw.length > 0 &&
+      !lower.startsWith("your-") &&
+      !lower.startsWith("<replace") &&
+      !lower.startsWith("dummy-");
+
+    return {
+      provider: "youtube_data_api_v3",
+      configured: isValid,
+      missingConfig: isValid ? [] : ["YOUTUBE_API_KEY"],
+      fallbackLabel: "Video đã chọn",
+    };
+  }
 
   private _getPilotDescriptionsMap(): Map<string, string> {
     if (this.pilotDescriptionsCache) return this.pilotDescriptionsCache;

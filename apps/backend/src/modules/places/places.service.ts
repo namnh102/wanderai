@@ -27,6 +27,7 @@ export interface PilotEnrichmentMeta {
   descriptionLicense: string | null;
   imageAttributions: Array<{
     url: string;
+    fullUrl?: string;
     commonsPageUrl?: string;
     license?: string;
     artist?: string | null;
@@ -35,14 +36,76 @@ export interface PilotEnrichmentMeta {
   enrichmentTier?: string;
 }
 
+interface Lo1VerifiedMediaEntry {
+  images: string[];
+  coverImage: string | null;
+  imageAttributions: PilotEnrichmentMeta['imageAttributions'];
+}
+
 @Injectable()
 export class PlacesService {
   private pilotMetaCache: Map<string, PilotEnrichmentMeta> | null = null;
+  private lo1MediaCache: Map<string, Lo1VerifiedMediaEntry> | null = null;
 
   constructor(
     private prisma: PrismaService,
     private aiProxyService: AiProxyService,
   ) {}
+
+  private _getLo1MediaMap(): Map<string, Lo1VerifiedMediaEntry> {
+    if (this.lo1MediaCache) return this.lo1MediaCache;
+    const map = new Map<string, Lo1VerifiedMediaEntry>();
+    const candidatePaths = [
+      path.resolve(__dirname, '../../../../data/enrichment/lo1_16_poi_verified_manifest_v1.json'),
+      path.resolve(process.cwd(), 'data/enrichment/lo1_16_poi_verified_manifest_v1.json'),
+      path.resolve(process.cwd(), '../../data/enrichment/lo1_16_poi_verified_manifest_v1.json'),
+    ];
+    for (const p of candidatePaths) {
+      if (!fs.existsSync(p)) continue;
+      try {
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf-8'));
+        for (const item of parsed?.items || []) {
+          const placeId = typeof item?.place_id === 'string' ? item.place_id.trim() : '';
+          if (!placeId) continue;
+          const eligibleRaw = Array.isArray(item.eligible_images) ? item.eligible_images : [];
+          const images: string[] = [];
+          const imageAttributions: PilotEnrichmentMeta['imageAttributions'] = [];
+          for (const im of eligibleRaw) {
+            const url = typeof im?.image_url === 'string' ? im.image_url.trim() : '';
+            if (!url.startsWith('https://')) continue;
+            images.push(url);
+            imageAttributions.push({
+              url,
+              ...(typeof im?.full_url === 'string' && im.full_url.trim()
+                ? { fullUrl: im.full_url.trim() }
+                : {}),
+              ...(typeof im?.source_page_url === 'string' && im.source_page_url.trim()
+                ? { commonsPageUrl: im.source_page_url.trim() }
+                : {}),
+              ...(typeof im?.license === 'string' && im.license.trim()
+                ? { license: im.license.trim() }
+                : {}),
+              artist:
+                typeof im?.artist === 'string' && im.artist.trim() ? im.artist.trim() : null,
+              ...(typeof im?.caption_exact === 'string' && im.caption_exact.trim()
+                ? { title: im.caption_exact.trim() }
+                : {}),
+            });
+          }
+          map.set(placeId, {
+            images,
+            coverImage: images[0] ?? null,
+            imageAttributions,
+          });
+        }
+        break;
+      } catch {
+        // Non-fatal: optional manifest in stripped containers
+      }
+    }
+    this.lo1MediaCache = map;
+    return map;
+  }
 
   private _getPilotMetaMap(): Map<string, PilotEnrichmentMeta> {
     if (this.pilotMetaCache) return this.pilotMetaCache;
@@ -73,6 +136,25 @@ export class PlacesService {
         // Non-fatal: metadata enrichment manifest is optional on stripped containers
       }
     }
+
+    // Authoritative Lô 1 (16 Hạ Long / Đà Nẵng POIs) media manifest overlay
+    for (const [placeId, lo1Entry] of this._getLo1MediaMap().entries()) {
+      const prev = map.get(placeId);
+      map.set(placeId, {
+        descriptionSourceUrl: prev?.descriptionSourceUrl ?? null,
+        descriptionLicense: prev?.descriptionLicense ?? null,
+        imageAttributions: lo1Entry.imageAttributions,
+        enrichmentTier:
+          lo1Entry.images.length > 0
+            ? prev?.descriptionSourceUrl
+              ? 'media_and_article'
+              : 'media_or_article'
+            : prev?.descriptionSourceUrl
+              ? 'media_or_article'
+              : 'osm_factual_only',
+      });
+    }
+
     this.pilotMetaCache = map;
     return map;
   }
@@ -156,10 +238,14 @@ export class PlacesService {
       // Legacy seed prices are not backed by any authoritative dataset: never exposed publicly.
       const { priceMin: _priceMin, priceMax: _priceMax, ...publicPlace } = p;
       const derivedAddress = osmAddress((osm?.rawData ?? null) as Record<string, unknown> | null);
+      const lo1Media = this._getLo1MediaMap().get(p.id);
       return {
         rawAddress: p.address,
         item: {
           ...publicPlace,
+          ...(lo1Media
+            ? { images: lo1Media.images, coverImage: lo1Media.coverImage }
+            : {}),
           reviewCount: p._count.reviews,
           rating: p._count.reviews > 0 ? p.rating : null,
           placeSources: p.placeSources.map(({ rawData: _raw, ...s }) => s),
@@ -262,6 +348,7 @@ export class PlacesService {
     }));
 
     const trustedReviewCount = place.reviews.length;
+    const lo1Media = this._getLo1MediaMap().get(place.id) ?? null;
     const enrichmentMeta = this._getPilotMetaMap().get(place.id) ?? null;
     const resolvedPhone = osmPhone(raw);
     const operationalProvenance = buildPlaceOperationalProvenance({
@@ -275,6 +362,9 @@ export class PlacesService {
 
     return {
       ...publicPlace,
+      ...(lo1Media
+        ? { images: lo1Media.images, coverImage: lo1Media.coverImage }
+        : {}),
       reviewCount: trustedReviewCount,
       rating: trustedReviewCount > 0 ? place.rating : null,
       destination: sanitizeDestination(place.destination),
@@ -284,7 +374,11 @@ export class PlacesService {
       // Dữ kiện dẫn xuất từ OSM tags (null = không có dữ liệu). Không dùng places.address (importer-generated).
       address: osmAddress(raw),
       description: place.description,
-      openingHours: osmOpeningHours(raw) ?? place.openingHours,
+      openingHours:
+        operationalProvenance?.openingHoursStatus === 'partial_conflict' &&
+        operationalProvenance.openingHoursSummary
+          ? operationalProvenance.openingHoursSummary
+          : osmOpeningHours(raw) ?? place.openingHours,
       website: osmWebsite(raw),
       phone: resolvedPhone,
       enrichmentMeta,

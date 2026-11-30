@@ -34,10 +34,22 @@ class RAGService:
         """Embed a query text."""
         return self.embedder.embed_text(query)
 
-    async def retrieve_with_status(self, query: str, top_k: int = 4) -> RetrievalResult:
+    async def retrieve_with_status(
+        self,
+        query: str,
+        top_k: int = 4,
+        place_id: Optional[str] = None,
+    ) -> RetrievalResult:
         """Retrieve grounded chunks with explicit tri-state status (ok | empty | error)."""
         try:
-            chunks = await self.retriever.search(query=query, top_k=top_k, min_similarity=0.35)
+            search_kwargs: Dict[str, Any] = {
+                "query": query,
+                "top_k": top_k,
+                "min_similarity": 0.35,
+            }
+            if place_id:
+                search_kwargs["place_id"] = place_id
+            chunks = await self.retriever.search(**search_kwargs)
         except Exception as e:
             logger.warning(f"RAG search error ({type(e).__name__}): {e}")
             return RetrievalResult(
