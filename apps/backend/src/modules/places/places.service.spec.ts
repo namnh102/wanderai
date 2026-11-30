@@ -284,4 +284,59 @@ describe('PlacesService.findAll diacritic-insensitive search & pagination', () =
       ]),
     );
   });
+
+  it('W07 Lô 16: findById exposes dual closing-hour sources (21:00 vs 21:30), URLs, and checkedDate 30/11/2026 for Bánh Xèo Bà Dưỡng', async () => {
+    prismaMock.place.findUnique.mockResolvedValueOnce({
+      id: '62a874a9-13e2-44d2-95b5-30e980b98965',
+      name: 'Bánh Xèo Bà Dưỡng',
+      nameEn: 'Banh Xeo Ba Duong',
+      description: null,
+      address: '23 Kiệt 280 Hoàng Diệu',
+      latitude: 16.0588034,
+      longitude: 108.2160349,
+      priceMin: null,
+      priceMax: null,
+      openingHours: 'Mo-Su 09:30-21:30',
+      rating: null,
+      reviewCount: 0,
+      deletedAt: null,
+      destination: { id: 'dest-dn', name: 'Đà Nẵng', slug: 'da-nang', province: 'Đà Nẵng' },
+      category: { id: 'cat-food', name: 'restaurant', icon: 'restaurant', color: '#E65100' },
+      placeSources: [
+        {
+          id: 'src-osm-bd',
+          sourceName: 'osm',
+          sourceId: 'node/4541527689',
+          confidenceScore: 1,
+          rawData: {
+            tags: {
+              'addr:housenumber': '23',
+              'addr:street': 'Kiệt 280 Hoàng Diệu',
+              opening_hours: 'Mo-Su 09:30-21:30',
+              phone: '+84 236 3873 168',
+            },
+          },
+        },
+      ],
+      reviews: [],
+    });
+
+    const detail = await placesService.findById('62a874a9-13e2-44d2-95b5-30e980b98965');
+    expect(detail.operationalProvenance?.openingHoursStatus).toBe('partial_conflict');
+    expect(detail.operationalProvenance?.checkedDate).toBe('2026-11-30');
+    expect(detail.operationalProvenance?.checkedDateDisplay).toBe('30/11/2026');
+    expect(detail.operationalProvenance?.primarySourceUrl).toBe(
+      'https://visitdanang.travel/vi/banh-xeo-ba-duong',
+    );
+    expect(detail.operationalProvenance?.corroboratingUrls).toContain(
+      'https://www.openstreetmap.org/node/4541527689',
+    );
+    expect(detail.openingHours).toContain('21:00');
+    expect(detail.openingHours).toContain('21:30');
+    expect(detail.operationalProvenance?.openingHoursNote).toContain('21:00');
+    expect(detail.operationalProvenance?.openingHoursNote).toContain('21:30');
+    expect(
+      detail.operationalProvenance?.missingOrUnverifiedFields.map((f) => f.field),
+    ).toContain('closing_time_conflict');
+  });
 });

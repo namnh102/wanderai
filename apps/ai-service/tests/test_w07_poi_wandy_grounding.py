@@ -281,9 +281,116 @@ def test_place_switch_from_bao_tang_quang_ninh_to_non_lo1_poi_never_falls_back_t
     assert r2.status_code == 200
     b2 = r2.json()
     assert "Chùa Long Tiên" in mock_rg.call_args_list[-1].args[0]
+    assert mock_rg.call_args_list[-1].kwargs.get("place_id") == non_lo1_id
     assert b2["sources"] == ["https://www.openstreetmap.org/way/9876543"]
     assert "baotangthuvienquangninh.vn" not in " ".join(b2["sources"])
     assert "Chùa Long Tiên" in b2["reply"]
     assert "chưa có thông tin giá vé đã xác minh" in b2["reply"].lower()
     assert "bảo tàng quảng ninh" not in b2["reply"].lower()
+
+
+def test_banh_xeo_ba_duong_2115_surfaces_both_2100_and_2130_sources_reason_and_checked_date():
+    """Asking '21:15 còn ăn được không?' bound to Bánh Xèo Bà Dưỡng must:
+    - scope RAG retrieval strictly to place_id=62a874a9-13e2-44d2-95b5-30e980b98965,
+    - expose both 21:00 (Visit Da Nang) and 21:30 (OpenStreetMap) with URLs and checked date 30/11/2026,
+    - explain why 21:15 cannot be affirmed with certainty (even if LLM attempts an unqualified 'vẫn có thể ăn được')."""
+    ba_duong_id = "62a874a9-13e2-44d2-95b5-30e980b98965"
+    with patch(
+        "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+        new=AsyncMock(return_value=(0, [])),
+    ), patch(
+        "app.routers.chat.retrieve_grounding",
+        new=AsyncMock(
+            return_value=(
+                "Bánh Xèo Bà Dưỡng thuộc nhóm nhà hàng tại Đà Nẵng. Giờ mở cửa: Mo-Su 09:30-21:30.",
+                ["https://www.openstreetmap.org/node/4541527689"],
+            )
+        ),
+    ) as mock_rg, patch(
+        "app.routers.chat.gemini_provider.chat_with_tools",
+        new_callable=AsyncMock,
+    ) as mock_llm:
+        mock_llm.return_value = {
+            "response": "Có, bạn vẫn có thể ăn được vì quán mở đến 21:30.",
+            "tool_calls": [],
+        }
+        res = client.post(
+            "/chat",
+            json={
+                "message": "21:15 còn ăn được không?",
+                "session_id": "sess-ba-duong-2115",
+                "place_id": ba_duong_id,
+                "place_name": "Bánh Xèo Bà Dưỡng",
+            },
+        )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert mock_rg.call_args.kwargs.get("place_id") == ba_duong_id
+    sent_prompt = mock_llm.call_args.kwargs["message"]
+    assert "09:30 - 21:00" in sent_prompt
+    assert "Mo-Su 09:30-21:30" in sent_prompt
+    assert "https://visitdanang.travel/vi/banh-xeo-ba-duong" in sent_prompt
+    assert "https://www.openstreetmap.org/node/4541527689" in sent_prompt
+    assert "30/11/2026" in sent_prompt
+    reply = body["reply"]
+    assert "21:00" in reply and "21:30" in reply
+    assert "chưa thể khẳng định" in reply.lower()
+    assert "https://visitdanang.travel/vi/banh-xeo-ba-duong" in reply
+    assert "https://www.openstreetmap.org/node/4541527689" in reply
+    assert "30/11/2026" in reply
+    assert body["sources"] == [
+        "https://visitdanang.travel/vi/banh-xeo-ba-duong",
+        "https://www.openstreetmap.org/node/4541527689",
+    ]
+
+
+def test_place_id_expands_retrieval_and_tools_only_when_user_asks_for_alternatives():
+    """When bound to a POI, RAG stays scoped to place_id by default and expands only on explicit alternative requests."""
+    ba_duong_id = "62a874a9-13e2-44d2-95b5-30e980b98965"
+    with patch(
+        "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+        new=AsyncMock(return_value=(0, [])),
+    ), patch(
+        "app.routers.chat.retrieve_grounding",
+        new=AsyncMock(return_value=("", [])),
+    ) as mock_rg, patch(
+        "app.routers.chat.gemini_provider.chat_with_tools",
+        new_callable=AsyncMock,
+    ) as mock_llm:
+        mock_llm.return_value = {
+            "response": (
+                "Hiện chưa thể khẳng định chắc chắn vì Visit Da Nang (https://visitdanang.travel/vi/banh-xeo-ba-duong) "
+                "ghi đóng cửa 21:00 còn OpenStreetMap (https://www.openstreetmap.org/node/4541527689) ghi 21:30 "
+                "(kiểm tra ngày 30/11/2026)."
+            ),
+            "tool_calls": [],
+        }
+        client.post(
+            "/chat",
+            json={
+                "message": "21:15 còn ăn được không?",
+                "session_id": "sess-alt-check",
+                "place_id": ba_duong_id,
+            },
+        )
+        assert mock_rg.call_args_list[-1].kwargs.get("place_id") == ba_duong_id
+        tools_turn1 = [t.name for t in mock_llm.call_args_list[-1].kwargs["tools"]]
+        assert "search_places" not in tools_turn1
+
+        mock_llm.return_value = {
+            "response": "Bạn có thể tham khảo một số quán khác gần đó mở muộn hơn.",
+            "tool_calls": [],
+        }
+        client.post(
+            "/chat",
+            json={
+                "message": "Nếu đóng cửa rồi thì gợi ý quán khác thay thế gần đó?",
+                "session_id": "sess-alt-check",
+            },
+        )
+        assert "place_id" not in mock_rg.call_args_list[-1].kwargs
+        tools_turn2 = [t.name for t in mock_llm.call_args_list[-1].kwargs["tools"]]
+        assert "search_places" in tools_turn2
+
 
