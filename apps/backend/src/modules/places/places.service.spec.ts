@@ -283,5 +283,96 @@ describe('PlacesService.findAll diacritic-insensitive search & pagination', () =
         'phone',
       ]),
     );
+    expect(detail.images).toEqual([
+      'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Quang_Ninh_Museum_facade_1.jpg/960px-Quang_Ninh_Museum_facade_1.jpg',
+    ]);
+    expect(detail.enrichmentMeta?.imageAttributions).toEqual([
+      expect.objectContaining({
+        commonsPageUrl: 'https://commons.wikimedia.org/wiki/File:Quang_Ninh_Museum_facade_1.jpg',
+        artist: 'Hoangkid',
+        license: 'CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)',
+      }),
+    ]);
+  });
+
+  it('W07 Lô 16 Media Manifest: findById serves verified Bánh Xèo Bà Dưỡng photo + attribution and empty images for Chợ Hạ Long II', async () => {
+    prismaMock.place.findUnique
+      .mockResolvedValueOnce({
+        id: '62a874a9-13e2-44d2-95b5-30e980b98965',
+        name: 'Bánh Xèo Bà Dưỡng',
+        nameEn: null,
+        description: null,
+        address: 'K280/23 Hoàng Diệu, Đà Nẵng',
+        latitude: 16.0588,
+        longitude: 108.2162,
+        priceMin: null,
+        priceMax: null,
+        openingHours: 'Mo-Su 09:30-21:30',
+        images: [],
+        coverImage: null,
+        rating: null,
+        reviewCount: 0,
+        deletedAt: null,
+        destination: { id: 'dest-dn', name: 'Đà Nẵng', slug: 'da-nang', province: 'Đà Nẵng' },
+        category: { id: 'cat-food', name: 'restaurant', icon: 'restaurant', color: '#FF5722' },
+        placeSources: [
+          {
+            id: 'src-bxbd',
+            sourceName: 'osm',
+            sourceId: 'node/4541527689',
+            confidenceScore: 1,
+            rawData: { tags: { 'addr:street': 'Hoàng Diệu', opening_hours: 'Mo-Su 09:30-21:30' } },
+          },
+        ],
+        reviews: [],
+      })
+      .mockResolvedValueOnce({
+        id: '6215446b-2fdd-4014-aacf-23de6e45e264',
+        name: 'Chợ Hạ Long II',
+        nameEn: null,
+        description: null,
+        address: null,
+        latitude: 20.953,
+        longitude: 107.078,
+        priceMin: null,
+        priceMax: null,
+        openingHours: null,
+        images: [],
+        coverImage: null,
+        rating: null,
+        reviewCount: 0,
+        deletedAt: null,
+        destination: { id: 'dest-hl', name: 'Hạ Long', slug: 'ha-long', province: 'Quảng Ninh' },
+        category: { id: 'cat-market', name: 'shopping', icon: 'store', color: '#795548' },
+        placeSources: [
+          {
+            id: 'src-chl2',
+            sourceName: 'osm',
+            sourceId: 'way/673558390',
+            confidenceScore: 1,
+            rawData: { tags: { amenity: 'marketplace' } },
+          },
+        ],
+        reviews: [],
+      });
+
+    const bxbd = await placesService.findById('62a874a9-13e2-44d2-95b5-30e980b98965');
+    expect(bxbd.images).toEqual([
+      'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/Banh_xeo_restaurant_%2849373958091%29.jpg/960px-Banh_xeo_restaurant_%2849373958091%29.jpg',
+    ]);
+    expect(bxbd.coverImage).toBe(bxbd.images[0]);
+    expect(bxbd.enrichmentMeta?.imageAttributions).toEqual([
+      expect.objectContaining({
+        commonsPageUrl:
+          'https://commons.wikimedia.org/wiki/File:Banh_xeo_restaurant_(49373958091).jpg',
+        artist: 'Martin Lewison from Forest Hills, NY, U.S.A.',
+        license: 'CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)',
+      }),
+    ]);
+
+    const choHaLong2 = await placesService.findById('6215446b-2fdd-4014-aacf-23de6e45e264');
+    expect(choHaLong2.images).toEqual([]);
+    expect(choHaLong2.coverImage).toBeNull();
+    expect(choHaLong2.enrichmentMeta?.imageAttributions).toEqual([]);
   });
 });

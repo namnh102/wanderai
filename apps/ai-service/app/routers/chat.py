@@ -98,6 +98,8 @@ class VideoSearchTrace(BaseModel):
 class PhotoRecommendationItem(BaseModel):
     image_url: str
     caption: str
+    artist: Optional[str] = None
+    license: Optional[str] = None
     source_name: str
     source_url: str
     place_id: str

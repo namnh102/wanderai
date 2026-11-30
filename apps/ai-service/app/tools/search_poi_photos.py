@@ -34,6 +34,11 @@ _PHOTO_QUERY_RE = re.compile(
 )
 
 _PILOT_META_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
+_LO1_MANIFEST_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
+
+
+def _base_media_url(url: str) -> str:
+    return (url or "").strip().split("?", 1)[0]
 
 
 def _fold_vi(text: str) -> str:
@@ -87,19 +92,50 @@ def _load_pilot_enrichment_map() -> Dict[str, Dict[str, Any]]:
     return loaded
 
 
+def _load_lo1_verified_manifest_map() -> Dict[str, Dict[str, Any]]:
+    global _LO1_MANIFEST_CACHE
+    if _LO1_MANIFEST_CACHE is not None:
+        return _LO1_MANIFEST_CACHE
+
+    ai_service_root = Path(__file__).resolve().parents[2]
+    repo_root = ai_service_root.parent.parent
+    candidates = (
+        repo_root / "data" / "enrichment" / "lo1_16_poi_verified_manifest_v1.json",
+        Path.cwd() / "data" / "enrichment" / "lo1_16_poi_verified_manifest_v1.json",
+    )
+    loaded: Dict[str, Dict[str, Any]] = {}
+    for p in candidates:
+        if not p.is_file():
+            continue
+        try:
+            parsed = json.loads(p.read_text(encoding="utf-8"))
+            for item in parsed.get("items") or []:
+                pid = (item.get("place_id") or "").strip()
+                if pid:
+                    loaded[pid] = item
+            break
+        except Exception:  # noqa: BLE001
+            continue
+
+    _LO1_MANIFEST_CACHE = loaded
+    return loaded
+
+
 def _clean_wikimedia_caption(raw_title: Optional[str], place_name: str, index_1: int) -> str:
-    """Turn a raw Commons filename (e.g. 'File:Bao tang Da Nang 01.jpg') into a concise caption."""
+    """Turn a raw Commons filename or audited caption into a concise, accurate caption."""
     if raw_title:
         cleaned = raw_title.strip()
         if cleaned.lower().startswith("file:"):
             cleaned = cleaned[5:].strip()
+        # Strip image extension when either the whole title is a filename or starts with `<filename>.jpg (...)`
+        cleaned = re.sub(r"^([^()]+?)\.[a-zA-Z0-9]{2,5}(\s*\()", r"\1\2", cleaned)
         cleaned = re.sub(r"\.[a-zA-Z0-9]{2,5}$", "", cleaned)
         cleaned = cleaned.replace("_", " ").strip(" -–—")
         # Remove trailing camera/DSC serial suffixes if overly technical
         cleaned = re.sub(r"\s*[-–]\s*DSC\d+.*$", "", cleaned, flags=re.IGNORECASE).strip()
         if len(cleaned) >= 4:
-            if len(cleaned) > 85:
-                cleaned = cleaned[:82].rstrip() + "..."
+            if len(cleaned) > 220:
+                cleaned = cleaned[:217].rstrip() + "..."
             return cleaned
     return f"{place_name} — Ảnh tư liệu xác minh #{index_1}"
 
@@ -119,7 +155,8 @@ async def _fetch_db_place_photo_row(place_id: str) -> Optional[Dict[str, Any]]:
     if not place_id:
         return None
     try:
-        conn = await asyncpg.connect(settings.DATABASE_URL, timeout=3.0)
+        no_ssl = "sslmode=disable" in settings.DATABASE_URL or "@127.0.0.1" in settings.DATABASE_URL
+        conn = await asyncpg.connect(settings.DATABASE_URL, timeout=3.0, ssl=False if no_ssl else None)
         try:
             row = await conn.fetchrow(
                 """
@@ -286,10 +323,12 @@ class SearchPoiPhotosTool(BaseTool):
         db_row = await _fetch_db_place_photo_row(place_id)
         pilot_map = _load_pilot_enrichment_map()
         pilot_item = pilot_map.get(place_id)
+        lo1_manifest_map = _load_lo1_verified_manifest_map()
+        lo1_manifest_item = lo1_manifest_map.get(place_id)
         lo1_seed = CURATED_LO1_POI_PROVENANCE.get(place_id)
 
-        # Fail-closed if place_id is unknown across DB, pilot manifest, and curated Lô 16
-        if db_row is None and pilot_item is None and lo1_seed is None:
+        # Fail-closed if place_id is unknown across DB, manifests, and curated Lô 16
+        if db_row is None and pilot_item is None and lo1_manifest_item is None and lo1_seed is None:
             return {
                 "status": "EMPTY",
                 "verified": False,
@@ -304,6 +343,7 @@ class SearchPoiPhotosTool(BaseTool):
 
         resolved_name = (
             (db_row.get("name") if db_row else None)
+            or (lo1_manifest_item.get("name") if lo1_manifest_item else None)
             or (pilot_item.get("name") if pilot_item else None)
             or (lo1_seed.get("name") if lo1_seed else None)
             or fallback_name
@@ -325,23 +365,79 @@ class SearchPoiPhotosTool(BaseTool):
             default_source_url = str(pilot_item["description_source_url"]).strip()
             default_source_name = "Wikipedia / Wikimedia"
 
-        # Index per-image attributions by image URL
+        # Index per-image attributions by image URL (and queryless base URL), with Lô 1 manifest overriding Pilot 60
         attr_by_url: Dict[str, Dict[str, Any]] = {}
+        pilot_base_urls: set[str] = set()
         if pilot_item:
+            for u in pilot_item.get("images") or []:
+                if u:
+                    pilot_base_urls.add(_base_media_url(str(u)))
             for attr in pilot_item.get("image_attributions") or []:
                 if isinstance(attr, dict) and attr.get("url"):
-                    attr_by_url[str(attr["url"]).strip()] = attr
+                    u_str = str(attr["url"]).strip()
+                    attr_by_url[u_str] = attr
+                    attr_by_url[_base_media_url(u_str)] = attr
+                    pilot_base_urls.add(_base_media_url(u_str))
                     if attr.get("fullUrl"):
-                        attr_by_url[str(attr["fullUrl"]).strip()] = attr
+                        fu_str = str(attr["fullUrl"]).strip()
+                        attr_by_url[fu_str] = attr
+                        attr_by_url[_base_media_url(fu_str)] = attr
 
-        # Collect verified image URLs strictly from source data (DB places.images / cover_image, then pilot manifest)
+        lo1_eligible_urls: List[str] = []
+        lo1_eligible_base_urls: set[str] = set()
+        if lo1_manifest_item is not None:
+            for im in lo1_manifest_item.get("eligible_images") or []:
+                if not isinstance(im, dict) or not im.get("image_url"):
+                    continue
+                u_str = str(im["image_url"]).strip()
+                if not _is_safe_http_url(u_str):
+                    continue
+                lo1_eligible_urls.append(u_str)
+                lo1_eligible_base_urls.add(_base_media_url(u_str))
+                fu_str = str(im.get("full_url") or "").strip()
+                norm_attr = {
+                    "url": u_str,
+                    "fullUrl": fu_str or None,
+                    "commonsPageUrl": str(im.get("source_page_url") or "").strip() or None,
+                    "license": str(im.get("license") or "").strip() or None,
+                    "artist": str(im.get("artist") or "").strip() or None,
+                    "title": str(im.get("caption_exact") or "").strip() or None,
+                }
+                attr_by_url[u_str] = norm_attr
+                attr_by_url[_base_media_url(u_str)] = norm_attr
+                if fu_str:
+                    attr_by_url[fu_str] = norm_attr
+                    attr_by_url[_base_media_url(fu_str)] = norm_attr
+
+        # Collect verified image URLs strictly from source data (DB places.images / cover_image + governed manifests)
         raw_urls: List[str] = []
-        if db_row is not None:
+        if lo1_manifest_item is not None and not lo1_eligible_urls:
+            # Audited Lô 1 POI with 0 eligible images (e.g. Chợ Hạ Long II, Ha Long International Cruise Port):
+            # fail-closed so disqualified Pilot60 images never leak even on an unsynced DB.
+            raw_urls = []
+        elif db_row is not None:
             db_imgs = db_row.get("images") or []
             if isinstance(db_imgs, list):
-                raw_urls.extend(str(u).strip() for u in db_imgs if u)
+                for u in db_imgs:
+                    if not u:
+                        continue
+                    u_str = str(u).strip()
+                    # Drop any legacy Pilot60 image that was disqualified in the Lô 1 media audit
+                    if (
+                        lo1_manifest_item is not None
+                        and _base_media_url(u_str) in pilot_base_urls
+                        and _base_media_url(u_str) not in lo1_eligible_base_urls
+                    ):
+                        continue
+                    raw_urls.append(u_str)
             if db_row.get("cover_image"):
-                raw_urls.append(str(db_row["cover_image"]).strip())
+                cu_str = str(db_row["cover_image"]).strip()
+                if not (
+                    lo1_manifest_item is not None
+                    and _base_media_url(cu_str) in pilot_base_urls
+                    and _base_media_url(cu_str) not in lo1_eligible_base_urls
+                ):
+                    raw_urls.append(cu_str)
             # Also check OSM raw_data direct `image` tag if present and valid HTTP(S)
             raw_data = db_row.get("raw_data")
             if isinstance(raw_data, str):
@@ -355,6 +451,12 @@ class SearchPoiPhotosTool(BaseTool):
                     osm_img = tags["image"].strip()
                     if _is_safe_http_url(osm_img):
                         raw_urls.append(osm_img)
+            # If PostgreSQL has not yet ingested the Lô 1 manifest for an eligible Lô 1 POI (e.g. Bánh Xèo Bà Dưỡng),
+            # serve directly from the governed Lô 1 manifest pipeline.
+            if not raw_urls and lo1_eligible_urls:
+                raw_urls.extend(lo1_eligible_urls)
+        elif lo1_eligible_urls:
+            raw_urls.extend(lo1_eligible_urls)
         elif pilot_item is not None:
             # Offline unit-test mode when PostgreSQL is mocked/unavailable
             for u in pilot_item.get("images") or []:
@@ -366,10 +468,18 @@ class SearchPoiPhotosTool(BaseTool):
         deduped_urls: List[str] = []
         seen: set[str] = set()
         for u in raw_urls:
-            if not _is_safe_http_url(u) or u in seen:
+            base_u = _base_media_url(u)
+            if not _is_safe_http_url(u) or base_u in seen:
                 continue
-            seen.add(u)
-            deduped_urls.append(u)
+            seen.add(base_u)
+            # Prefer clean canonical URL from Lô 1 manifest when available
+            attr_match = attr_by_url.get(u) or attr_by_url.get(base_u)
+            canonical_img_url = (
+                str(attr_match["url"]).strip()
+                if (lo1_manifest_item is not None and attr_match and attr_match.get("url"))
+                else u
+            )
+            deduped_urls.append(canonical_img_url)
             if len(deduped_urls) >= MAX_VERIFIED_POI_PHOTOS:
                 break
 
@@ -388,9 +498,10 @@ class SearchPoiPhotosTool(BaseTool):
 
         photos: List[Dict[str, Any]] = []
         for idx, img_url in enumerate(deduped_urls, start=1):
-            attr = attr_by_url.get(img_url) or {}
+            attr = attr_by_url.get(img_url) or attr_by_url.get(_base_media_url(img_url)) or {}
             commons_url = (attr.get("commonsPageUrl") or "").strip()
             lic = (attr.get("license") or "").strip()
+            artist = (attr.get("artist") or "").strip()
             raw_title = (attr.get("title") or "").strip() or None
 
             if commons_url and _is_safe_http_url(commons_url):
@@ -408,6 +519,8 @@ class SearchPoiPhotosTool(BaseTool):
                 {
                     "image_url": img_url,
                     "caption": caption,
+                    "artist": artist or None,
+                    "license": lic or None,
                     "source_name": src_name,
                     "source_url": src_url,
                     "place_id": place_id,

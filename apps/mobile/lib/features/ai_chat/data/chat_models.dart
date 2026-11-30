@@ -341,6 +341,8 @@ class WandyVideoTrace {
 class WandyPhotoItem {
   final String imageUrl;
   final String caption;
+  final String? artist;
+  final String? license;
   final String sourceName;
   final String sourceUrl;
   final String placeId;
@@ -349,6 +351,8 @@ class WandyPhotoItem {
   const WandyPhotoItem({
     required this.imageUrl,
     required this.caption,
+    this.artist,
+    this.license,
     required this.sourceName,
     required this.sourceUrl,
     required this.placeId,
@@ -356,12 +360,17 @@ class WandyPhotoItem {
   });
 
   factory WandyPhotoItem.fromJson(Map<String, dynamic> json) {
+    final rawArtist = (json['artist'] as String?)?.trim();
+    final rawLicense = (json['license'] as String?)?.trim();
     return WandyPhotoItem(
       imageUrl: ((json['image_url'] as String?) ??
                   (json['imageUrl'] as String?))
               ?.trim() ??
           '',
       caption: (json['caption'] as String?)?.trim() ?? '',
+      artist: (rawArtist != null && rawArtist.isNotEmpty) ? rawArtist : null,
+      license:
+          (rawLicense != null && rawLicense.isNotEmpty) ? rawLicense : null,
       sourceName: ((json['source_name'] as String?) ??
                   (json['sourceName'] as String?))
               ?.trim() ??
@@ -397,7 +406,7 @@ class WandyPhotoItem {
       if (u.isEmpty || !(u.startsWith('https://') || u.startsWith('http://'))) {
         continue;
       }
-      if (seen.add(u)) {
+      if (seen.add(u.split('?').first)) {
         uniqueUrls.add(u);
         if (uniqueUrls.length >= maxPhotos) break;
       }
@@ -408,9 +417,13 @@ class WandyPhotoItem {
     for (final attr
         in place.enrichmentMeta?.imageAttributions ??
             const <PlaceImageAttribution>[]) {
-      if (attr.url.isNotEmpty) attrMap[attr.url] = attr;
+      if (attr.url.isNotEmpty) {
+        attrMap[attr.url] = attr;
+        attrMap[attr.url.split('?').first] = attr;
+      }
       if (attr.fullUrl != null && attr.fullUrl!.isNotEmpty) {
         attrMap[attr.fullUrl!] = attr;
+        attrMap[attr.fullUrl!.split('?').first] = attr;
       }
     }
 
@@ -428,9 +441,10 @@ class WandyPhotoItem {
     final items = <WandyPhotoItem>[];
     for (var i = 0; i < uniqueUrls.length; i++) {
       final imgUrl = uniqueUrls[i];
-      final attr = attrMap[imgUrl];
+      final attr = attrMap[imgUrl] ?? attrMap[imgUrl.split('?').first];
       final commonsUrl = attr?.commonsPageUrl;
       final lic = attr?.license ?? place.enrichmentMeta?.firstImageLicense;
+      final artist = attr?.artist ?? place.enrichmentMeta?.firstImageArtist;
 
       String resolvedSourceName = fallbackSourceName;
       String resolvedSourceUrl =
@@ -452,6 +466,10 @@ class WandyPhotoItem {
         WandyPhotoItem(
           imageUrl: imgUrl,
           caption: caption,
+          artist: (artist != null && artist.trim().isNotEmpty)
+              ? artist.trim()
+              : null,
+          license: (lic != null && lic.trim().isNotEmpty) ? lic.trim() : null,
           sourceName: resolvedSourceName,
           sourceUrl: resolvedSourceUrl,
           placeId: place.id,
@@ -473,6 +491,10 @@ class WandyPhotoItem {
         cleaned = cleaned.substring(5).trim();
       }
       cleaned = cleaned
+          .replaceFirstMapped(
+            RegExp(r'^([^()]+?)\.[a-zA-Z0-9]{2,5}(\s*\()'),
+            (m) => '${m.group(1)}${m.group(2)}',
+          )
           .replaceFirst(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '')
           .replaceAll('_', ' ')
           .replaceFirst(
@@ -481,8 +503,8 @@ class WandyPhotoItem {
           )
           .trim();
       if (cleaned.length >= 4) {
-        return cleaned.length > 85
-            ? '${cleaned.substring(0, 82).trimRight()}...'
+        return cleaned.length > 220
+            ? '${cleaned.substring(0, 217).trimRight()}...'
             : cleaned;
       }
     }

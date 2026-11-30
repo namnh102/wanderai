@@ -178,6 +178,8 @@ void main() {
             {
               'image_url': 'https://example.org/pending_photo_1.png',
               'caption': 'Mặt tiền Bảo tàng Đà Nẵng',
+              'artist': 'Vuong Tri Binh',
+              'license': 'CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)',
               'source_name': 'Wikimedia Commons (CC BY-SA 4.0)',
               'source_url': 'https://commons.wikimedia.org/wiki/File:Sample1.jpg',
               'place_id': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
@@ -262,6 +264,13 @@ void main() {
       expect(find.textContaining('3 ảnh đã xác minh'), findsOneWidget);
       expect(find.text('Đang tải ảnh...'), findsWidgets);
       expect(find.text('Mặt tiền Bảo tàng Đà Nẵng'), findsOneWidget);
+      expect(find.text('Tác giả: Vuong Tri Binh'), findsOneWidget);
+      expect(
+        find.text(
+          'Giấy phép: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Không gian trưng bày lịch sử'), findsOneWidget);
       expect(find.text('Hiện vật văn hóa Đà Nẵng'), findsOneWidget);
 
@@ -297,25 +306,24 @@ void main() {
   );
 
   testWidgets(
-    'Empty verified photos & Unidentified place selection & Combined photo+video cards',
+    'Empty verified photos (Chợ Hạ Long II) & Unidentified place selection & Combined photo+video cards (Bảo tàng Quảng Ninh)',
     (tester) async {
-      final bxbd = PlaceModel.fromJson(const {
-        'id': '62a874a9-13e2-44d2-95b5-30e980b98965',
-        'name': 'Bánh Xèo Bà Dưỡng',
-        'address': '23 Kiệt 280 Hoàng Diệu, Quận Hải Châu, TP. Đà Nẵng',
+      final choHaLong2 = PlaceModel.fromJson(const {
+        'id': '6215446b-2fdd-4014-aacf-23de6e45e264',
+        'name': 'Chợ Hạ Long II',
         'isVerified': true,
         'provenanceCount': 1,
-        'category': {'name': 'restaurant'},
-        'destination': {'name': 'Đà Nẵng'},
+        'category': {'name': 'shopping'},
+        'destination': {'name': 'Hạ Long'},
       });
-      final dnMuseum = PlaceModel.fromJson(const {
-        'id': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
-        'name': 'Bảo tàng Đà Nẵng',
-        'address': '31 Trần Phú, TP. Đà Nẵng',
+      final btqn = PlaceModel.fromJson(const {
+        'id': '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+        'name': 'Bảo tàng Quảng Ninh',
+        'address': 'Đường Trần Quốc Nghiễn, Phường Hồng Gai, TP. Hạ Long',
         'isVerified': true,
         'provenanceCount': 2,
         'category': {'name': 'museum'},
-        'destination': {'name': 'Đà Nẵng'},
+        'destination': {'name': 'Hạ Long'},
       });
 
       final chatRepo = _DeferredChatRepo((req) async {
@@ -327,46 +335,52 @@ void main() {
             'photo_status': 'needs_place_selection',
             'place_candidates': [
               {
-                'place_id': '62a874a9-13e2-44d2-95b5-30e980b98965',
-                'place_name': 'Bánh Xèo Bà Dưỡng',
-                'city': 'Đà Nẵng',
+                'place_id': '6215446b-2fdd-4014-aacf-23de6e45e264',
+                'place_name': 'Chợ Hạ Long II',
+                'city': 'Hạ Long',
               },
             ],
           });
         }
-        if (req.placeId == bxbd.id) {
+        if (req.placeId == choHaLong2.id) {
           return ChatResponse.fromJson(const {
             'reply': 'GoMate chưa có ảnh đã xác minh cho địa điểm này.',
             'session_id': 'sess-empty',
             'photo_status': 'empty',
-            'photo_place_id': '62a874a9-13e2-44d2-95b5-30e980b98965',
-            'photo_place_name': 'Bánh Xèo Bà Dưỡng',
+            'photo_place_id': '6215446b-2fdd-4014-aacf-23de6e45e264',
+            'photo_place_name': 'Chợ Hạ Long II',
             'photos': <dynamic>[],
           });
         }
-        // Combined photo + video for Bảo tàng Đà Nẵng
+        // Combined photo + video for Bảo tàng Quảng Ninh
         return ChatResponse.fromJson(const {
           'reply': 'Dưới đây là ảnh đã xác minh và video trải nghiệm:',
           'session_id': 'sess-combined',
           'photo_status': 'ok',
-          'photo_place_id': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
-          'photo_place_name': 'Bảo tàng Đà Nẵng',
+          'photo_place_id': '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+          'photo_place_name': 'Bảo tàng Quảng Ninh',
           'photos': [
             {
-              'image_url': 'https://example.org/dn_1.png',
-              'caption': 'Toàn cảnh Bảo tàng Đà Nẵng',
-              'source_name': 'Wikimedia Commons (CC BY-SA 4.0)',
-              'source_url': 'https://commons.wikimedia.org/wiki/File:DN1.jpg',
-              'place_id': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
-              'place_name': 'Bảo tàng Đà Nẵng',
+              'image_url': 'https://example.org/btqn_1.png',
+              'caption':
+                  "Quang Ninh Museum's black glass reflective facade with colossal 3D letters for building name: 'BẢO TÀNG QUẢNG NINH'",
+              'artist': 'Hoangkid',
+              'license':
+                  'CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)',
+              'source_name':
+                  'Wikimedia Commons (CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0))',
+              'source_url':
+                  'https://commons.wikimedia.org/wiki/File:Quang_Ninh_Museum_facade_1.jpg',
+              'place_id': '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+              'place_name': 'Bảo tàng Quảng Ninh',
             },
           ],
           'videos': [
             {
-              'video_id': 'vid_dn_1',
-              'title': 'Khám phá Bảo tàng Đà Nẵng mới',
-              'channel_name': 'Đà Nẵng TV',
-              'url': 'https://www.youtube.com/watch?v=vid_dn_1',
+              'video_id': 'vid_btqn_1',
+              'title': 'Khám phá Bảo tàng Quảng Ninh bên bờ vịnh Hạ Long',
+              'channel_name': 'Quảng Ninh TV',
+              'url': 'https://www.youtube.com/watch?v=vid_btqn_1',
               'source_mode': 'curated_fallback',
               'is_fallback': true,
               'badge_label': 'Video đã chọn',
@@ -396,7 +410,7 @@ void main() {
           overrides: [
             placeDetailPollIntervalProvider.overrideWithValue(null),
             placeRepositoryProvider.overrideWithValue(
-              _StubPlaceRepo({bxbd.id: bxbd, dnMuseum.id: dnMuseum}),
+              _StubPlaceRepo({choHaLong2.id: choHaLong2, btqn.id: btqn}),
             ),
             chatRepositoryProvider.overrideWithValue(chatRepo),
             wandyPhotoImageProviderBuilder
@@ -410,30 +424,30 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Unidentified place -> ask "Quán này trông thế nào?" -> shows candidate chip + "Chọn địa điểm"
-      await tester.enterText(find.byType(TextField), 'Quán này trông thế nào?');
+      // 1. Unidentified place -> ask "Cho tôi xem ảnh ở đây" -> shows candidate chip + "Chọn địa điểm"
+      await tester.enterText(find.byType(TextField), 'Cho tôi xem ảnh ở đây');
       await tester.tap(find.byIcon(Icons.send_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Chọn địa điểm'), findsOneWidget);
-      expect(find.text('Bánh Xèo Bà Dưỡng (Đà Nẵng)'), findsOneWidget);
+      expect(find.text('Chợ Hạ Long II (Hạ Long)'), findsOneWidget);
 
-      // 2. Tap candidate chip "Bánh Xèo Bà Dưỡng (Đà Nẵng)" -> triggers empty verified photos state!
-      await tester.tap(find.text('Bánh Xèo Bà Dưỡng (Đà Nẵng)'));
+      // 2. Tap candidate chip "Chợ Hạ Long II (Hạ Long)" -> triggers empty verified photos state!
+      await tester.tap(find.text('Chợ Hạ Long II (Hạ Long)'));
       await tester.pumpAndSettle();
-      expect(find.text('Đang hỏi về: Bánh Xèo Bà Dưỡng'), findsOneWidget);
+      expect(find.text('Đang hỏi về: Chợ Hạ Long II'), findsOneWidget);
       expect(
         find.text('GoMate chưa có ảnh đã xác minh cho địa điểm này'),
         findsOneWidget,
       );
       expect(find.text('Xem địa điểm'), findsOneWidget);
 
-      // 3. Switch to Bảo tàng Đà Nẵng and ask combined "Cho tôi xem ảnh và video ở đây"
+      // 3. Switch to Bảo tàng Quảng Ninh and ask combined "Cho tôi xem ảnh và video ở đây"
       final container = ProviderScope.containerOf(
         tester.element(find.byType(AiChatScreen)),
       );
       container.read(chatProvider.notifier).selectPlaceForChat(
-            dnMuseum.id,
-            placeName: dnMuseum.name,
+            btqn.id,
+            placeName: btqn.name,
           );
       await tester.pumpAndSettle();
 
@@ -444,11 +458,21 @@ void main() {
       await tester.tap(find.byIcon(Icons.send_rounded));
       await tester.pumpAndSettle();
 
-      // Both verified photo card AND experience video card render cleanly together!
+      // Both verified photo card (with artist & license) AND experience video card render cleanly together!
       expect(find.text('Ảnh đã xác minh (1)'), findsOneWidget);
-      expect(find.text('Toàn cảnh Bảo tàng Đà Nẵng'), findsOneWidget);
-      expect(find.text('Khám phá Bảo tàng Đà Nẵng mới'), findsOneWidget);
-      expect(find.text('Kênh: Đà Nẵng TV'), findsOneWidget);
+      expect(find.textContaining('Quang Ninh Museum'), findsOneWidget);
+      expect(find.text('Tác giả: Hoangkid'), findsOneWidget);
+      expect(
+        find.text(
+          'Giấy phép: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Khám phá Bảo tàng Quảng Ninh bên bờ vịnh Hạ Long'),
+        findsOneWidget,
+      );
+      expect(find.text('Kênh: Quảng Ninh TV'), findsOneWidget);
       expect(find.text('Mở nguồn'), findsOneWidget);
     },
   );

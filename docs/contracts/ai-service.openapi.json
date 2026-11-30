@@ -493,6 +493,17 @@
       },
       "PhotoRecommendationItem": {
         "properties": {
+          "artist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artist"
+          },
           "caption": {
             "title": "Caption",
             "type": "string"
@@ -500,6 +511,17 @@
           "image_url": {
             "title": "Image Url",
             "type": "string"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
           },
           "place_id": {
             "title": "Place Id",

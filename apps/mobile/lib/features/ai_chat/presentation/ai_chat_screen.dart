@@ -17,7 +17,13 @@ import '../providers/chat_provider.dart';
 
 final wandyPhotoImageProviderBuilder =
     Provider<ImageProvider Function(String url)>(
-  (ref) => CachedNetworkImageProvider.new,
+  (ref) => (url) => CachedNetworkImageProvider(
+        url,
+        headers: const {
+          'User-Agent':
+              'GoMateMobile/1.0 (https://github.com/namnh102/wanderai) Flutter',
+        },
+      ),
 );
 
 class AiChatScreen extends ConsumerStatefulWidget {
@@ -1083,9 +1089,41 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                             color: AppColors.textPrimary,
                             height: 1.3,
                           ),
-                          maxLines: 2,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                         ),
+                        if ((items[i].artist != null &&
+                                items[i].artist!.isNotEmpty) ||
+                            (items[i].license != null &&
+                                items[i].license!.isNotEmpty)) ...[
+                          const SizedBox(height: 4),
+                          if (items[i].artist != null &&
+                              items[i].artist!.isNotEmpty)
+                            Text(
+                              'Tác giả: ${items[i].artist}',
+                              key: Key('wandy_photo_artist_${message.id}_$i'),
+                              style: AppTypography.bodyS.copyWith(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                                height: 1.3,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          if (items[i].license != null &&
+                              items[i].license!.isNotEmpty)
+                            Text(
+                              'Giấy phép: ${items[i].license}',
+                              key: Key('wandy_photo_license_${message.id}_$i'),
+                              style: AppTypography.bodyS.copyWith(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                                height: 1.3,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
                         const SizedBox(height: 6),
                         Wrap(
                           spacing: 6,
