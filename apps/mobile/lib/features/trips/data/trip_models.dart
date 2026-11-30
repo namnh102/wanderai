@@ -17,6 +17,20 @@ String formatDotVndAmount(int amount) {
   return buf.toString();
 }
 
+/// Formats currency amount using unified Vietnamese dot-separated style
+/// (e.g. `80.000đ`, `500.000đ` for VND; `1.500 USD` for non-VND currencies).
+String formatVndCurrencyAmount(int amount, [String currency = 'VND']) {
+  final formatted = formatDotVndAmount(amount);
+  final normalized = currency.trim().toUpperCase();
+  if (normalized.isEmpty ||
+      normalized == 'VND' ||
+      normalized == 'VNĐ' ||
+      normalized == 'Đ') {
+    return '$formattedđ';
+  }
+  return '$formatted $normalized';
+}
+
 /// Builds C4-compliant budget summary text avoiding false remaining-surplus claims when prices are unknown.
 String formatC4BudgetSummary({
   required int knownCostTotal,
