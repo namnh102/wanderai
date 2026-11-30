@@ -142,6 +142,8 @@ class AiPlanRequestOptions {
   final String? timeWindowEnd;
   final int? budgetOverride;
   final List<String>? interestsOverride;
+  final String? contextPlaceId;
+  final String? contextPlaceName;
 
   const AiPlanRequestOptions({
     this.additionalPrompt,
@@ -151,6 +153,8 @@ class AiPlanRequestOptions {
     this.timeWindowEnd,
     this.budgetOverride,
     this.interestsOverride,
+    this.contextPlaceId,
+    this.contextPlaceName,
   });
 
   Map<String, dynamic> toJson() => {
@@ -167,6 +171,10 @@ class AiPlanRequestOptions {
           'budgetOverride': budgetOverride,
         if (interestsOverride != null && interestsOverride!.isNotEmpty)
           'interestsOverride': interestsOverride,
+        if (contextPlaceId != null && contextPlaceId!.trim().isNotEmpty)
+          'contextPlaceId': contextPlaceId!.trim(),
+        if (contextPlaceName != null && contextPlaceName!.trim().isNotEmpty)
+          'contextPlaceName': contextPlaceName!.trim(),
       };
 }
 
@@ -926,6 +934,48 @@ class BudgetAnalysisModel {
   }
 }
 
+class PreservedPlanContextModel {
+  final int? partySize;
+  final String? partyDescription;
+  final String? timeWindowStart;
+  final String? timeWindowEnd;
+  final int? totalBudget;
+  final List<String> interests;
+  final String? contextPlaceId;
+  final String? contextPlaceName;
+
+  const PreservedPlanContextModel({
+    this.partySize,
+    this.partyDescription,
+    this.timeWindowStart,
+    this.timeWindowEnd,
+    this.totalBudget,
+    this.interests = const [],
+    this.contextPlaceId,
+    this.contextPlaceName,
+  });
+
+  bool get hasAnyCondition =>
+      (partyDescription != null && partyDescription!.trim().isNotEmpty) ||
+      (timeWindowStart != null && timeWindowEnd != null) ||
+      totalBudget != null ||
+      interests.isNotEmpty;
+
+  factory PreservedPlanContextModel.fromJson(Map<String, dynamic> json) {
+    final rawInterests = json['interests'] as List<dynamic>? ?? const [];
+    return PreservedPlanContextModel(
+      partySize: (json['partySize'] as num?)?.toInt(),
+      partyDescription: (json['partyDescription'] as String?)?.trim(),
+      timeWindowStart: (json['timeWindowStart'] as String?)?.trim(),
+      timeWindowEnd: (json['timeWindowEnd'] as String?)?.trim(),
+      totalBudget: (json['totalBudget'] as num?)?.toInt(),
+      interests: rawInterests.map((e) => e.toString()).toList(),
+      contextPlaceId: (json['contextPlaceId'] as String?)?.trim(),
+      contextPlaceName: (json['contextPlaceName'] as String?)?.trim(),
+    );
+  }
+}
+
 class AiPlanPreviewModel {
   final String tripId;
   final String destination;
@@ -933,6 +983,7 @@ class AiPlanPreviewModel {
   final String overview;
   final String bestTimeToVisit;
   final List<String> generalTips;
+  final PreservedPlanContextModel? preservedContext;
   final BudgetAnalysisModel budgetAnalysis;
   final List<ItineraryScheduleViolationModel> scheduleViolations;
   final bool? _hasScheduleViolations;
@@ -946,6 +997,7 @@ class AiPlanPreviewModel {
     required this.overview,
     required this.bestTimeToVisit,
     this.generalTips = const [],
+    this.preservedContext,
     required this.budgetAnalysis,
     this.scheduleViolations = const [],
     bool? hasScheduleViolations,
@@ -965,6 +1017,7 @@ class AiPlanPreviewModel {
     final rawTips = json['generalTips'] as List<dynamic>? ?? [];
     final rawDays = json['days'] as List<dynamic>? ?? [];
     final rawViolations = json['scheduleViolations'] as List<dynamic>? ?? [];
+    final rawPreserved = json['preservedContext'];
 
     return AiPlanPreviewModel(
       tripId: json['tripId'] as String? ?? '',
@@ -973,6 +1026,9 @@ class AiPlanPreviewModel {
       overview: json['overview'] as String? ?? '',
       bestTimeToVisit: json['bestTimeToVisit'] as String? ?? '',
       generalTips: rawTips.map((t) => t.toString()).toList(),
+      preservedContext: rawPreserved is Map<String, dynamic>
+          ? PreservedPlanContextModel.fromJson(rawPreserved)
+          : null,
       budgetAnalysis: json['budgetAnalysis'] != null
           ? BudgetAnalysisModel.fromJson(
               json['budgetAnalysis'] as Map<String, dynamic>)

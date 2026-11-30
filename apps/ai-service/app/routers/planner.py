@@ -17,6 +17,8 @@ from app.prompts.planner_prompt import build_planner_prompt
 from app.routers import chat as chat_router
 from app.services.planner_party_pricing import (
     build_curated_destination_pricing_grounding,
+    extract_time_window_from_notes,
+    filter_day_items_within_time_window,
     normalize_day_items_for_party_pricing,
 )
 from app.schemas.planner import (
@@ -273,6 +275,10 @@ async def create_plan(
         interests = req.interests
         notes = req.notes
         trip_id = req.trip_id
+        req_win_start = _normalize_optional_str(req.time_window_start)
+        req_win_end = _normalize_optional_str(req.time_window_end)
+        context_place_id = _normalize_optional_str(req.context_place_id)
+        context_place_name = _normalize_optional_str(req.context_place_name)
     else:
         destination = req.destination
         days = req.days
@@ -284,9 +290,29 @@ async def create_plan(
         interests = req.interests
         notes = None
         trip_id = None
+        req_win_start = None
+        req_win_end = None
+        context_place_id = None
+        context_place_name = None
 
     if days < 1 or days > 14:
         raise HTTPException(status_code=400, detail="Số ngày chuyến đi phải từ 1 đến 14")
+
+    effective_win_start, effective_win_end = extract_time_window_from_notes(
+        notes,
+        explicit_start=req_win_start,
+        explicit_end=req_win_end,
+    )
+    has_strict_time_window = False
+    if effective_win_start is not None or effective_win_end is not None:
+        ws_min = _parse_hhmm_minutes(effective_win_start)
+        we_min = _parse_hhmm_minutes(effective_win_end)
+        if ws_min is None or we_min is None or ws_min >= we_min:
+            raise HTTPException(
+                status_code=400,
+                detail="Khung giờ yêu cầu không hợp lệ (giờ kết thúc phải sau giờ bắt đầu). Vui lòng thử lại.",
+            )
+        has_strict_time_window = True
 
     curated_pricing_ctx = build_curated_destination_pricing_grounding(destination)
     rag_ctx: Optional[str] = None
@@ -317,6 +343,9 @@ async def create_plan(
         interests=interests,
         notes=notes,
         grounding_context=grounding_ctx,
+        time_window_start=effective_win_start,
+        time_window_end=effective_win_end,
+        context_place_name=context_place_name,
     )
 
     model_attempts: list[PlannerModelAttemptTelemetry] = []
@@ -414,10 +443,10 @@ async def create_plan(
                         "items": [
                             {
                                 "order_index": 1,
-                                "start_time": "08:30",
-                                "end_time": "11:00",
+                                "start_time": effective_win_start or "08:30",
+                                "end_time": effective_win_end or "11:00",
                                 "activity": f"Tham quan điểm nổi bật {destination}",
-                                "place_name": destination,
+                                "place_name": context_place_name or destination,
                                 "notes": "Điểm tham quan tiêu biểu",
                                 "estimated_cost": 50000,
                                 "transport_mode": "taxi",
@@ -449,10 +478,21 @@ async def create_plan(
             day_unknown_count = 0
 
             raw_items_unfiltered = day_data.get("items", day_data.get("activities", []))
+            raw_items_list = list(raw_items_unfiltered) if isinstance(raw_items_unfiltered, list) else []
+            if has_strict_time_window:
+                raw_items_list = filter_day_items_within_time_window(
+                    raw_items_list,
+                    effective_win_start,
+                    effective_win_end,
+                )
+                if not raw_items_list:
+                    continue
+
             raw_items = normalize_day_items_for_party_pricing(
                 destination=destination,
                 notes=notes,
-                raw_items=list(raw_items_unfiltered) if isinstance(raw_items_unfiltered, list) else [],
+                raw_items=raw_items_list,
+                context_place_id=context_place_id,
             )
             for item_idx, itm in enumerate(raw_items):
                 if not isinstance(itm, dict):
@@ -473,6 +513,7 @@ async def create_plan(
                         start_time=_normalize_optional_str(itm.get("start_time", itm.get("time"))),
                         end_time=_normalize_optional_str(itm.get("end_time")),
                         activity=str(itm.get("activity", itm.get("name", "")) or f"Hoạt động {item_idx + 1}"),
+                        place_id=_normalize_optional_str(itm.get("place_id", itm.get("placeId"))),
                         place_name=_normalize_optional_str(itm.get("place_name", itm.get("address"))),
                         notes=_normalize_optional_str(itm.get("notes", itm.get("tip"))),
                         estimated_cost=item_cost,
@@ -481,20 +522,30 @@ async def create_plan(
                     )
                 )
 
-            day_violations = _detect_day_schedule_violations(day_num, items)
+            effective_day_num = len(itinerary_days) + 1 if has_strict_time_window else day_num
+            day_violations = _detect_day_schedule_violations(effective_day_num, items)
             all_schedule_violations.extend(day_violations)
 
             known_cost_total += day_cost
             total_unknown_cost_items += day_unknown_count
             itinerary_days.append(
                 ItineraryDay(
-                    day_number=day_num,
+                    day_number=effective_day_num,
                     date=day_date,
                     title=day_title,
                     items=items,
                     day_cost=day_cost,
                     unknown_cost_item_count=day_unknown_count,
                 )
+            )
+
+        if has_strict_time_window and (not itinerary_days or total_items_count == 0):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Không tìm được phương án lịch trình hợp lệ nằm trọn trong khung giờ "
+                    f"{effective_win_start} - {effective_win_end}. Vui lòng thử lại hoặc điều chỉnh khung giờ."
+                ),
             )
 
         if total_unknown_cost_items == 0:

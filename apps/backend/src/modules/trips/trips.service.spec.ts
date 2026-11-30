@@ -2932,5 +2932,447 @@ describe('TripsService & Trip DTO Validation', () => {
         });
       }
     });
+
+    it('Luồng B (seq=75): forwards structured timeWindowStart/End, post-checks activities to 09:00-10:30 BEFORE summing costs, and returns 422 when no valid activity remains', async () => {
+      const destId = 'd1111111-1111-4111-8111-111111111111';
+      const baoTangId = '8f2b5a69-1293-4efe-8fc5-3a74193edd0f';
+      const thapDongHoId = '65562a67-84ff-44a0-990d-31917a2a9bd0';
+      const cruisePortId = '871a6ee7-1d46-49bb-957a-ff50260b1f3b';
+      const choHaLong2Id = '6215446b-2fdd-4014-aacf-23de6e45e264';
+      const vinhHaLongId = 'ade2140c-7945-4044-b99a-b1a028edce9e';
+      const now = new Date('2026-11-27T00:00:00.000Z');
+
+      const rawStore = inMemoryPrisma as unknown as {
+        places: Map<string, Record<string, unknown>>;
+        placeSources: Array<Record<string, unknown>>;
+      };
+
+      for (const poi of [
+        { id: baoTangId, name: 'Bảo tàng Quảng Ninh', openingHours: 'Mo-Su 08:00-12:00,13:00-17:00' },
+        { id: thapDongHoId, name: 'Tháp Đồng Hồ', openingHours: null },
+        { id: cruisePortId, name: 'Ha Long International Cruise Port', openingHours: null },
+        { id: choHaLong2Id, name: 'Chợ Hạ Long II', openingHours: null },
+        { id: vinhHaLongId, name: 'Vịnh Hạ Long', openingHours: null },
+      ]) {
+        rawStore.places.set(poi.id, {
+          id: poi.id,
+          destinationId: destId,
+          categoryId: 'c2222222-2222-4222-8222-222222222222',
+          name: poi.name,
+          nameEn: null,
+          description: null,
+          address: 'Hạ Long, Quảng Ninh',
+          latitude: 20.95,
+          longitude: 107.09,
+          priceMin: null,
+          priceMax: null,
+          openingHours: poi.openingHours,
+          coverImage: null,
+          images: [],
+          rating: null,
+          reviewCount: 0,
+          deletedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        rawStore.placeSources.push({
+          id: `ps-seq75-${poi.id}`,
+          placeId: poi.id,
+          sourceName: 'osm',
+          sourceId: `way/${poi.id.slice(0, 6)}`,
+          rawName: poi.name,
+          confidenceScore: 1.0,
+          rawData: { tags: { name: poi.name } },
+          createdAt: now,
+        });
+      }
+
+      const tripRes = await request(app.getHttpServer())
+        .post('/trips')
+        .send({
+          title: 'Luồng B seq=75 Hạ Long',
+          destinationId: destId,
+        })
+        .expect(201);
+      const tripId = tripRes.body.data.id as string;
+
+      const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
+      aiProxy.planWithTripContext.mockClear();
+
+      // Exact seq=75 5-item response where #1, #3, #4, #5 fall outside 09:00-10:30
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        overview: 'Tham quan Bảo tàng Quảng Ninh sáng.',
+        days: [
+          {
+            day_number: 1,
+            title: 'Buổi sáng Hạ Long',
+            items: [
+              {
+                order_index: 1,
+                start_time: '08:30',
+                end_time: '09:00',
+                activity: 'Check-in Tháp Đồng Hồ',
+                place_name: 'Tháp Đồng Hồ',
+                estimated_cost: null,
+              },
+              {
+                order_index: 2,
+                start_time: '09:00',
+                end_time: '10:30',
+                activity: 'Tham quan Bảo tàng Quảng Ninh',
+                place_name: 'Bảo tàng Quảng Ninh',
+                estimated_cost: 100000,
+              },
+              {
+                order_index: 3,
+                start_time: '10:45',
+                end_time: '12:00',
+                activity: 'Dạo Cảng tàu khách quốc tế Hạ Long',
+                place_name: 'Ha Long International Cruise Port',
+                estimated_cost: null,
+              },
+              {
+                order_index: 4,
+                start_time: '12:00',
+                end_time: '13:30',
+                activity: 'Ăn trưa tại Chợ Hạ Long II',
+                place_name: 'Chợ Hạ Long II',
+                estimated_cost: 500000,
+              },
+              {
+                order_index: 5,
+                start_time: '14:00',
+                end_time: '17:00',
+                activity: 'Tham quan Vịnh Hạ Long',
+                place_name: 'Vịnh Hạ Long',
+                estimated_cost: 750000,
+              },
+            ],
+          },
+        ],
+      });
+
+      const resSeq75 = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt:
+            '1 sinh viên + 2 người lớn đi từ 09:00 đến 10:30, tham quan Bảo tàng Quảng Ninh.',
+        })
+        .expect(201);
+
+      expect(aiProxy.planWithTripContext).toHaveBeenCalledWith(
+        expect.objectContaining({
+          timeWindowStart: '09:00',
+          timeWindowEnd: '10:30',
+        }),
+      );
+      expect(resSeq75.body.data.preservedContext).toEqual({
+        partySize: 3,
+        partyDescription: '2 người lớn + 1 sinh viên',
+        timeWindowStart: '09:00',
+        timeWindowEnd: '10:30',
+        totalBudget: null,
+        interests: ['museum'],
+      });
+      expect(resSeq75.body.data.canApply).toBe(true);
+      expect(resSeq75.body.data.hasScheduleViolations).toBe(false);
+      expect(resSeq75.body.data.days).toHaveLength(1);
+      expect(resSeq75.body.data.days[0].items).toHaveLength(1);
+      expect(resSeq75.body.data.days[0].items[0]).toMatchObject({
+        orderIndex: 1,
+        startTime: '09:00',
+        endTime: '10:30',
+        placeId: baoTangId,
+        placeName: 'Bảo tàng Quảng Ninh',
+        estimatedCost: 100000,
+        costStatus: 'VERIFIED',
+        costBadgeVi: 'Đã xác minh',
+      });
+      // Out-of-window 1.250.000đ + 2 unknown items MUST NOT pollute totals!
+      expect(resSeq75.body.data.budgetAnalysis).toMatchObject({
+        knownCostTotal: 100000,
+        unknownCostItemCount: 0,
+        costStatus: 'COMPLETE',
+        summaryText: 'Đã xác minh 100.000đ',
+        costProvenanceBreakdown: {
+          verifiedPlaceCostTotal: 100000,
+          verifiedPlaceCostItemCount: 1,
+          verifiedFreeItemCount: 0,
+          unverifiedAiEstimatedCostTotal: 0,
+          unverifiedAiEstimatedItemCount: 0,
+          unknownCostItemCount: 0,
+        },
+      });
+
+      // When NO activity fits completely inside 09:00-10:30 -> returns 422 so user can retry
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Ngoài khung giờ',
+            items: [
+              {
+                order_index: 1,
+                start_time: '08:30',
+                end_time: '09:15',
+                activity: 'Bắt đầu trước 09:00',
+                place_name: 'Tháp Đồng Hồ',
+                estimated_cost: null,
+              },
+              {
+                order_index: 2,
+                start_time: '09:30',
+                end_time: '10:45',
+                activity: 'Kết thúc sau 10:30',
+                place_name: 'Bảo tàng Quảng Ninh',
+                estimated_cost: 100000,
+              },
+            ],
+          },
+        ],
+      });
+
+      const resEmpty = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt:
+            '1 sinh viên + 2 người lớn đi từ 09:00 đến 10:30, tham quan Bảo tàng Quảng Ninh.',
+        })
+        .expect(422);
+
+      expect(String(resEmpty.body.message)).toContain('09:00 - 10:30');
+      expect(String(resEmpty.body.message).toLowerCase()).toContain('thử lại');
+    });
+
+    it('Luồng A (seq=50) & 2-confusable-POIs control: prioritizes verified contextPlaceId, resolves unique normalized city-scoped name ("Bảo tảng Quảng Ninh"), and refuses ambiguous confusable POIs', async () => {
+      const haLongDestId = 'd1111111-1111-4111-8111-111111111111';
+      const daNangDestId = 'd2222222-2222-4222-8222-222222222222';
+      const baoTangId = '8f2b5a69-1293-4efe-8fc5-3a74193edd0f';
+      const crossCitySameNameId = 'aaaaaaaa-1111-4111-8111-111111111111';
+      const choHaLong1Id = 'cccccccc-1111-4111-8111-111111111111';
+      const choHaLong2Id = '6215446b-2fdd-4014-aacf-23de6e45e264';
+      const now = new Date('2026-11-27T00:00:00.000Z');
+
+      const rawStore = inMemoryPrisma as unknown as {
+        places: Map<string, Record<string, unknown>>;
+        placeSources: Array<Record<string, unknown>>;
+      };
+
+      // Clean any pre-seeded markets in Hạ Long so our 2-confusable-POIs setup is deterministic
+      for (const [existingId, existingPlace] of Array.from(rawStore.places.entries())) {
+        if (
+          existingPlace.destinationId === haLongDestId &&
+          String(existingPlace.name ?? '').toLowerCase().includes('chợ hạ long')
+        ) {
+          rawStore.places.delete(existingId);
+        }
+      }
+
+      for (const poi of [
+        { id: baoTangId, destId: haLongDestId, name: 'Bảo tàng Quảng Ninh' },
+        { id: crossCitySameNameId, destId: daNangDestId, name: 'Bảo tàng Quảng Ninh' },
+        { id: choHaLong1Id, destId: haLongDestId, name: 'Chợ Hạ Long I' },
+        { id: choHaLong2Id, destId: haLongDestId, name: 'Chợ Hạ Long II' },
+      ]) {
+        rawStore.places.set(poi.id, {
+          id: poi.id,
+          destinationId: poi.destId,
+          categoryId: 'c2222222-2222-4222-8222-222222222222',
+          name: poi.name,
+          nameEn: null,
+          description: null,
+          address: 'Việt Nam',
+          latitude: 20.95,
+          longitude: 107.09,
+          priceMin: null,
+          priceMax: null,
+          openingHours: null,
+          coverImage: null,
+          images: [],
+          rating: null,
+          reviewCount: 0,
+          deletedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        rawStore.placeSources.push({
+          id: `ps-seq50-${poi.id}`,
+          placeId: poi.id,
+          sourceName: 'osm',
+          sourceId: `way/${poi.id.slice(0, 6)}`,
+          rawName: poi.name,
+          confidenceScore: 1.0,
+          rawData: { tags: { name: poi.name } },
+          createdAt: now,
+        });
+      }
+
+      const tripRes = await request(app.getHttpServer())
+        .post('/trips')
+        .send({
+          title: 'Luồng A seq=50 Hạ Long',
+          destinationId: haLongDestId,
+        })
+        .expect(201);
+      const tripId = tripRes.body.data.id as string;
+      const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
+
+      // A1: Name-only seq=50 reproduction ("Bảo tảng Quảng Ninh" without place_id or contextPlaceId)
+      // Uniquely matches "Bảo tàng Quảng Ninh" in Hạ Long (ignoring cross-city Đà Nẵng row!) -> VERIFIED 100.000đ!
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Sáng Hạ Long',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:30',
+                activity: 'Tham quan Bảo tàng Quảng Ninh',
+                place_name: 'Bảo tảng Quảng Ninh',
+                estimated_cost: 100000,
+              },
+            ],
+          },
+        ],
+      });
+
+      const resNameOnly = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt: 'Lập giúp tôi lịch 1 sinh viên + 2 người lớn đi từ 09:00 đến 10:30',
+          partySize: 3,
+          partyDescription: '2 người lớn + 1 sinh viên',
+          timeWindowStart: '09:00',
+          timeWindowEnd: '10:30',
+        })
+        .expect(201);
+
+      expect(resNameOnly.body.data.days[0].items[0]).toMatchObject({
+        placeId: baoTangId,
+        placeName: 'Bảo tàng Quảng Ninh',
+        estimatedCost: 100000,
+        costStatus: 'VERIFIED',
+        costBadgeVi: 'Đã xác minh',
+      });
+
+      // A2: Control case with 2 confusable POIs ("Chợ Hạ Long I" & "Chợ Hạ Long II") in Hạ Long:
+      // Ambiguous "Chợ Hạ Long" WITHOUT contextPlaceId matches 2 candidates -> MUST NOT attach either POI!
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Đi chợ Hạ Long',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:00',
+                activity: 'Mua đặc sản tại Chợ Hạ Long',
+                place_name: 'Chợ Hạ Long',
+                estimated_cost: 200000,
+              },
+            ],
+          },
+        ],
+      });
+
+      const resAmbiguous = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt: '2 người lớn đi Chợ Hạ Long từ 09:00 đến 10:00.',
+        })
+        .expect(201);
+
+      expect(resAmbiguous.body.data.days[0].items[0]).toMatchObject({
+        placeId: null,
+        placeName: 'Chợ Hạ Long',
+        estimatedCost: 200000,
+        costStatus: 'ESTIMATED',
+      });
+
+      // A3: Same ambiguous "Chợ Hạ Long" WITH verified contextPlaceId = choHaLong2Id -> Priority 2 attaches choHaLong2Id!
+      // While a cross-city contextPlaceId from Đà Nẵng (crossCitySameNameId) is rejected by destination check!
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Đi chợ Hạ Long từ ngữ cảnh POI',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:00',
+                activity: 'Mua đặc sản tại Chợ Hạ Long',
+                place_name: 'Chợ Hạ Long',
+                estimated_cost: null,
+              },
+            ],
+          },
+        ],
+      });
+
+      const resWithContext = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt: '2 người lớn đi từ 09:00 đến 10:00 ở đây.',
+          contextPlaceId: choHaLong2Id,
+          contextPlaceName: 'Chợ Hạ Long II',
+        })
+        .expect(201);
+
+      expect(resWithContext.body.data.days[0].items[0]).toMatchObject({
+        placeId: choHaLong2Id,
+        placeName: 'Chợ Hạ Long II',
+        costStatus: 'UNKNOWN',
+      });
+      expect(resWithContext.body.data.preservedContext).toMatchObject({
+        contextPlaceId: choHaLong2Id,
+        contextPlaceName: 'Chợ Hạ Long II',
+      });
+
+      // Cross-city contextPlaceId (Đà Nẵng UUID on Hạ Long trip) must be ignored for ambiguous "Chợ Hạ Long"
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Kiểm chặn contextPlaceId khác thành phố',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:00',
+                activity: 'Mua đặc sản tại Chợ Hạ Long',
+                place_name: 'Chợ Hạ Long',
+                estimated_cost: 200000,
+              },
+            ],
+          },
+        ],
+      });
+
+      const resCrossCityCtx = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt: '2 người lớn đi từ 09:00 đến 10:00.',
+          contextPlaceId: crossCitySameNameId,
+        })
+        .expect(201);
+
+      expect(resCrossCityCtx.body.data.days[0].items[0].placeId).toBeNull();
+    });
   });
 });

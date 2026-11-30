@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from app.security.internal_auth import InternalPrincipal, require_internal_principal
 from app.services.chat_llm import LLMProviderError, SessionOwnershipError, gemini_provider
 from app.services.lo1_poi_provenance import (
+    _fold_vi,
     build_active_place_grounding,
     enforce_poi_grounding_guardrails,
     is_alternative_places_query,
@@ -645,6 +646,26 @@ async def chat(
     can_plan_trip, planning_context = extract_planning_request_context(
         request.message, raw_reply
     )
+    if (
+        can_plan_trip
+        and isinstance(planning_context, dict)
+        and place_dossier is not None
+        and place_dossier.get("place_id")
+    ):
+        dossier_city_fold = _fold_vi(str(place_dossier.get("city") or ""))
+        msg_fold = _fold_vi(request.message or "")
+        other_cities = [
+            c
+            for c in ("ha long", "quang ninh", "da nang", "hoi an", "ha noi", "hue", "nha trang", "da lat", "phu quoc")
+            if c in msg_fold
+            and (not dossier_city_fold or (c not in dossier_city_fold and dossier_city_fold not in c))
+        ]
+        if dossier_city_fold in ("ha long", "quang ninh"):
+            other_cities = [c for c in other_cities if c not in ("ha long", "quang ninh")]
+        if not other_cities:
+            planning_context["place_id"] = place_dossier["place_id"]
+            if place_dossier.get("place_name"):
+                planning_context["place_name"] = place_dossier["place_name"]
     reply = enforce_c4_chat_budget_presentation(raw_reply, planning_context)
     reply = enforce_poi_grounding_guardrails(request.message, reply, place_dossier)
 

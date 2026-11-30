@@ -399,6 +399,17 @@
             "title": "Order Index",
             "type": "integer"
           },
+          "place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id"
+          },
           "place_name": {
             "anyOf": [
               {
@@ -1072,6 +1083,28 @@
             ],
             "title": "Budget"
           },
+          "context_place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Place Id"
+          },
+          "context_place_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Place Name"
+          },
           "currency": {
             "default": "VND",
             "title": "Currency",
@@ -1143,6 +1176,28 @@
               }
             ],
             "title": "Start Date"
+          },
+          "time_window_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Window End"
+          },
+          "time_window_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Window Start"
           },
           "travel_style": {
             "anyOf": [

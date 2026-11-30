@@ -22,7 +22,7 @@ NGUYÊN TẮC QUAN TRỌNG:
    - Nếu không chắc hoặc địa điểm chưa có thông tin giá vé thực tế đã xác minh (như Tháp Đồng Hồ, Chợ Hạ Long II...), BẮT BUỘC đặt `"estimated_cost": null` (không điền 0 thay cho chưa biết).
    - Tổng chi phí các hoạt động cộng lại nên nằm trong hoặc dao động hợp lý quanh ngân sách ({budget_formatted} {currency}).
 3. TIẾN TRÌNH TỪNG NGÀY:
-   - Mỗi ngày sắp xếp từ 4 đến 6 hoạt động logic theo thời gian (sáng, trưa thưởng thức ẩm thực đặc sản, chiều tham quan/vui chơi, tối ăn uống dạo phố).
+   - {daily_pacing_rule}
    - Có đầy đủ thời gian bắt đầu (start_time) và kết thúc (end_time) theo định dạng HH:MM (VD: '07:30', '09:00'), đảm bảo end_time sau start_time và các hoạt động trong cùng ngày không chồng giờ nhau.
 4. PHẢI ĐỦ {days} NGÀY:
    - Mảng days phải có đúng {days} phần tử, tương ứng day_number từ 1 đến {days}.
@@ -94,6 +94,9 @@ def build_planner_prompt(
     interests: list[str] | None = None,
     notes: str | None = None,
     grounding_context: str | None = None,
+    time_window_start: str | None = None,
+    time_window_end: str | None = None,
+    context_place_name: str | None = None,
 ) -> str:
     """Build formatted prompt using TRAVEL_PLANNER_V1 template."""
     style_label = STYLE_TRANSLATIONS.get(travel_style or "", travel_style or "Khám phá tổng hợp")
@@ -109,7 +112,30 @@ def build_planner_prompt(
     end_str = end_date or f"Ngày {days}"
     sample_date_1 = start_date if start_date else ""
 
+    tw_start = (time_window_start or "").strip() or None
+    tw_end = (time_window_end or "").strip() or None
+    if tw_start and tw_end:
+        daily_pacing_rule = (
+            f"MỌI hoạt động trong ngày BẮT BUỘC nằm trọn trong khung giờ {tw_start} - {tw_end} "
+            f"(start_time >= '{tw_start}' và end_time <= '{tw_end}'). "
+            f"Nếu khung giờ ngắn (VD: 1-2 giờ), chỉ sắp xếp 1 đến 2 hoạt động nằm trọn trong {tw_start} - {tw_end}; "
+            f"TUYỆT ĐỐI KHÔNG tạo bất kỳ hoạt động nào bắt đầu trước {tw_start} hoặc kết thúc sau {tw_end}."
+        )
+    else:
+        daily_pacing_rule = (
+            "Mỗi ngày sắp xếp từ 4 đến 6 hoạt động logic theo thời gian "
+            "(sáng, trưa thưởng thức ẩm thực đặc sản, chiều tham quan/vui chơi, tối ăn uống dạo phố)."
+        )
+
     additional_parts: list[str] = []
+    if tw_start and tw_end:
+        additional_parts.append(
+            f"- Khung giờ bắt buộc trong ngày (RÀNG BUỘC CỨNG): {tw_start} - {tw_end}"
+        )
+    if context_place_name and context_place_name.strip():
+        additional_parts.append(
+            f"- Địa điểm đã xác thực trong ngữ cảnh (dùng đúng tên chuẩn này khi đưa vào lịch): {context_place_name.strip()}"
+        )
     if notes:
         additional_parts.append(f"- Ghi chú bổ sung (BẮT BUỘC tôn trọng khung giờ, số người và ưu tiên): {notes}")
     if grounding_context:
@@ -117,7 +143,7 @@ def build_planner_prompt(
             "DỮ LIỆU ĐỊA ĐIỂM ĐÃ XÁC MINH TẠI ĐIỂM ĐẾN (ưu tiên chọn đúng các địa điểm phù hợp bên dưới, "
             "nhân đúng giá vé theo số người nếu đã có giá xác minh, và BẮT BUỘC đặt `\"estimated_cost\": null` "
             "cho bất kỳ địa điểm/khoản mục nào chưa biết giá; nếu người dùng chỉ đi trong một khung giờ ngắn "
-            "như 08:00-12:00 thì chỉ xếp 2-4 hoạt động nằm trọn trong đúng khung giờ đó):\n"
+            "như 08:00-12:00 hay 09:00-10:30 thì chỉ xếp các hoạt động nằm trọn trong đúng khung giờ đó):\n"
             f"{grounding_context}"
         )
     additional = "\n".join(additional_parts)
@@ -132,5 +158,6 @@ def build_planner_prompt(
         travel_style=style_label,
         interests=interests_str,
         additional_notes=additional,
+        daily_pacing_rule=daily_pacing_rule,
         sample_date_1=sample_date_1,
     )

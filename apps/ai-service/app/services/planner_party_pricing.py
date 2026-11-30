@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import re
 import unicodedata
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from app.services.lo1_poi_provenance import CURATED_LO1_POI_PROVENANCE
 
@@ -832,34 +832,132 @@ def build_curated_destination_pricing_grounding(destination: Optional[str]) -> O
     return "\n".join(lines) if len(lines) > 1 else None
 
 
+def _dedup_rules(rules: List[PlannerTicketRule]) -> List[PlannerTicketRule]:
+    seen: Set[str] = set()
+    out: List[PlannerTicketRule] = []
+    for r in rules:
+        if r.place_id not in seen:
+            seen.add(r.place_id)
+            out.append(r)
+    return out
+
+
 def _match_lo1_rule_for_item(
     city_fold: Optional[str],
     place_name: Optional[str],
     activity: Optional[str],
+    *,
+    explicit_place_id: Optional[str] = None,
+    context_place_id: Optional[str] = None,
+    single_item_day: bool = False,
+    rules_override: Optional[Sequence[PlannerTicketRule]] = None,
 ) -> Optional[PlannerTicketRule]:
     if not city_fold:
         return None
-    candidates = [r for r in LO1_PLANNER_TICKET_RULES if r.city_fold == city_fold]
+    rule_pool = rules_override if rules_override is not None else LO1_PLANNER_TICKET_RULES
+    candidates = [r for r in rule_pool if r.city_fold == city_fold]
     if not candidates:
         return None
 
     pname_fold = _fold_vi(place_name or "")
     act_fold = _fold_vi(activity or "")
+    pname_core = (
+        pname_fold[: -len(city_fold) - 1].strip()
+        if pname_fold.endswith(f" {city_fold}")
+        else pname_fold
+    )
 
+    # Priority 1: Explicit verified place_id on the item within the target city
+    exp_id = (explicit_place_id or "").strip()
+    if exp_id:
+        id_matches = [r for r in candidates if r.place_id == exp_id]
+        if len(id_matches) == 1:
+            return id_matches[0]
+
+    # Priority 2: Verified place_id from conversation/trip context when item targets it
+    ctx_id = (context_place_id or "").strip()
+    if ctx_id:
+        ctx_matches = [r for r in candidates if r.place_id == ctx_id]
+        if len(ctx_matches) == 1:
+            ctx_rule = ctx_matches[0]
+            ctx_canon = _fold_vi(ctx_rule.canonical_name)
+            other_exact = [
+                r
+                for r in candidates
+                if r.place_id != ctx_rule.place_id
+                and pname_fold
+                and (pname_fold in r.aliases_fold or pname_fold == _fold_vi(r.canonical_name))
+            ]
+            if not other_exact:
+                if (not pname_fold or pname_fold == city_fold) and single_item_day:
+                    return ctx_rule
+                if pname_fold and (
+                    pname_fold == ctx_canon
+                    or pname_fold in ctx_rule.aliases_fold
+                    or (len(pname_fold) >= 4 and f" {pname_fold} " in f" {ctx_canon} ")
+                    or f" {ctx_canon} " in f" {pname_fold} "
+                    or any(
+                        len(a) >= 6
+                        and (f" {pname_fold} " in f" {a} " or f" {a} " in f" {pname_fold} ")
+                        for a in ctx_rule.aliases_fold
+                    )
+                ):
+                    return ctx_rule
+                if (not pname_fold or pname_fold == city_fold) and act_fold and (
+                    f" {ctx_canon} " in f" {act_fold} "
+                    or any(len(a) >= 6 and f" {a} " in f" {act_fold} " for a in ctx_rule.aliases_fold)
+                ):
+                    return ctx_rule
+
+    # Priority 3: City-scoped normalized name match — attach ONLY when uniquely resolved (len == 1)
     if pname_fold:
-        for rule in candidates:
-            if pname_fold in rule.aliases_fold or pname_fold == _fold_vi(rule.canonical_name):
-                return rule
-        for rule in candidates:
-            for alias in rule.aliases_fold:
-                if len(alias) >= 10 and alias in pname_fold:
-                    return rule
+        exact_matches = _dedup_rules(
+            [
+                rule
+                for rule in candidates
+                if pname_fold in rule.aliases_fold
+                or pname_fold == _fold_vi(rule.canonical_name)
+                or (
+                    len(pname_core.split()) >= 2
+                    and (pname_core in rule.aliases_fold or pname_core == _fold_vi(rule.canonical_name))
+                )
+            ]
+        )
+        if len(exact_matches) == 1:
+            return exact_matches[0]
+        if len(exact_matches) >= 2:
+            return None
+
+        partial_matches = _dedup_rules(
+            [
+                rule
+                for rule in candidates
+                if any(len(alias) >= 10 and f" {alias} " in f" {pname_fold} " for alias in rule.aliases_fold)
+                or (
+                    len(pname_fold.split()) >= 2
+                    and len(pname_fold) >= 6
+                    and (
+                        f" {pname_fold} " in f" {_fold_vi(rule.canonical_name)} "
+                        or any(f" {pname_fold} " in f" {alias} " for alias in rule.aliases_fold)
+                    )
+                )
+            ]
+        )
+        if len(partial_matches) == 1:
+            return partial_matches[0]
+        if len(partial_matches) >= 2:
+            return None
 
     if act_fold and (not pname_fold or pname_fold == city_fold):
-        for rule in candidates:
-            for alias in rule.aliases_fold:
-                if len(alias) >= 10 and alias in act_fold:
-                    return rule
+        act_matches = _dedup_rules(
+            [
+                rule
+                for rule in candidates
+                if any(len(alias) >= 10 and f" {alias} " in f" {act_fold} " for alias in rule.aliases_fold)
+            ]
+        )
+        if len(act_matches) == 1:
+            return act_matches[0]
 
     return None
 
@@ -1012,10 +1110,80 @@ def _append_explanatory_note(existing: Optional[object], tag: str) -> str:
     return f"{base} {tag}".strip() if base else tag
 
 
+def extract_time_window_from_notes(
+    notes: Optional[str],
+    explicit_start: Optional[str] = None,
+    explicit_end: Optional[str] = None,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Resolve `(time_window_start, time_window_end)` preferring structured fields over free-text notes."""
+    s_min = _parse_hhmm(explicit_start)
+    e_min = _parse_hhmm(explicit_end)
+    if s_min is not None and e_min is not None:
+        return f"{s_min // 60:02d}:{s_min % 60:02d}", f"{e_min // 60:02d}:{e_min % 60:02d}"
+
+    raw = (notes or "").strip()
+    if not raw:
+        return None, None
+    m_struct = re.search(
+        r"khung\s+giờ\s+bắt\s+buộc[^:]*:\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    if m_struct:
+        sm = _parse_hhmm(m_struct.group(1))
+        em = _parse_hhmm(m_struct.group(2))
+        if sm is not None and em is not None:
+            return f"{sm // 60:02d}:{sm % 60:02d}", f"{em // 60:02d}:{em % 60:02d}"
+
+    m_tu = re.search(
+        r"từ\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\s*(?:đến|tới|-)\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    if m_tu:
+        sh, sm_val = int(m_tu.group(1)), int(m_tu.group(2) or 0)
+        eh, em_val = int(m_tu.group(3)), int(m_tu.group(4) or 0)
+        if 0 <= sh <= 23 and 0 <= sm_val <= 59 and 0 <= eh <= 23 and 0 <= em_val <= 59:
+            return f"{sh:02d}:{sm_val:02d}", f"{eh:02d}:{em_val:02d}"
+    return None, None
+
+
+def filter_day_items_within_time_window(
+    raw_items: List[dict],
+    time_window_start: Optional[str],
+    time_window_end: Optional[str],
+) -> List[dict]:
+    """Keep only activities whose `[start_time, end_time]` lies strictly inside `[time_window_start, time_window_end]`."""
+    win_start = _parse_hhmm(time_window_start)
+    win_end = _parse_hhmm(time_window_end)
+    if win_start is None or win_end is None or win_start >= win_end:
+        return list(raw_items)
+
+    kept: List[dict] = []
+    for raw in raw_items:
+        if not isinstance(raw, dict):
+            continue
+        s_min = _parse_hhmm(raw.get("start_time", raw.get("time")))
+        e_min = _parse_hhmm(raw.get("end_time"))
+        if s_min is None or e_min is None or s_min >= e_min:
+            continue
+        if s_min < win_start or e_min > win_end:
+            continue
+        copied = dict(raw)
+        copied["start_time"] = f"{s_min // 60:02d}:{s_min % 60:02d}"
+        copied["end_time"] = f"{e_min // 60:02d}:{e_min % 60:02d}"
+        copied["order_index"] = len(kept) + 1
+        kept.append(copied)
+    return kept
+
+
 def normalize_day_items_for_party_pricing(
     destination: Optional[str],
     notes: Optional[str],
     raw_items: List[dict],
+    *,
+    context_place_id: Optional[str] = None,
+    rules_override: Optional[Sequence[PlannerTicketRule]] = None,
 ) -> List[dict]:
     """Normalize per-day planner raw items for mixed-party pricing, per-entry visit continuity, and route coverage."""
     city_fold = resolve_destination_city_fold(destination)
@@ -1024,6 +1192,7 @@ def normalize_day_items_for_party_pricing(
 
     party = parse_planner_party_composition(notes)
     request_header_fold = _fold_vi(notes or "")
+    dict_items_count = sum(1 for r in raw_items if isinstance(r, dict))
 
     active_single_poi_id: Optional[str] = None
     active_single_poi_end_min: Optional[int] = None
@@ -1043,12 +1212,17 @@ def normalize_day_items_for_party_pricing(
 
         itm = dict(raw)
         place_name = itm.get("place_name", itm.get("address"))
+        raw_place_id = itm.get("place_id", itm.get("placeId"))
         activity = itm.get("activity", itm.get("name"))
         activity_str = str(activity) if activity is not None else ""
         rule = _match_lo1_rule_for_item(
             city_fold,
             str(place_name) if place_name is not None else None,
             activity_str or None,
+            explicit_place_id=str(raw_place_id) if isinstance(raw_place_id, str) else None,
+            context_place_id=context_place_id,
+            single_item_day=(dict_items_count == 1),
+            rules_override=rules_override,
         )
 
         # Leaving an active SINGLE_POI when moving to another POI or non-POI activity
@@ -1061,11 +1235,12 @@ def normalize_day_items_for_party_pricing(
             normalized_items.append(itm)
             continue
 
-        # Canonicalize place_name when LLM emitted an alias/sub-zone (preserving valid suffixed names like "Tháp Đồng Hồ Hạ Long")
-        pname_fold_now = _fold_vi(str(place_name) if place_name is not None else "")
-        canon_fold = _fold_vi(rule.canonical_name)
-        if not pname_fold_now.startswith(canon_fold):
+        # Canonicalize place_name (including tone/diacritic typos like "Bảo tảng Quảng Ninh") while preserving valid suffixed names like "Tháp Đồng Hồ Hạ Long"
+        raw_pname_str = str(place_name).strip() if place_name is not None else ""
+        if not raw_pname_str.lower().startswith(rule.canonical_name.lower()):
             itm["place_name"] = rule.canonical_name
+        if not itm.get("place_id"):
+            itm["place_id"] = rule.place_id
 
         cost_key = "estimated_cost" if "estimated_cost" in itm or "cost" not in itm else "cost"
         raw_val = itm.get(cost_key)

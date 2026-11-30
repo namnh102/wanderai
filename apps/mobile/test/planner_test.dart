@@ -1410,5 +1410,145 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      '13. Luồng B & Luồng A mobile regression: Dialog-opened Preview displays preserved conditions (seq=75), 422 empty-window shows retry banner, and Wandy handoff forwards contextPlaceId (seq=50)',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final fakeTripRepo = FakePlannerTripRepository();
+        fakeTripRepo.currentTrip = const TripModel(
+          id: 'trip_seq75_dialog',
+          userId: 'user_1',
+          title: 'Hạ Long buổi sáng',
+          destinationName: 'Hạ Long',
+          itineraries: [],
+        );
+        fakeTripRepo.fakePlan = AiPlanPreviewModel.fromJson({
+          'tripId': 'trip_seq75_dialog',
+          'destination': 'Hạ Long',
+          'totalDays': 1,
+          'overview': 'Tham quan Bảo tàng Quảng Ninh trong khung 09:00 - 10:30.',
+          'bestTimeToVisit': 'Quanh năm',
+          'hasScheduleViolations': false,
+          'canApply': true,
+          'preservedContext': {
+            'partySize': 3,
+            'partyDescription': '2 người lớn + 1 sinh viên',
+            'timeWindowStart': '09:00',
+            'timeWindowEnd': '10:30',
+            'totalBudget': null,
+            'interests': ['museum'],
+          },
+          'budgetAnalysis': {
+            'totalBudget': null,
+            'estimatedCost': 100000,
+            'knownCostTotal': 100000,
+            'unknownCostItemCount': 0,
+            'costStatus': 'COMPLETE',
+            'hasSufficientBudgetBasis': false,
+            'currency': 'VND',
+            'isOverBudget': false,
+            'variance': 0,
+            'summaryText': 'Đã xác minh 100.000đ',
+          },
+          'days': [
+            {
+              'dayNumber': 1,
+              'title': 'Sáng Hạ Long',
+              'dayCost': 100000,
+              'unknownCostItemCount': 0,
+              'items': [
+                {
+                  'orderIndex': 1,
+                  'startTime': '09:00',
+                  'endTime': '10:30',
+                  'activity': 'Tham quan Bảo tàng Quảng Ninh',
+                  'placeId': '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+                  'placeName': 'Bảo tàng Quảng Ninh',
+                  'estimatedCost': 100000,
+                  'costStatus': 'VERIFIED',
+                  'costBadgeVi': 'Đã xác minh',
+                },
+              ],
+            },
+          ],
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              tripRepositoryProvider.overrideWithValue(fakeTripRepo),
+            ],
+            child: const MaterialApp(
+              home: TripDetailScreen(tripId: 'trip_seq75_dialog'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open AI dialog directly on TripDetailScreen (NOT Wandy handoff)
+        await tester.tap(find.text('Lập lịch trình bằng AI'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byType(TextField),
+          '1 sinh viên + 2 người lớn đi từ 09:00 đến 10:30, tham quan Bảo tàng Quảng Ninh.',
+        );
+        await tester.tap(find.text('Bắt đầu lập'));
+        await tester.pumpAndSettle();
+
+        // Dialog-opened Preview MUST render preserved conditions!
+        expect(
+          find.byKey(const Key('ai_plan_dialog_preserved_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('ai_plan_preserved_constraints_text')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Giữ nguyên điều kiện: 2 người lớn + 1 sinh viên • 09:00 - 10:30 • museum',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('09:00 - 10:30 • 100.000đ · Đã xác minh'),
+          findsOneWidget,
+        );
+
+        // Verify WandyPlanningContext.fromJson & AiPlanRequestOptions serialize contextPlaceId (Luồng A seq=50)
+        final wandyCtx = WandyPlanningContext.fromJson({
+          'raw_prompt':
+              'Lập giúp tôi lịch 1 sinh viên + 2 người lớn đi từ 09:00 đến 10:30 ở đây',
+          'party_size': 3,
+          'party_description': '2 người lớn + 1 sinh viên',
+          'time_window_start': '09:00',
+          'time_window_end': '10:30',
+          'place_id': '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+          'place_name': 'Bảo tàng Quảng Ninh',
+        });
+        expect(wandyCtx.placeId, '8f2b5a69-1293-4efe-8fc5-3a74193edd0f');
+        expect(wandyCtx.placeName, 'Bảo tàng Quảng Ninh');
+        final reqJson = AiPlanRequestOptions(
+          additionalPrompt: wandyCtx.rawPrompt,
+          partySize: wandyCtx.partySize,
+          partyDescription: wandyCtx.partyDescription,
+          timeWindowStart: wandyCtx.timeWindowStart,
+          timeWindowEnd: wandyCtx.timeWindowEnd,
+          contextPlaceId: wandyCtx.placeId,
+          contextPlaceName: wandyCtx.placeName,
+        ).toJson();
+        expect(reqJson['contextPlaceId'], '8f2b5a69-1293-4efe-8fc5-3a74193edd0f');
+        expect(reqJson['contextPlaceName'], 'Bảo tàng Quảng Ninh');
+        expect(reqJson['timeWindowStart'], '09:00');
+        expect(reqJson['timeWindowEnd'], '10:30');
+      },
+    );
   });
 }

@@ -4,6 +4,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { performance } from 'perf_hooks';
@@ -18,6 +19,7 @@ import { PlanTripDto } from './dto/plan-trip.dto';
 import { AiProxyService } from '../ai-proxy/ai-proxy.service';
 import {
   evaluateItineraryDays,
+  parseStrictHhmm,
   resolveEffectiveDayDateIso,
   VerifiedPlaceConstraintInfo,
 } from './itinerary-constraints.util';
@@ -33,6 +35,29 @@ import {
 
 const UUID_LIKE_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function normalizeVietnamesePlaceKey(raw?: string | null): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/đ/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function normalizeHhmmOrUndefined(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const m = raw.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return raw.trim() || undefined;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return raw.trim();
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
 
 @Injectable()
 export class TripsService {
@@ -430,17 +455,22 @@ export class TripsService {
     destinationId: string | null | undefined,
     rawDays: any[],
     destinationName?: string | null,
+    verifiedContextPlace?: VerifiedPlaceConstraintInfo | null,
   ): Promise<{
     byId: Map<string, VerifiedPlaceConstraintInfo>;
-    unambiguousByName: Map<string, VerifiedPlaceConstraintInfo>;
+    destPlacesList: VerifiedPlaceConstraintInfo[];
     placeSourcesById: Map<string, PlaceProvenanceSourceRow[]>;
   }> {
     const byId = new Map<string, VerifiedPlaceConstraintInfo>();
-    const unambiguousByName = new Map<string, VerifiedPlaceConstraintInfo>();
+    const destPlacesList: VerifiedPlaceConstraintInfo[] = [];
     const placeSourcesById = new Map<string, PlaceProvenanceSourceRow[]>();
 
+    if (verifiedContextPlace) {
+      byId.set(verifiedContextPlace.id, verifiedContextPlace);
+    }
+
     const explicitIds = new Set<string>();
-    let hasNamedItems = false;
+    let hasItemsToResolve = false;
     for (const day of rawDays) {
       for (const item of day?.items ?? []) {
         const rawId = item?.place_id ?? item?.placeId;
@@ -449,7 +479,7 @@ export class TripsService {
         }
         const rawName = item?.place_name ?? item?.placeName;
         if (typeof rawName === 'string' && rawName.trim().length > 0) {
-          hasNamedItems = true;
+          hasItemsToResolve = true;
         }
       }
     }
@@ -458,6 +488,7 @@ export class TripsService {
       const explicitPlaces = await this.prisma.place.findMany({
         where: {
           id: { in: Array.from(explicitIds) },
+          ...(destinationId ? { destinationId } : {}),
           deletedAt: null,
           placeSources: { some: {} },
         },
@@ -485,7 +516,7 @@ export class TripsService {
       }
     }
 
-    if (destinationId && hasNamedItems) {
+    if (destinationId && (hasItemsToResolve || verifiedContextPlace)) {
       const destPlaces = await this.prisma.place.findMany({
         where: {
           destinationId,
@@ -500,17 +531,6 @@ export class TripsService {
           placeSources: { select: { sourceName: true, rawData: true } },
         },
       });
-      const buckets = new Map<string, VerifiedPlaceConstraintInfo[]>();
-      const pushKey = (rawKey: string | null | undefined, info: VerifiedPlaceConstraintInfo) => {
-        if (typeof rawKey !== 'string') return;
-        const norm = rawKey.trim().toLowerCase();
-        if (!norm) return;
-        const arr = buckets.get(norm) ?? [];
-        if (!arr.some((x) => x.id === info.id)) {
-          arr.push(info);
-          buckets.set(norm, arr);
-        }
-      };
 
       for (const p of destPlaces ?? []) {
         const info: VerifiedPlaceConstraintInfo = {
@@ -520,27 +540,146 @@ export class TripsService {
           openingHours: p.openingHours ?? null,
         };
         byId.set(p.id, info);
+        destPlacesList.push(info);
         placeSourcesById.set(
           p.id,
           Array.isArray((p as any).placeSources)
             ? ((p as any).placeSources as PlaceProvenanceSourceRow[])
             : [],
         );
-        pushKey(p.name, info);
-        pushKey(p.nameEn, info);
-        if (p.name && destinationName && destinationName.trim().length > 0) {
-          pushKey(`${p.name} ${destinationName.trim()}`, info);
-        }
       }
+    }
 
-      for (const [normKey, list] of buckets.entries()) {
-        if (list.length === 1) {
-          unambiguousByName.set(normKey, list[0]);
+    return { byId, destPlacesList, placeSourcesById };
+  }
+
+  private _resolveSinglePreviewItemPlaceId(params: {
+    rawPlaceId?: unknown;
+    rawPlaceName?: string;
+    activity?: string;
+    dayItemsCount: number;
+    destinationName?: string | null;
+    placesById: Map<string, VerifiedPlaceConstraintInfo>;
+    destPlacesList: VerifiedPlaceConstraintInfo[];
+    verifiedContextPlace?: VerifiedPlaceConstraintInfo | null;
+  }): string | null {
+    const {
+      rawPlaceId,
+      rawPlaceName,
+      activity,
+      dayItemsCount,
+      destinationName,
+      placesById,
+      destPlacesList,
+      verifiedContextPlace,
+    } = params;
+
+    // Priority 1: Explicit verified placeId on the item belonging to trip destination
+    if (typeof rawPlaceId === 'string' && placesById.has(rawPlaceId.trim())) {
+      return rawPlaceId.trim();
+    }
+
+    const itemNorm = normalizeVietnamesePlaceKey(rawPlaceName);
+    const actNorm = normalizeVietnamesePlaceKey(activity);
+    const destNorm = normalizeVietnamesePlaceKey(destinationName);
+    const itemCore =
+      destNorm && itemNorm.endsWith(` ${destNorm}`)
+        ? itemNorm.slice(0, itemNorm.length - destNorm.length - 1).trim()
+        : itemNorm;
+
+    const getPlaceNormKeys = (p: VerifiedPlaceConstraintInfo): string[] => {
+      const keys = [
+        normalizeVietnamesePlaceKey(p.name),
+        normalizeVietnamesePlaceKey(p.nameEn),
+        destNorm && p.name
+          ? normalizeVietnamesePlaceKey(`${p.name} ${destinationName}`)
+          : '',
+      ].filter((k) => k.length > 0);
+      return Array.from(new Set(keys));
+    };
+
+    // Priority 2: Verified placeId in conversation/trip context when the item targets that POI
+    if (verifiedContextPlace && placesById.has(verifiedContextPlace.id)) {
+      const ctxNorm = normalizeVietnamesePlaceKey(verifiedContextPlace.name);
+      const ctxNormEn = normalizeVietnamesePlaceKey(verifiedContextPlace.nameEn);
+      const otherExact = itemNorm
+        ? destPlacesList.filter(
+            (p) =>
+              p.id !== verifiedContextPlace.id &&
+              getPlaceNormKeys(p).some(
+                (k) =>
+                  k === itemNorm ||
+                  (itemCore.split(' ').length >= 2 && k === itemCore),
+              ),
+          )
+        : [];
+
+      if (otherExact.length === 0) {
+        if ((!itemNorm || itemNorm === destNorm) && dayItemsCount === 1) {
+          return verifiedContextPlace.id;
+        }
+        if (
+          itemNorm &&
+          (itemNorm === ctxNorm ||
+            (ctxNormEn && itemNorm === ctxNormEn) ||
+            (itemNorm.length >= 4 && ` ${ctxNorm} `.includes(` ${itemNorm} `)) ||
+            (ctxNorm.length >= 4 && ` ${itemNorm} `.includes(` ${ctxNorm} `)) ||
+            (ctxNormEn &&
+              itemNorm.length >= 4 &&
+              ` ${ctxNormEn} `.includes(` ${itemNorm} `)))
+        ) {
+          return verifiedContextPlace.id;
+        }
+        if (
+          (!itemNorm || itemNorm === destNorm) &&
+          actNorm &&
+          ((ctxNorm.length >= 4 && ` ${actNorm} `.includes(` ${ctxNorm} `)) ||
+            (ctxNormEn &&
+              ctxNormEn.length >= 4 &&
+              ` ${actNorm} `.includes(` ${ctxNormEn} `)))
+        ) {
+          return verifiedContextPlace.id;
         }
       }
     }
 
-    return { byId, unambiguousByName, placeSourcesById };
+    // Priority 3: City-scoped normalized name match — attach ONLY when uniquely resolved (1 match)
+    if (!itemNorm || destPlacesList.length === 0) {
+      return null;
+    }
+
+    const exactMatches = destPlacesList.filter((p) =>
+      getPlaceNormKeys(p).some(
+        (k) =>
+          k === itemNorm ||
+          (itemCore.split(' ').length >= 2 && k === itemCore),
+      ),
+    );
+    if (exactMatches.length === 1) {
+      return exactMatches[0].id;
+    }
+    if (exactMatches.length >= 2) {
+      return null;
+    }
+
+    if (itemNorm.split(' ').length >= 2 && itemNorm.length >= 6) {
+      const partialMatches = destPlacesList.filter((p) => {
+        const pNorm = normalizeVietnamesePlaceKey(p.name);
+        const pNormEn = normalizeVietnamesePlaceKey(p.nameEn);
+        return (
+          (pNorm.length > 0 && ` ${pNorm} `.includes(` ${itemNorm} `)) ||
+          (pNorm.split(' ').length >= 2 &&
+            pNorm.length >= 6 &&
+            ` ${itemNorm} `.includes(` ${pNorm} `)) ||
+          (pNormEn.length > 0 && ` ${pNormEn} `.includes(` ${itemNorm} `))
+        );
+      });
+      if (partialMatches.length === 1) {
+        return partialMatches[0].id;
+      }
+    }
+
+    return null;
   }
 
   // POST /trips/:id/itinerary — thêm hoạt động
@@ -918,10 +1057,59 @@ export class TripsService {
       customOptions?.partyDescription?.trim() ||
       extracted.partyDescription ||
       (effectivePartySize ? `${effectivePartySize} người` : undefined);
-    const effectiveTimeStart =
-      customOptions?.timeWindowStart?.trim() || extracted.timeWindowStart;
-    const effectiveTimeEnd =
-      customOptions?.timeWindowEnd?.trim() || extracted.timeWindowEnd;
+    const effectiveTimeStart = normalizeHhmmOrUndefined(
+      customOptions?.timeWindowStart?.trim() || extracted.timeWindowStart,
+    );
+    const effectiveTimeEnd = normalizeHhmmOrUndefined(
+      customOptions?.timeWindowEnd?.trim() || extracted.timeWindowEnd,
+    );
+    let winStartMin: number | null = null;
+    let winEndMin: number | null = null;
+    if (effectiveTimeStart || effectiveTimeEnd) {
+      winStartMin = effectiveTimeStart ? parseStrictHhmm(effectiveTimeStart) : null;
+      winEndMin = effectiveTimeEnd ? parseStrictHhmm(effectiveTimeEnd) : null;
+      if (winStartMin === null || winEndMin === null || winStartMin >= winEndMin) {
+        throw new BadRequestException(
+          'Khung giờ yêu cầu không hợp lệ (giờ kết thúc phải sau giờ bắt đầu). Vui lòng thử lại.',
+        );
+      }
+    }
+    const hasStrictTimeWindow =
+      winStartMin !== null && winEndMin !== null && winStartMin < winEndMin;
+
+    let verifiedContextPlace: VerifiedPlaceConstraintInfo | null = null;
+    let verifiedContextPlaceSources: PlaceProvenanceSourceRow[] = [];
+    const rawContextPlaceId = customOptions?.contextPlaceId?.trim();
+    if (rawContextPlaceId && UUID_LIKE_RE.test(rawContextPlaceId)) {
+      const ctxRows = await this.prisma.place.findMany({
+        where: {
+          id: { in: [rawContextPlaceId] },
+          ...(trip.destinationId ? { destinationId: trip.destinationId } : {}),
+          deletedAt: null,
+          placeSources: { some: {} },
+        },
+        select: {
+          id: true,
+          name: true,
+          nameEn: true,
+          openingHours: true,
+          placeSources: { select: { sourceName: true, rawData: true } },
+        },
+      });
+      const ctxMatch = (ctxRows ?? [])[0];
+      if (ctxMatch) {
+        verifiedContextPlace = {
+          id: ctxMatch.id,
+          name: ctxMatch.name ?? ctxMatch.id,
+          nameEn: ctxMatch.nameEn ?? null,
+          openingHours: ctxMatch.openingHours ?? null,
+        };
+        verifiedContextPlaceSources = Array.isArray((ctxMatch as any).placeSources)
+          ? ((ctxMatch as any).placeSources as PlaceProvenanceSourceRow[])
+          : [];
+      }
+    }
+
     const effectiveBudget =
       customOptions?.budgetOverride ?? extracted.budget ?? trip.totalBudget ?? undefined;
     const effectiveInterests = Array.from(
@@ -946,6 +1134,11 @@ export class TripsService {
         `Tổng ngân sách mục tiêu: ${this._formatDotVnd(effectiveBudget)} ${trip.currency || 'VND'}`,
       );
     }
+    if (verifiedContextPlace) {
+      structuredNotesParts.push(
+        `Địa điểm đã xác thực trong ngữ cảnh: ${verifiedContextPlace.name}`,
+      );
+    }
     if (customOptions?.additionalPrompt?.trim()) {
       structuredNotesParts.push(
         `Yêu cầu gốc từ người dùng: ${customOptions.additionalPrompt.trim()}`,
@@ -968,6 +1161,14 @@ export class TripsService {
       travelStyle: trip.travelStyle ? trip.travelStyle.toLowerCase() : undefined,
       interests: effectiveInterests,
       notes: mergedNotes,
+      ...(effectiveTimeStart ? { timeWindowStart: effectiveTimeStart } : {}),
+      ...(effectiveTimeEnd ? { timeWindowEnd: effectiveTimeEnd } : {}),
+      ...(verifiedContextPlace
+        ? {
+            contextPlaceId: verifiedContextPlace.id,
+            contextPlaceName: verifiedContextPlace.name,
+          }
+        : {}),
     };
 
     const tAiCallStart = performance.now();
@@ -976,17 +1177,67 @@ export class TripsService {
       Math.round((performance.now() - tAiCallStart) * 100) / 100;
 
     const tPostAiStart = performance.now();
-    const rawDays = Array.isArray(aiResult?.days) ? aiResult.days : [];
+    const unfilteredRawDays = Array.isArray(aiResult?.days) ? aiResult.days : [];
+
+    // Deterministic per-activity time-window post-check BEFORE POI/cost classification and total summation
+    let rawDays = unfilteredRawDays;
+    if (hasStrictTimeWindow && winStartMin !== null && winEndMin !== null) {
+      const keptDays: any[] = [];
+      for (let dIdx = 0; dIdx < unfilteredRawDays.length; dIdx++) {
+        const dayObj = unfilteredRawDays[dIdx];
+        const rawItemsList = Array.isArray(dayObj?.items) ? dayObj.items : [];
+        const keptItems: any[] = [];
+        for (const itm of rawItemsList) {
+          const sNorm = normalizeHhmmOrUndefined(itm?.start_time ?? itm?.startTime);
+          const eNorm = normalizeHhmmOrUndefined(itm?.end_time ?? itm?.endTime);
+          const sMin = sNorm ? parseStrictHhmm(sNorm) : null;
+          const eMin = eNorm ? parseStrictHhmm(eNorm) : null;
+          if (
+            sMin === null ||
+            eMin === null ||
+            sMin >= eMin ||
+            sMin < winStartMin ||
+            eMin > winEndMin
+          ) {
+            continue;
+          }
+          keptItems.push({
+            ...itm,
+            start_time: sNorm,
+            end_time: eNorm,
+            order_index: keptItems.length + 1,
+          });
+        }
+        if (keptItems.length > 0) {
+          keptDays.push({
+            ...dayObj,
+            day_number: keptDays.length + 1,
+            items: keptItems,
+          });
+        }
+      }
+      if (keptDays.length === 0) {
+        throw new UnprocessableEntityException(
+          `Không tìm được phương án lịch trình hợp lệ nằm trọn trong khung giờ ${effectiveTimeStart} - ${effectiveTimeEnd}. Vui lòng thử lại hoặc điều chỉnh khung giờ.`,
+        );
+      }
+      rawDays = keptDays;
+    }
+
     const tPlaceResStart = performance.now();
     const {
       byId: placesById,
-      unambiguousByName,
+      destPlacesList,
       placeSourcesById,
     } = await this._resolveVerifiedPlacesForPreview(
       trip.destinationId,
       rawDays,
       destinationName,
+      verifiedContextPlace,
     );
+    if (verifiedContextPlace && !placeSourcesById.has(verifiedContextPlace.id)) {
+      placeSourcesById.set(verifiedContextPlace.id, verifiedContextPlaceSources);
+    }
     const nestjsPlaceResolutionMs =
       Math.round((performance.now() - tPlaceResStart) * 100) / 100;
 
@@ -1009,8 +1260,9 @@ export class TripsService {
             : dayIdx + 1;
       let dayCost = 0;
       let dayUnknownCostCount = 0;
+      const dayRawItems = Array.isArray(day?.items) ? day.items : [];
 
-      const preparedRawItems = (Array.isArray(day?.items) ? day.items : []).map(
+      const preparedRawItems = dayRawItems.map(
         (item: any, itemIdx: number) => {
           totalItemsCount += 1;
           const rawCost =
@@ -1030,17 +1282,6 @@ export class TripsService {
             typeof (item?.place_name ?? item?.placeName) === 'string'
               ? (item.place_name ?? item.placeName).trim()
               : undefined;
-
-          let resolvedPlaceId: string | null = null;
-          if (typeof rawPlaceId === 'string' && placesById.has(rawPlaceId.trim())) {
-            resolvedPlaceId = rawPlaceId.trim();
-          } else if (rawPlaceName) {
-            const matched = unambiguousByName.get(rawPlaceName.toLowerCase());
-            if (matched) {
-              resolvedPlaceId = matched.id;
-            }
-          }
-
           const startTime =
             typeof (item?.start_time ?? item?.startTime) === 'string' &&
             (item.start_time ?? item.startTime).trim().length > 0
@@ -1052,6 +1293,17 @@ export class TripsService {
               ? (item.end_time ?? item.endTime).trim()
               : undefined;
           const activity = item?.activity || `Hoạt động ${itemIdx + 1}`;
+
+          const resolvedPlaceId = this._resolveSinglePreviewItemPlaceId({
+            rawPlaceId,
+            rawPlaceName,
+            activity,
+            dayItemsCount: dayRawItems.length,
+            destinationName,
+            placesById,
+            destPlacesList,
+            verifiedContextPlace,
+          });
 
           return {
             item,
@@ -1152,6 +1404,9 @@ export class TripsService {
       intermediateDays,
       placesById,
       trip.startDate,
+      hasStrictTimeWindow
+        ? { start: effectiveTimeStart, end: effectiveTimeEnd }
+        : null,
     );
     const nestjsConstraintEvalMs =
       Math.round((performance.now() - tEvalStart) * 100) / 100;
@@ -1273,6 +1528,12 @@ export class TripsService {
         timeWindowEnd: effectiveTimeEnd ?? null,
         totalBudget: resolvedTotalBudget,
         interests: effectiveInterests,
+        ...(verifiedContextPlace
+          ? {
+              contextPlaceId: verifiedContextPlace.id,
+              contextPlaceName: verifiedContextPlace.name,
+            }
+          : {}),
       },
       budgetAnalysis: {
         totalBudget: resolvedTotalBudget,

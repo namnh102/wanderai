@@ -374,3 +374,285 @@ def test_case3_route_ticket_valid_vs_missing_vs_wrong_route_and_ignores_ai_notes
     )
     assert wrong_vhl2[0]["estimated_cost"] == 500000
     assert wrong_vhl2[1]["estimated_cost"] is None
+
+
+def test_luong_a_seq50_bao_tang_typo_context_place_priority_and_confusable_pois_control():
+    """Luồng A (seq=50): 'Bảo tảng Quảng Ninh' typo, context place_id priority, and 2-confusable-POIs control."""
+    from app.services.planner_party_pricing import LO1_PLANNER_TICKET_RULES, PlannerTicketRule
+    from app.routers.chat import extract_planning_request_context
+
+    bao_tang_id = "8f2b5a69-1293-4efe-8fc5-3a74193edd0f"
+
+    # 1. Exact seq=50 reproduction: LLM emitted diacritic typo "Bảo tảng Quảng Ninh" without place_id
+    seq50_items = normalize_day_items_for_party_pricing(
+        "Hạ Long",
+        "Số người: 2 người lớn + 1 sinh viên | Khung giờ bắt buộc trong ngày: 09:00 - 10:30",
+        [
+            {
+                "order_index": 1,
+                "start_time": "09:00",
+                "end_time": "10:30",
+                "activity": "Tham quan Bảo tàng Quảng Ninh",
+                "place_name": "Bảo tảng Quảng Ninh",
+                "estimated_cost": 100000,
+            }
+        ],
+    )
+    assert seq50_items[0]["place_id"] == bao_tang_id
+    assert seq50_items[0]["place_name"] == "Bảo tàng Quảng Ninh"
+    assert seq50_items[0]["estimated_cost"] == 100000
+
+    # 2. Control case with TWO confusable POIs in the same city ("Chùa Linh Ứng Non Nước" vs "Chùa Linh Ứng Bãi Bụt")
+    linh_ung_non_nuoc_id = "5fc0994a-e578-4a25-b375-7f079e6dc3ba"
+    linh_ung_bai_but_id = "bbbbbbbb-2222-4222-8222-222222222222"
+    confusable_danang_rules = [
+        PlannerTicketRule(
+            place_id=linh_ung_non_nuoc_id,
+            canonical_name="Chùa Linh Ứng Non Nước",
+            city_fold="da nang",
+            pricing_mode="SINGLE_POI",
+            is_verified_price=True,
+            audience_unit_prices={"adult": (40000,), "student": (10000,)},
+            aliases_fold=("chua linh ung non nuoc", "chua linh ung ngu hanh son"),
+        ),
+        PlannerTicketRule(
+            place_id=linh_ung_bai_but_id,
+            canonical_name="Chùa Linh Ứng Bãi Bụt",
+            city_fold="da nang",
+            pricing_mode="FREE",
+            is_verified_price=True,
+            aliases_fold=("chua linh ung bai but", "chua linh ung son tra"),
+        ),
+        *[r for r in LO1_PLANNER_TICKET_RULES if r.place_id != linh_ung_non_nuoc_id],
+    ]
+
+    # 2A. Ambiguous short name "Chùa Linh Ứng" WITHOUT context_place_id matches 2 candidates -> MUST NOT attach either POI!
+    ambiguous_res = normalize_day_items_for_party_pricing(
+        "Đà Nẵng",
+        "Số người: 2 người lớn",
+        [
+            {
+                "order_index": 1,
+                "start_time": "09:00",
+                "end_time": "10:00",
+                "activity": "Viếng Chùa Linh Ứng",
+                "place_name": "Chùa Linh Ứng",
+                "estimated_cost": 80000,
+            }
+        ],
+        rules_override=confusable_danang_rules,
+    )
+    assert ambiguous_res[0].get("place_id") is None
+    assert ambiguous_res[0]["place_name"] == "Chùa Linh Ứng"
+
+    # 2B. Same ambiguous name "Chùa Linh Ứng" WITH verified context_place_id -> deterministically binds context POI!
+    with_ctx_res = normalize_day_items_for_party_pricing(
+        "Đà Nẵng",
+        "Số người: 2 người lớn",
+        [
+            {
+                "order_index": 1,
+                "start_time": "09:00",
+                "end_time": "10:00",
+                "activity": "Viếng Chùa Linh Ứng",
+                "place_name": "Chùa Linh Ứng",
+                "estimated_cost": 40000,
+            }
+        ],
+        context_place_id=linh_ung_non_nuoc_id,
+        rules_override=confusable_danang_rules,
+    )
+    assert with_ctx_res[0]["place_id"] == linh_ung_non_nuoc_id
+    assert with_ctx_res[0]["place_name"] == "Chùa Linh Ứng Non Nước"
+    assert with_ctx_res[0]["estimated_cost"] == 80000
+
+    # 2C. Unique disambiguated name "Chùa Linh Ứng Bãi Bụt" WITHOUT context_place_id -> uniquely binds Bãi Bụt!
+    unique_name_res = normalize_day_items_for_party_pricing(
+        "Đà Nẵng",
+        "Số người: 2 người lớn",
+        [
+            {
+                "order_index": 1,
+                "start_time": "09:00",
+                "end_time": "10:00",
+                "activity": "Viếng Chùa Linh Ứng Bãi Bụt",
+                "place_name": "Chùa Linh Ứng Bãi Bụt",
+                "estimated_cost": 0,
+            }
+        ],
+        rules_override=confusable_danang_rules,
+    )
+    assert unique_name_res[0]["place_id"] == linh_ung_bai_but_id
+    assert unique_name_res[0]["estimated_cost"] == 0
+
+    # Verify chat planning extraction parses mixed party + 09:00-10:30 window cleanly
+    can_plan, p_ctx = extract_planning_request_context(
+        "Lập giúp tôi lịch 1 sinh viên + 2 người lớn đi từ 09:00 đến 10:30 ở đây"
+    )
+    assert can_plan is True
+    assert p_ctx is not None
+    assert p_ctx["party_size"] == 3
+    assert p_ctx["party_description"] == "2 người lớn + 1 sinh viên"
+    assert p_ctx["time_window_start"] == "09:00"
+    assert p_ctx["time_window_end"] == "10:30"
+
+
+def test_luong_b_seq75_planner_endpoint_filters_time_window_before_cost_and_422_when_empty(monkeypatch):
+    """Luồng B (seq=75): /planner accepts structured time_window_start/end, prunes out-of-window items BEFORE summing costs, and returns 422 if empty."""
+    import json
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.routers import planner as planner_module
+
+    class _FakeResp:
+        def __init__(self, payload: dict):
+            self.text = json.dumps(payload, ensure_ascii=False)
+            self.candidates = []
+
+    seq75_raw_llm_payload = {
+        "destination": "Hạ Long",
+        "total_days": 1,
+        "overview": "Khám phá Hạ Long.",
+        "best_time_to_visit": "Quanh năm",
+        "general_tips": [],
+        "days": [
+            {
+                "day_number": 1,
+                "title": "Ngày 1",
+                "items": [
+                    {
+                        "order_index": 1,
+                        "start_time": "08:30",
+                        "end_time": "09:00",
+                        "activity": "Check-in Tháp Đồng Hồ",
+                        "place_name": "Tháp Đồng Hồ",
+                        "estimated_cost": None,
+                    },
+                    {
+                        "order_index": 2,
+                        "start_time": "09:00",
+                        "end_time": "10:30",
+                        "activity": "Tham quan Bảo tàng Quảng Ninh",
+                        "place_name": "Bảo tảng Quảng Ninh",
+                        "estimated_cost": 40000,
+                    },
+                    {
+                        "order_index": 3,
+                        "start_time": "10:45",
+                        "end_time": "12:00",
+                        "activity": "Dạo cảng tàu quốc tế",
+                        "place_name": "Ha Long International Cruise Port",
+                        "estimated_cost": None,
+                    },
+                    {
+                        "order_index": 4,
+                        "start_time": "12:00",
+                        "end_time": "13:30",
+                        "activity": "Ăn trưa Chợ Hạ Long II",
+                        "place_name": "Chợ Hạ Long II",
+                        "estimated_cost": 500000,
+                    },
+                    {
+                        "order_index": 5,
+                        "start_time": "14:00",
+                        "end_time": "17:00",
+                        "activity": "Du thuyền Vịnh Hạ Long",
+                        "place_name": "Vịnh Hạ Long",
+                        "estimated_cost": 750000,
+                    },
+                ],
+            }
+        ],
+    }
+
+    captured_prompts: list[str] = []
+
+    class _FakeModels:
+        def __init__(self, payload: dict):
+            self._payload = payload
+
+        def generate_content(self, *, model, contents, config):
+            captured_prompts.append(contents)
+            return _FakeResp(self._payload)
+
+    class _FakeClient:
+        def __init__(self, payload: dict):
+            self.models = _FakeModels(payload)
+
+    client = TestClient(app)
+
+    # Case B1: Exact seq=75 5-item response is pruned to ONLY 09:00-10:30 BEFORE computing totals (100.000đ, 0 unknown!)
+    monkeypatch.setattr(planner_module, "_client", _FakeClient(seq75_raw_llm_payload))
+    res_ok = client.post(
+        "/planner",
+        json={
+            "destination": "Hạ Long",
+            "days": 1,
+            "notes": "Số người: 2 người lớn + 1 sinh viên | Khung giờ bắt buộc trong ngày: 09:00 - 10:30",
+            "time_window_start": "09:00",
+            "time_window_end": "10:30",
+            "context_place_id": "8f2b5a69-1293-4efe-8fc5-3a74193edd0f",
+            "context_place_name": "Bảo tàng Quảng Ninh",
+        },
+    )
+    assert res_ok.status_code == 200
+    body = res_ok.json()
+    assert "09:00 - 10:30" in captured_prompts[0]
+    assert len(body["days"]) == 1
+    assert len(body["days"][0]["items"]) == 1
+    only_item = body["days"][0]["items"][0]
+    assert only_item["order_index"] == 1
+    assert only_item["start_time"] == "09:00"
+    assert only_item["end_time"] == "10:30"
+    assert only_item["place_id"] == "8f2b5a69-1293-4efe-8fc5-3a74193edd0f"
+    assert only_item["place_name"] == "Bảo tàng Quảng Ninh"
+    assert only_item["estimated_cost"] == 100000
+    assert body["days"][0]["day_cost"] == 100000
+    assert body["days"][0]["unknown_cost_item_count"] == 0
+    assert body["budget_analysis"]["known_cost_total"] == 100000
+    assert body["budget_analysis"]["unknown_cost_item_count"] == 0
+    assert body["has_schedule_violations"] is False
+
+    # Case B2: No item lies completely inside 09:00-10:30 -> returns 422 with clear retry message
+    empty_after_filter_payload = {
+        "destination": "Hạ Long",
+        "total_days": 1,
+        "overview": "Khám phá Hạ Long.",
+        "days": [
+            {
+                "day_number": 1,
+                "title": "Ngày 1",
+                "items": [
+                    {
+                        "order_index": 1,
+                        "start_time": "08:30",
+                        "end_time": "09:15",
+                        "activity": "Hoạt động bắt đầu sớm trước 09:00",
+                        "place_name": "Tháp Đồng Hồ",
+                        "estimated_cost": None,
+                    },
+                    {
+                        "order_index": 2,
+                        "start_time": "09:30",
+                        "end_time": "10:45",
+                        "activity": "Hoạt động kéo dài quá 10:30",
+                        "place_name": "Bảo tàng Quảng Ninh",
+                        "estimated_cost": 100000,
+                    },
+                ],
+            }
+        ],
+    }
+    monkeypatch.setattr(planner_module, "_client", _FakeClient(empty_after_filter_payload))
+    res_empty = client.post(
+        "/planner",
+        json={
+            "destination": "Hạ Long",
+            "days": 1,
+            "time_window_start": "09:00",
+            "time_window_end": "10:30",
+        },
+    )
+    assert res_empty.status_code == 422
+    assert "09:00 - 10:30" in res_empty.json()["detail"]
+    assert "thử lại" in res_empty.json()["detail"].lower()

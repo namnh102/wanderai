@@ -1,7 +1,8 @@
 export type ItineraryViolationCode =
   | 'TIME_INTERVAL_INVALID'
   | 'SCHEDULE_OVERLAP'
-  | 'OPENING_HOURS_CLOSED';
+  | 'OPENING_HOURS_CLOSED'
+  | 'TIME_WINDOW_OUT_OF_BOUNDS';
 
 export type OpeningHoursItemStatus = 'COMPLIANT' | 'VIOLATION' | 'UNKNOWN';
 
@@ -395,9 +396,22 @@ export function evaluateItineraryDays(
   days: EvaluableItineraryDayInput[],
   placesById: Map<string, VerifiedPlaceConstraintInfo>,
   tripStartDate?: string | Date | null,
+  requestedTimeWindow?: { start?: string | null; end?: string | null } | null,
 ): EvaluatedItineraryResult {
   const summaryViolations: ItineraryScheduleViolation[] = [];
   const perDayItemResults = new Map<string, EvaluatedItemConstraintResult>();
+  const reqWinStartMin =
+    requestedTimeWindow?.start != null
+      ? parseStrictHhmm(requestedTimeWindow.start)
+      : null;
+  const reqWinEndMin =
+    requestedTimeWindow?.end != null
+      ? parseStrictHhmm(requestedTimeWindow.end)
+      : null;
+  const hasStrictRequestedWindow =
+    reqWinStartMin !== null &&
+    reqWinEndMin !== null &&
+    reqWinStartMin < reqWinEndMin;
 
   for (const day of days) {
     const effectiveDate = resolveEffectiveDayDateIso(
@@ -495,6 +509,37 @@ export function evaluateItineraryDays(
           endMin,
           place,
         });
+      }
+
+      if (
+        hasStrictRequestedWindow &&
+        reqWinStartMin !== null &&
+        reqWinEndMin !== null &&
+        (startMin === null ||
+          endMin === null ||
+          startMin < reqWinStartMin ||
+          endMin > reqWinEndMin)
+      ) {
+        const reqLabel = `${formatMinutesHhmm(reqWinStartMin)} - ${formatMinutesHhmm(reqWinEndMin)}`;
+        const visitLabel =
+          startRaw && endRaw ? `${startRaw} - ${endRaw}` : (startRaw ?? endRaw ?? 'chưa rõ giờ');
+        const v: ItineraryScheduleViolation = {
+          code: 'TIME_WINDOW_OUT_OF_BOUNDS',
+          reasonCode: 'OUTSIDE_REQUESTED_TIME_WINDOW',
+          dayNumber: day.dayNumber,
+          orderIndex: item.orderIndex,
+          conflictingOrderIndex: null,
+          activity: item.activity,
+          placeId: item.placeId ?? null,
+          placeName: displayPlaceName,
+          startTime: startRaw,
+          endTime: endRaw,
+          openingHours: place?.openingHours ?? null,
+          effectiveDate,
+          message: `Ngày ${day.dayNumber} • Mục #${item.orderIndex} "${item.activity}" (${visitLabel}) nằm ngoài khung giờ đã yêu cầu (${reqLabel}).`,
+        };
+        itemRes.violations.push(v);
+        summaryViolations.push(v);
       }
 
       // Opening-hours deterministic check (only when place has supported OSM openingHours, valid date, and visit time)
