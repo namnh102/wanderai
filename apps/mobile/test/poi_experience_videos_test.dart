@@ -283,4 +283,47 @@ void main() {
       expect(find.text('Kênh: Quảng Ninh TV'), findsOneWidget);
     },
   );
+
+  test(
+    'WandyVideoTrace & WandyVideoItem parse video_id, provider_response, and quota_exceeded fallback',
+    () {
+      final resp = ChatResponse.fromJson(const {
+        'reply': 'Đã hết hạn mức YouTube Data API v3',
+        'session_id': 'sess-q1',
+        'videos': [
+          {
+            'video_id': 'ykVyYHrx9ck',
+            'title': 'Bánh Xèo Bà Dưỡng Đà Nẵng',
+            'channel_name': 'Mẹ Tấm Channel',
+            'url': 'https://www.youtube.com/watch?v=ykVyYHrx9ck',
+            'source_mode': 'curated_fallback',
+            'is_fallback': true,
+            'badge_label': 'Video đã chọn',
+            'open_button_label': 'Mở nguồn',
+          },
+        ],
+        'video_trace': {
+          'place_id': '62a874a9-13e2-44d2-95b5-30e980b98965',
+          'place_name': 'Bánh Xèo Bà Dưỡng',
+          'actual_query': 'Bánh Xèo Bà Dưỡng Đà Nẵng video trải nghiệm',
+          'tool_called': 'search_poi_experience_videos',
+          'search_mode': 'curated_fallback',
+          'missing_config': <String>[],
+          'fallback_reason': 'quota_exceeded',
+          'provider_response': {
+            'http_status': 403,
+            'error_reason': 'quotaExceeded',
+          },
+          'video_ids_returned': ['ykVyYHrx9ck'],
+          'urls_returned': ['https://www.youtube.com/watch?v=ykVyYHrx9ck'],
+        },
+      });
+
+      expect(resp.videos.single.videoId, 'ykVyYHrx9ck');
+      expect(resp.videos.single.badgeLabel, 'Video đã chọn');
+      expect(resp.videoTrace?.fallbackReason, 'quota_exceeded');
+      expect(resp.videoTrace?.videoIdsReturned, ['ykVyYHrx9ck']);
+      expect(resp.videoTrace?.providerResponse?['error_reason'], 'quotaExceeded');
+    },
+  );
 }

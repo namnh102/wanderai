@@ -682,6 +682,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final items = message.videos.take(3).toList();
     if (items.isEmpty) return const SizedBox.shrink();
     final missingCfg = message.videoTrace?.missingConfig ?? const <String>[];
+    final fallbackReason = message.videoTrace?.fallbackReason;
+    String? fallbackNoticeText;
+    if (missingCfg.isNotEmpty) {
+      fallbackNoticeText =
+          'Thiếu cấu hình tìm trực tiếp: ${missingCfg.join(', ')} · Liên kết dự phòng gắn nhãn "Video đã chọn"';
+    } else if (fallbackReason == 'quota_exceeded') {
+      fallbackNoticeText =
+          'Đã hết hạn mức YouTube Data API v3 · Liên kết dự phòng gắn nhãn "Video đã chọn"';
+    }
 
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -690,7 +699,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Divider(height: 12, thickness: 0.8, color: AppColors.border),
-          if (missingCfg.isNotEmpty)
+          if (fallbackNoticeText != null)
             Container(
               key: Key('wandy_video_missing_config_${message.id}'),
               margin: const EdgeInsets.only(bottom: 8),
@@ -712,7 +721,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Thiếu cấu hình tìm trực tiếp: ${missingCfg.join(', ')} · Liên kết dự phòng gắn nhãn "Video đã chọn"',
+                      fallbackNoticeText,
                       style: AppTypography.bodyS.copyWith(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,

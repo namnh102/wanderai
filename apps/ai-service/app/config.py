@@ -14,7 +14,6 @@ class Settings(BaseSettings):
     CLOUDINARY_API_KEY: str = ""
     CLOUDINARY_API_SECRET: str = ""
     WEATHER_API_URL: str = "https://api.open-meteo.com/v1"
-    YOUTUBE_API_KEY: str = ""
     AI_PORT: int = 8000
 
     class Config:

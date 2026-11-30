@@ -59,6 +59,7 @@ class ToolCallLog(BaseModel):
 
 
 class VideoRecommendationItem(BaseModel):
+    video_id: Optional[str] = None
     title: str
     channel_name: str
     url: str
@@ -77,6 +78,9 @@ class VideoSearchTrace(BaseModel):
     tool_called: str
     search_mode: str
     missing_config: List[str] = []
+    fallback_reason: Optional[str] = None
+    provider_response: Optional[Dict[str, Any]] = None
+    video_ids_returned: List[str] = []
     urls_returned: List[str] = []
 
 
@@ -526,6 +530,9 @@ async def chat(
             tool_called=_VIDEO_TOOL.name,
             search_mode=video_tool_result.get("search_mode") or "curated_fallback",
             missing_config=list(video_tool_result.get("missing_config") or []),
+            fallback_reason=video_tool_result.get("fallback_reason"),
+            provider_response=video_tool_result.get("provider_response"),
+            video_ids_returned=list(video_tool_result.get("video_ids_returned") or [])[:MAX_EXPERIENCE_VIDEOS],
             urls_returned=list(video_tool_result.get("urls_returned") or [])[:MAX_EXPERIENCE_VIDEOS],
         )
         logger.info(

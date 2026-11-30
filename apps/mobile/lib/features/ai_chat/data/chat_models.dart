@@ -188,6 +188,7 @@ class WandyPlanningContext {
 }
 
 class WandyVideoItem {
+  final String? videoId;
   final String title;
   final String channelName;
   final String url;
@@ -197,6 +198,7 @@ class WandyVideoItem {
   final String openButtonLabel;
 
   const WandyVideoItem({
+    this.videoId,
     required this.title,
     required this.channelName,
     required this.url,
@@ -214,7 +216,12 @@ class WandyVideoItem {
         (json['badge_label'] as String?) ?? (json['badgeLabel'] as String?);
     final rawOpen = (json['open_button_label'] as String?) ??
         (json['openButtonLabel'] as String?);
+    final rawVid =
+        (json['video_id'] as String?) ?? (json['videoId'] as String?);
     return WandyVideoItem(
+      videoId: (rawVid != null && rawVid.trim().isNotEmpty)
+          ? rawVid.trim()
+          : null,
       title: (json['title'] as String?)?.trim() ?? '',
       channelName: ((json['channel_name'] as String?) ??
                   (json['channelName'] as String?))
@@ -245,6 +252,9 @@ class WandyVideoTrace {
   final String toolCalled;
   final String searchMode;
   final List<String> missingConfig;
+  final String? fallbackReason;
+  final Map<String, dynamic>? providerResponse;
+  final List<String> videoIdsReturned;
   final List<String> urlsReturned;
 
   const WandyVideoTrace({
@@ -256,6 +266,9 @@ class WandyVideoTrace {
     required this.toolCalled,
     required this.searchMode,
     this.missingConfig = const [],
+    this.fallbackReason,
+    this.providerResponse,
+    this.videoIdsReturned = const [],
     this.urlsReturned = const [],
   });
 
@@ -263,9 +276,14 @@ class WandyVideoTrace {
     final rawMissing = (json['missing_config'] as List<dynamic>?) ??
         (json['missingConfig'] as List<dynamic>?) ??
         const [];
+    final rawVideoIds = (json['video_ids_returned'] as List<dynamic>?) ??
+        (json['videoIdsReturned'] as List<dynamic>?) ??
+        const [];
     final rawUrls = (json['urls_returned'] as List<dynamic>?) ??
         (json['urlsReturned'] as List<dynamic>?) ??
         const [];
+    final rawProvider = (json['provider_response'] as Map<String, dynamic>?) ??
+        (json['providerResponse'] as Map<String, dynamic>?);
     return WandyVideoTrace(
       placeId: (json['place_id'] as String?) ?? (json['placeId'] as String?),
       placeName: ((json['place_name'] as String?) ??
@@ -287,6 +305,11 @@ class WandyVideoTrace {
               ?.trim() ??
           'curated_fallback',
       missingConfig: rawMissing.map((e) => e.toString()).toList(),
+      fallbackReason: ((json['fallback_reason'] as String?) ??
+              (json['fallbackReason'] as String?))
+          ?.trim(),
+      providerResponse: rawProvider,
+      videoIdsReturned: rawVideoIds.map((e) => e.toString()).toList(),
       urlsReturned: rawUrls.map((e) => e.toString()).toList(),
     );
   }
