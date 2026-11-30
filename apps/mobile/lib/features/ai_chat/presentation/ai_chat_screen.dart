@@ -833,10 +833,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           ),
           child: Row(
             children: [
-              const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
+              const Icon(
+                Icons.downloading_rounded,
+                size: 15,
+                color: AppColors.primary,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -1025,12 +1025,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const SizedBox(
-                                width: 15,
-                                height: 15,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
+                              const Icon(
+                                Icons.image_outlined,
+                                size: 16,
+                                color: AppColors.textSecondary,
                               ),
                               const SizedBox(width: 8),
                               Text(
