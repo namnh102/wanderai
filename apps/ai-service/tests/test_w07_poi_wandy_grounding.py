@@ -394,3 +394,111 @@ def test_place_id_expands_retrieval_and_tools_only_when_user_asks_for_alternativ
         assert "search_places" in tools_turn2
 
 
+def test_transition_from_single_poi_photo_video_to_multi_poi_trip_planning(monkeypatch):
+    """Reconciliation regression test (#118 + #119 + #120 + #121):
+    1) Single-POI factual turn scopes RAG by place_id and locks search_places.
+    2) Follow-up combined media turn returns both verified photos and experience videos for that POI.
+    3) Subsequent trip-planning turn on the same session un-scopes place_id, re-enables search_places,
+       drops single-POI focus lock, and exposes can_plan_trip + planning_context."""
+    monkeypatch.setenv("YOUTUBE_API_KEY", "")
+    btqn_db_row = {
+        "id": BTQN_PLACE_ID,
+        "name": "Bảo tàng Quảng Ninh",
+        "cover_image": (
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/"
+            "Quang_Ninh_Museum_facade_1.jpg/960px-Quang_Ninh_Museum_facade_1.jpg"
+        ),
+        "images": [
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/"
+            "Quang_Ninh_Museum_facade_1.jpg/960px-Quang_Ninh_Museum_facade_1.jpg"
+        ],
+        "destination_name": "Hạ Long",
+        "source_name": "osm",
+        "source_id": "node/5395107122",
+        "raw_data": {},
+    }
+    with patch(
+        "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+        new=AsyncMock(return_value=(0, [])),
+    ), patch(
+        "app.tools.search_poi_photos._fetch_db_place_photo_row",
+        new=AsyncMock(return_value=btqn_db_row),
+    ), patch(
+        "app.tools.search_poi_videos._fetch_db_youtube_poi_videos",
+        new=AsyncMock(return_value=[]),
+    ), patch(
+        "app.routers.chat.retrieve_grounding",
+        new=AsyncMock(
+            return_value=(
+                "Bảo tàng Quảng Ninh và Vịnh Hạ Long là các điểm tham quan tại Hạ Long.",
+                ["https://www.openstreetmap.org/node/5395107122"],
+            )
+        ),
+    ) as mock_rg, patch(
+        "app.routers.chat.gemini_provider.chat_with_tools",
+        new_callable=AsyncMock,
+    ) as mock_llm:
+        # Turn 1: Factual single-POI query -> place_id scoped
+        mock_llm.return_value = {
+            "response": "Vé người lớn Bảo tàng Quảng Ninh là 40.000đ/lượt.",
+            "tool_calls": [],
+        }
+        r1 = client.post(
+            "/chat",
+            json={
+                "message": "Giá vé ở đây thế nào?",
+                "session_id": "sess-rc3-reconcile",
+                "place_id": BTQN_PLACE_ID,
+                "place_name": "Bảo tàng Quảng Ninh",
+            },
+        )
+        assert r1.status_code == 200
+        assert mock_rg.call_args_list[-1].kwargs.get("place_id") == BTQN_PLACE_ID
+        assert "search_places" not in [
+            t.name for t in mock_llm.call_args_list[-1].kwargs["tools"]
+        ]
+
+        # Turn 2: Combined photo + video follow-up on same session -> both cards returned
+        mock_llm.return_value = {"response": "OK", "tool_calls": []}
+        r2 = client.post(
+            "/chat",
+            json={
+                "message": "Cho tôi xem ảnh và video ở đây",
+                "session_id": "sess-rc3-reconcile",
+            },
+        )
+        assert r2.status_code == 200
+        b2 = r2.json()
+        assert b2["photo_status"] == "ok"
+        assert len(b2["photos"]) == 1
+        assert b2["photos"][0]["place_id"] == BTQN_PLACE_ID
+        assert 1 <= len(b2["videos"]) <= 3
+
+        # Turn 3: Switch to multi-POI itinerary planning on same session -> un-scoped RAG + search_places enabled
+        mock_llm.return_value = {
+            "response": (
+                "Gợi ý lịch trình Hạ Long 2 ngày cho 2 người trong ngân sách 500.000đ gồm "
+                "Bảo tàng Quảng Ninh, Núi Bài Thơ và Chợ Hạ Long I."
+            ),
+            "tool_calls": [],
+        }
+        r3 = client.post(
+            "/chat",
+            json={
+                "message": "Lập lịch trình Hạ Long 2 ngày cho 2 người, ngân sách 500.000đ",
+                "session_id": "sess-rc3-reconcile",
+            },
+        )
+        assert r3.status_code == 200
+        b3 = r3.json()
+        assert "place_id" not in mock_rg.call_args_list[-1].kwargs
+        tools_turn3 = [t.name for t in mock_llm.call_args_list[-1].kwargs["tools"]]
+        assert "search_places" in tools_turn3
+        sent_turn3 = mock_llm.call_args_list[-1].kwargs["message"]
+        assert "KHÔNG tự ý gợi ý hay chèn tên quán ăn/địa điểm khác" not in sent_turn3
+        assert b3["can_plan_trip"] is True
+        assert b3["planning_context"] is not None
+        assert b3["planning_context"]["total_budget"] == 500000
+
+
+

@@ -167,6 +167,7 @@ async function run() {
   let placesUpserted = 0;
   let sourcesUpserted = 0;
   let pilot60Applied = 0;
+  let lo1MediaApplied = 0;
 
   if (!auditOnly) {
     // 1. Non-destructively ensure categories + 50 destinations exist
@@ -304,13 +305,40 @@ async function run() {
         pilot60Applied++;
       }
     }
+
+    // 4. Apply audited Lô 1 (16 Hạ Long / Đà Nẵng POIs) verified media manifest (authoritative override)
+    const lo1ManifestPath = resolveDataFile('data/enrichment/lo1_16_poi_verified_manifest_v1.json');
+    if (fs.existsSync(lo1ManifestPath)) {
+      const lo1Manifest = JSON.parse(fs.readFileSync(lo1ManifestPath, 'utf-8'));
+      const lo1Items: Array<{
+        place_id?: string;
+        eligible_images?: Array<{ image_url?: string }>;
+      }> = Array.isArray(lo1Manifest?.items) ? lo1Manifest.items : [];
+      for (const item of lo1Items) {
+        const placeId = item.place_id?.trim();
+        if (!placeId) continue;
+        const existing = await prisma.place.findUnique({ where: { id: placeId } });
+        if (!existing) continue;
+        const eligibleImages = (item.eligible_images || [])
+          .map((im) => im?.image_url?.trim() ?? '')
+          .filter((u) => u.startsWith('https://'));
+        await prisma.place.update({
+          where: { id: placeId },
+          data: {
+            coverImage: eligibleImages[0] ?? null,
+            images: eligibleImages,
+          },
+        });
+        lo1MediaApplied++;
+      }
+    }
   }
 
   const after = await snapshotInventory(freezeV2);
   const report = {
     mode: auditOnly ? 'READONLY_AUDIT' : 'NON_DESTRUCTIVE_RECONCILE_AND_ENRICH',
     before,
-    actions: { placesUpserted, sourcesUpserted, pilot60Applied },
+    actions: { placesUpserted, sourcesUpserted, pilot60Applied, lo1MediaApplied },
     after,
   };
   console.log(JSON.stringify(report, null, 2));

@@ -1,4 +1,27 @@
 /// Strongly typed AI Chat models matching NestJS and FastAPI contracts.
+import '../../map/data/place_model.dart';
+
+const String kEmptyVerifiedPoiPhotosText =
+    'GoMate chưa có ảnh đã xác minh cho địa điểm này';
+
+final RegExp _localPhotoQueryRe = RegExp(
+  r'(xem\s*ảnh|xem\s*anh|xem\s*hình|xem\s*hinh|'
+  r'có\s*ảnh|co\s*anh|có\s*hình|co\s*hinh|'
+  r'ảnh\s*ở\s*đây|anh\s*o\s*day|ảnh\s*nơi\s*này|anh\s*noi\s*nay|'
+  r'ảnh\s*địa\s*điểm|anh\s*dia\s*diem|ảnh\s*thực\s*tế|anh\s*thuc\s*te|'
+  r'ảnh\s*bảo\s*tàng|anh\s*bao\s*tang|ảnh\s*quán|anh\s*quan|'
+  r'hình\s*ảnh|hinh\s*anh|'
+  r'trông\s*thế\s*nào|trong\s*the\s*nao|trông\s*ra\s*sao|trong\s*ra\s*sao|'
+  r'nhìn\s*thế\s*nào|nhin\s*the\s*nao|nhìn\s*ra\s*sao|nhin\s*ra\s*sao|'
+  r'bên\s*ngoài\s*thế\s*nào|bên\s*trong\s*thế\s*nào|không\s*gian\s*thế\s*nào)',
+  caseSensitive: false,
+);
+
+bool isLocalPoiPhotoQuery(String text) {
+  final t = text.trim();
+  if (t.isEmpty) return false;
+  return _localPhotoQueryRe.hasMatch(t);
+}
 
 enum MessageRole { user, assistant }
 
@@ -315,6 +338,205 @@ class WandyVideoTrace {
   }
 }
 
+class WandyPhotoItem {
+  final String imageUrl;
+  final String caption;
+  final String? artist;
+  final String? license;
+  final String sourceName;
+  final String sourceUrl;
+  final String placeId;
+  final String placeName;
+
+  const WandyPhotoItem({
+    required this.imageUrl,
+    required this.caption,
+    this.artist,
+    this.license,
+    required this.sourceName,
+    required this.sourceUrl,
+    required this.placeId,
+    required this.placeName,
+  });
+
+  factory WandyPhotoItem.fromJson(Map<String, dynamic> json) {
+    final rawArtist = (json['artist'] as String?)?.trim();
+    final rawLicense = (json['license'] as String?)?.trim();
+    return WandyPhotoItem(
+      imageUrl: ((json['image_url'] as String?) ??
+                  (json['imageUrl'] as String?))
+              ?.trim() ??
+          '',
+      caption: (json['caption'] as String?)?.trim() ?? '',
+      artist: (rawArtist != null && rawArtist.isNotEmpty) ? rawArtist : null,
+      license:
+          (rawLicense != null && rawLicense.isNotEmpty) ? rawLicense : null,
+      sourceName: ((json['source_name'] as String?) ??
+                  (json['sourceName'] as String?))
+              ?.trim() ??
+          'Nguồn đã xác minh',
+      sourceUrl: ((json['source_url'] as String?) ??
+                  (json['sourceUrl'] as String?))
+              ?.trim() ??
+          '',
+      placeId: ((json['place_id'] as String?) ?? (json['placeId'] as String?))
+              ?.trim() ??
+          '',
+      placeName: ((json['place_name'] as String?) ??
+                  (json['placeName'] as String?))
+              ?.trim() ??
+          '',
+    );
+  }
+
+  /// Reuse existing [PlaceModel] image, attribution, and provenance fields (`GET /places/:id`).
+  static List<WandyPhotoItem> fromPlaceModel(
+    PlaceModel place, {
+    int maxPhotos = 3,
+  }) {
+    final rawUrls = <String>[
+      ...place.images,
+      if (place.coverImage != null && place.coverImage!.trim().isNotEmpty)
+        place.coverImage!.trim(),
+    ];
+    final seen = <String>{};
+    final uniqueUrls = <String>[];
+    for (final raw in rawUrls) {
+      final u = raw.trim();
+      if (u.isEmpty || !(u.startsWith('https://') || u.startsWith('http://'))) {
+        continue;
+      }
+      if (seen.add(u.split('?').first)) {
+        uniqueUrls.add(u);
+        if (uniqueUrls.length >= maxPhotos) break;
+      }
+    }
+    if (uniqueUrls.isEmpty) return const [];
+
+    final attrMap = <String, PlaceImageAttribution>{};
+    for (final attr
+        in place.enrichmentMeta?.imageAttributions ??
+            const <PlaceImageAttribution>[]) {
+      if (attr.url.isNotEmpty) {
+        attrMap[attr.url] = attr;
+        attrMap[attr.url.split('?').first] = attr;
+      }
+      if (attr.fullUrl != null && attr.fullUrl!.isNotEmpty) {
+        attrMap[attr.fullUrl!] = attr;
+        attrMap[attr.fullUrl!.split('?').first] = attr;
+      }
+    }
+
+    final fallbackSourceName =
+        place.operationalProvenance?.primarySourceName.isNotEmpty == true
+            ? place.operationalProvenance!.primarySourceName
+            : (place.source?.name ?? 'OpenStreetMap');
+    final fallbackSourceUrl =
+        place.operationalProvenance?.primarySourceUrl.isNotEmpty == true
+            ? place.operationalProvenance!.primarySourceUrl
+            : (place.enrichmentMeta?.descriptionSourceUrl ??
+                place.source?.canonicalUrl ??
+                '');
+
+    final items = <WandyPhotoItem>[];
+    for (var i = 0; i < uniqueUrls.length; i++) {
+      final imgUrl = uniqueUrls[i];
+      final attr = attrMap[imgUrl] ?? attrMap[imgUrl.split('?').first];
+      final commonsUrl = attr?.commonsPageUrl;
+      final lic = attr?.license ?? place.enrichmentMeta?.firstImageLicense;
+      final artist = attr?.artist ?? place.enrichmentMeta?.firstImageArtist;
+
+      String resolvedSourceName = fallbackSourceName;
+      String resolvedSourceUrl =
+          fallbackSourceUrl.isNotEmpty ? fallbackSourceUrl : imgUrl;
+
+      if (commonsUrl != null && commonsUrl.isNotEmpty) {
+        resolvedSourceUrl = commonsUrl;
+        resolvedSourceName = (lic != null && lic.isNotEmpty)
+            ? 'Wikimedia Commons ($lic)'
+            : 'Wikimedia Commons';
+      } else if (imgUrl.contains('wikimedia.org')) {
+        resolvedSourceName = (lic != null && lic.isNotEmpty)
+            ? 'Wikimedia Commons ($lic)'
+            : 'Wikimedia Commons';
+      }
+
+      final caption = _cleanPhotoCaption(attr?.title, place.name, i + 1);
+      items.add(
+        WandyPhotoItem(
+          imageUrl: imgUrl,
+          caption: caption,
+          artist: (artist != null && artist.trim().isNotEmpty)
+              ? artist.trim()
+              : null,
+          license: (lic != null && lic.trim().isNotEmpty) ? lic.trim() : null,
+          sourceName: resolvedSourceName,
+          sourceUrl: resolvedSourceUrl,
+          placeId: place.id,
+          placeName: place.name,
+        ),
+      );
+    }
+    return items;
+  }
+
+  static String _cleanPhotoCaption(
+    String? rawTitle,
+    String placeName,
+    int index1,
+  ) {
+    if (rawTitle != null && rawTitle.trim().isNotEmpty) {
+      var cleaned = rawTitle.trim();
+      if (cleaned.toLowerCase().startsWith('file:')) {
+        cleaned = cleaned.substring(5).trim();
+      }
+      cleaned = cleaned
+          .replaceFirstMapped(
+            RegExp(r'^([^()]+?)\.[a-zA-Z0-9]{2,5}(\s*\()'),
+            (m) => '${m.group(1)}${m.group(2)}',
+          )
+          .replaceFirst(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '')
+          .replaceAll('_', ' ')
+          .replaceFirst(
+            RegExp(r'\s*[-–]\s*DSC\d+.*$', caseSensitive: false),
+            '',
+          )
+          .trim();
+      if (cleaned.length >= 4) {
+        return cleaned.length > 220
+            ? '${cleaned.substring(0, 217).trimRight()}...'
+            : cleaned;
+      }
+    }
+    return '$placeName — Ảnh tư liệu xác minh #$index1';
+  }
+}
+
+class WandyPlaceCandidate {
+  final String placeId;
+  final String placeName;
+  final String? city;
+
+  const WandyPlaceCandidate({
+    required this.placeId,
+    required this.placeName,
+    this.city,
+  });
+
+  factory WandyPlaceCandidate.fromJson(Map<String, dynamic> json) {
+    return WandyPlaceCandidate(
+      placeId: ((json['place_id'] as String?) ?? (json['placeId'] as String?))
+              ?.trim() ??
+          '',
+      placeName: ((json['place_name'] as String?) ??
+                  (json['placeName'] as String?))
+              ?.trim() ??
+          '',
+      city: (json['city'] as String?)?.trim(),
+    );
+  }
+}
+
 class ChatMessage {
   final String id;
   final MessageRole role;
@@ -329,6 +551,13 @@ class ChatMessage {
   final WandyPlanningContext? planningContext;
   final List<WandyVideoItem> videos;
   final WandyVideoTrace? videoTrace;
+  // Optional POI verified photo fields (backward-compatible defaults)
+  final List<WandyPhotoItem> photos;
+  final String? photoStatus;
+  final String? photoPlaceId;
+  final String? photoPlaceName;
+  final List<WandyPlaceCandidate> placeCandidates;
+  final bool isLoadingPhotos;
 
   const ChatMessage({
     required this.id,
@@ -343,6 +572,12 @@ class ChatMessage {
     this.planningContext,
     this.videos = const [],
     this.videoTrace,
+    this.photos = const [],
+    this.photoStatus,
+    this.photoPlaceId,
+    this.photoPlaceName,
+    this.placeCandidates = const [],
+    this.isLoadingPhotos = false,
   });
 
   bool get isUser => role == MessageRole.user;
@@ -361,6 +596,12 @@ class ChatMessage {
     WandyPlanningContext? planningContext,
     List<WandyVideoItem>? videos,
     WandyVideoTrace? videoTrace,
+    List<WandyPhotoItem>? photos,
+    String? photoStatus,
+    String? photoPlaceId,
+    String? photoPlaceName,
+    List<WandyPlaceCandidate>? placeCandidates,
+    bool? isLoadingPhotos,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -375,6 +616,12 @@ class ChatMessage {
       planningContext: planningContext ?? this.planningContext,
       videos: videos ?? this.videos,
       videoTrace: videoTrace ?? this.videoTrace,
+      photos: photos ?? this.photos,
+      photoStatus: photoStatus ?? this.photoStatus,
+      photoPlaceId: photoPlaceId ?? this.photoPlaceId,
+      photoPlaceName: photoPlaceName ?? this.photoPlaceName,
+      placeCandidates: placeCandidates ?? this.placeCandidates,
+      isLoadingPhotos: isLoadingPhotos ?? this.isLoadingPhotos,
     );
   }
 }
@@ -410,6 +657,12 @@ class ChatResponse {
   final WandyPlanningContext? planningContext;
   final List<WandyVideoItem> videos;
   final WandyVideoTrace? videoTrace;
+  // Optional verified POI photo fields (backward-compatible defaults for older messages/servers)
+  final List<WandyPhotoItem> photos;
+  final String? photoStatus;
+  final String? photoPlaceId;
+  final String? photoPlaceName;
+  final List<WandyPlaceCandidate> placeCandidates;
 
   const ChatResponse({
     required this.reply,
@@ -421,12 +674,21 @@ class ChatResponse {
     this.planningContext,
     this.videos = const [],
     this.videoTrace,
+    this.photos = const [],
+    this.photoStatus,
+    this.photoPlaceId,
+    this.photoPlaceName,
+    this.placeCandidates = const [],
   });
 
   factory ChatResponse.fromJson(Map<String, dynamic> json) {
     final toolsList = json['tools_used'] as List<dynamic>? ?? [];
     final sourcesList = json['sources'] as List<dynamic>? ?? [];
     final videosList = json['videos'] as List<dynamic>? ?? [];
+    final photosList = json['photos'] as List<dynamic>? ?? [];
+    final candidatesList = json['place_candidates'] as List<dynamic>? ??
+        json['placeCandidates'] as List<dynamic>? ??
+        [];
     final status = RetrievalStatus.fromJsonValue(
       json['retrieval_status'] as String?,
     );
@@ -440,6 +702,17 @@ class ChatResponse {
         .map(WandyVideoItem.fromJson)
         .where((v) => v.url.isNotEmpty)
         .take(3)
+        .toList();
+    final parsedPhotos = photosList
+        .whereType<Map<String, dynamic>>()
+        .map(WandyPhotoItem.fromJson)
+        .where((p) => p.imageUrl.isNotEmpty && p.placeId.isNotEmpty)
+        .take(3)
+        .toList();
+    final parsedCandidates = candidatesList
+        .whereType<Map<String, dynamic>>()
+        .map(WandyPlaceCandidate.fromJson)
+        .where((c) => c.placeId.isNotEmpty && c.placeName.isNotEmpty)
         .toList();
 
     return ChatResponse(
@@ -456,6 +729,17 @@ class ChatResponse {
       videoTrace: rawVideoTrace is Map<String, dynamic>
           ? WandyVideoTrace.fromJson(rawVideoTrace)
           : null,
+      photos: parsedPhotos,
+      photoStatus: ((json['photo_status'] as String?) ??
+              (json['photoStatus'] as String?))
+          ?.trim(),
+      photoPlaceId: ((json['photo_place_id'] as String?) ??
+              (json['photoPlaceId'] as String?))
+          ?.trim(),
+      photoPlaceName: ((json['photo_place_name'] as String?) ??
+              (json['photoPlaceName'] as String?))
+          ?.trim(),
+      placeCandidates: parsedCandidates,
     );
   }
 }

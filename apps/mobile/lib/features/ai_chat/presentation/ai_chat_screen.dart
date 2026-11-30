@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,8 @@ import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
+import '../../map/data/place_model.dart';
+import '../../map/providers/map_provider.dart';
 import '../../places/data/navigation_service.dart';
 import '../../trips/data/trip_models.dart';
 import '../../trips/providers/trip_provider.dart';
@@ -77,6 +80,17 @@ TextSpan buildWandyFormattedTextSpan(String rawText, TextStyle baseStyle) {
 
   return TextSpan(style: baseStyle, children: children);
 }
+
+final wandyPhotoImageProviderBuilder =
+    Provider<ImageProvider Function(String url)>(
+  (ref) => (url) => CachedNetworkImageProvider(
+        url,
+        headers: const {
+          'User-Agent':
+              'GoMateMobile/1.0 (https://github.com/namnh102/wanderai) Flutter',
+        },
+      ),
+);
 
 class AiChatScreen extends ConsumerStatefulWidget {
   const AiChatScreen({super.key});
@@ -270,6 +284,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                             'Giá vé và giờ mở cửa theo nguồn nào?',
                           ),
                           _buildSuggestionChip(
+                            'Cho tôi xem ảnh ở đây',
+                          ),
+                          _buildSuggestionChip(
                             'Có video trải nghiệm ở đây không?',
                           ),
                         ],
@@ -458,6 +475,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         key: Key('ai_chat_message_text_${message.id}'),
                       ),
                     ),
+                  if (!isUser &&
+                      !message.isError &&
+                      (message.photos.isNotEmpty ||
+                          message.isLoadingPhotos ||
+                          message.photoStatus != null))
+                    _buildPoiPhotosSection(message, chatState, cs),
                   if (!isUser && !message.isError && message.videos.isNotEmpty)
                     _buildVideosSection(message, cs),
                   if (!isUser &&
@@ -763,6 +786,521 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  void _openPlaceDetail(String placeId) {
+    final normalized = placeId.trim();
+    if (normalized.isEmpty || !mounted) return;
+    context.push('/places/$normalized');
+  }
+
+  void _selectCandidatePlaceAndAskPhotos({
+    required String placeId,
+    required String placeName,
+  }) {
+    ref
+        .read(chatProvider.notifier)
+        .selectPlaceForChat(placeId, placeName: placeName);
+    ref.read(chatProvider.notifier).sendMessage('Cho tôi xem ảnh ở đây');
+  }
+
+  Future<void> _openPlacePickerForPhotoQuery() async {
+    final chosen = await showModalBottomSheet<PlaceModel>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => const _WandyPlacePickerSheet(),
+    );
+    if (!mounted || chosen == null) return;
+    _selectCandidatePlaceAndAskPhotos(
+      placeId: chosen.id,
+      placeName: chosen.name,
+    );
+  }
+
+  Widget _buildPoiPhotosSection(
+    ChatMessage message,
+    ChatState chatState,
+    ColorScheme cs,
+  ) {
+    final imageProviderBuilder = ref.watch(wandyPhotoImageProviderBuilder);
+    final items = message.photos.take(3).toList();
+    final targetPlaceId = message.photoPlaceId;
+    final status = message.photoStatus;
+
+    // 1. Place not yet identified -> let user pick a place first
+    if (status == 'needs_place_selection' && items.isEmpty) {
+      return Padding(
+        key: Key('wandy_photo_select_place_${message.id}'),
+        padding: const EdgeInsets.only(top: AppSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Divider(height: 12, thickness: 0.8, color: AppColors.border),
+            if (message.placeCandidates.isNotEmpty) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < message.placeCandidates.length; i++)
+                    ActionChip(
+                      key: Key('wandy_photo_candidate_${message.id}_$i'),
+                      avatar: const Icon(
+                        Icons.place_outlined,
+                        size: 14,
+                        color: AppColors.primary,
+                      ),
+                      label: Text(
+                        message.placeCandidates[i].city != null &&
+                                message.placeCandidates[i].city!.isNotEmpty
+                            ? '${message.placeCandidates[i].placeName} (${message.placeCandidates[i].city})'
+                            : message.placeCandidates[i].placeName,
+                        style: AppTypography.bodyS.copyWith(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      backgroundColor:
+                          AppColors.primaryContainer.withValues(alpha: 0.5),
+                      side: BorderSide(
+                        color: AppColors.primary.withValues(alpha: 0.35),
+                      ),
+                      onPressed: () => _selectCandidatePlaceAndAskPhotos(
+                        placeId: message.placeCandidates[i].placeId,
+                        placeName: message.placeCandidates[i].placeName,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+            OutlinedButton.icon(
+              key: Key('wandy_photo_open_place_picker_${message.id}'),
+              onPressed: _openPlacePickerForPhotoQuery,
+              style: OutlinedButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                side: BorderSide(
+                  color: AppColors.primary.withValues(alpha: 0.5),
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: const Icon(
+                Icons.search_rounded,
+                size: 15,
+                color: AppColors.primary,
+              ),
+              label: const Text(
+                'Chọn địa điểm',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 2. Async photo metadata loading -> text & Xem địa điểm action are immediately usable
+    if (message.isLoadingPhotos && items.isEmpty) {
+      return Padding(
+        key: Key('wandy_photo_loading_${message.id}'),
+        padding: const EdgeInsets.only(top: AppSpacing.sm),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppColors.background,
+            borderRadius: AppRadius.smRadius,
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.downloading_rounded,
+                size: 15,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Đang tải ảnh đã xác minh...',
+                  style: AppTypography.bodyS.copyWith(
+                    fontSize: 11.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+              if (targetPlaceId != null && targetPlaceId.isNotEmpty)
+                OutlinedButton.icon(
+                  key: Key('wandy_photo_loading_view_place_${message.id}'),
+                  onPressed: () => _openPlaceDetail(targetPlaceId),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(
+                    Icons.place_outlined,
+                    size: 13,
+                    color: AppColors.primary,
+                  ),
+                  label: const Text(
+                    'Xem địa điểm',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // 3. Empty verified photos state -> exact message + Xem địa điểm button
+    if (items.isEmpty) {
+      if (status != 'empty') return const SizedBox.shrink();
+      return Padding(
+        key: Key('wandy_photo_empty_${message.id}'),
+        padding: const EdgeInsets.only(top: AppSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Divider(height: 12, thickness: 0.8, color: AppColors.border),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: AppRadius.smRadius,
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.hide_image_outlined,
+                        size: 16,
+                        color: AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          kEmptyVerifiedPoiPhotosText,
+                          style: AppTypography.bodyS.copyWith(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (targetPlaceId != null && targetPlaceId.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        key: Key('wandy_photo_empty_view_place_${message.id}'),
+                        onPressed: () => _openPlaceDetail(targetPlaceId),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          side: BorderSide(
+                            color: AppColors.primary.withValues(alpha: 0.45),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.place_outlined,
+                          size: 13,
+                          color: AppColors.primary,
+                        ),
+                        label: const Text(
+                          'Xem địa điểm',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 4. Up to 3 verified photo cards (progressive loading + per-image fault isolation)
+    return Padding(
+      key: Key('wandy_photos_section_${message.id}'),
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Divider(height: 12, thickness: 0.8, color: AppColors.border),
+          Row(
+            children: [
+              const Icon(
+                Icons.photo_library_outlined,
+                size: 14,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                'Ảnh đã xác minh (${items.length})',
+                style: AppTypography.label.copyWith(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            Container(
+              key: Key('wandy_photo_card_${message.id}_$i'),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: AppRadius.smRadius,
+                border: Border.all(color: AppColors.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height: 148,
+                    width: double.infinity,
+                    child: Image(
+                      key: Key('wandy_photo_image_${message.id}_$i'),
+                      image: imageProviderBuilder(items[i].imageUrl),
+                      fit: BoxFit.cover,
+                      frameBuilder:
+                          (ctx, child, frame, wasSynchronouslyLoaded) {
+                        if (wasSynchronouslyLoaded || frame != null) {
+                          return child;
+                        }
+                        return Container(
+                          color: AppColors.surfaceContainer,
+                          alignment: Alignment.center,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.image_outlined,
+                                size: 16,
+                                color: AppColors.textSecondary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Đang tải ảnh...',
+                                style: AppTypography.bodyS.copyWith(
+                                  fontSize: 11.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                      errorBuilder: (ctx, error, stackTrace) {
+                        return Container(
+                          key: Key('wandy_photo_error_${message.id}_$i'),
+                          color: AppColors.surfaceContainer,
+                          padding: const EdgeInsets.all(8),
+                          alignment: Alignment.center,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.broken_image_outlined,
+                                size: 24,
+                                color: AppColors.textSecondary,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Không tải được ảnh này',
+                                style: AppTypography.bodyS.copyWith(
+                                  fontSize: 11,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          items[i].caption,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                            height: 1.3,
+                          ),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if ((items[i].artist != null &&
+                                items[i].artist!.isNotEmpty) ||
+                            (items[i].license != null &&
+                                items[i].license!.isNotEmpty)) ...[
+                          const SizedBox(height: 4),
+                          if (items[i].artist != null &&
+                              items[i].artist!.isNotEmpty)
+                            Text(
+                              'Tác giả: ${items[i].artist}',
+                              key: Key('wandy_photo_artist_${message.id}_$i'),
+                              style: AppTypography.bodyS.copyWith(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                                height: 1.3,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          if (items[i].license != null &&
+                              items[i].license!.isNotEmpty)
+                            Text(
+                              'Giấy phép: ${items[i].license}',
+                              key: Key('wandy_photo_license_${message.id}_$i'),
+                              style: AppTypography.bodyS.copyWith(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                                height: 1.3,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (items[i].sourceUrl.isNotEmpty)
+                              InkWell(
+                                key: Key('wandy_photo_source_${message.id}_$i'),
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: () =>
+                                    _launchSourceUrl(items[i].sourceUrl),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 3,
+                                    horizontal: 2,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.open_in_new,
+                                        size: 12,
+                                        color: AppColors.primary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          'Nguồn: ${items[i].sourceName}',
+                                          style: AppTypography.bodyS.copyWith(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.primary,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            OutlinedButton.icon(
+                              key: Key(
+                                'wandy_photo_view_place_${message.id}_$i',
+                              ),
+                              onPressed: () =>
+                                  _openPlaceDetail(items[i].placeId),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                side: BorderSide(
+                                  color:
+                                      AppColors.primary.withValues(alpha: 0.45),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.place_outlined,
+                                size: 12,
+                                color: AppColors.primary,
+                              ),
+                              label: const Text(
+                                'Xem địa điểm',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1244,6 +1782,179 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 : const Icon(Icons.send_rounded, size: 20, color: Colors.white),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _WandyPlacePickerSheet extends ConsumerStatefulWidget {
+  const _WandyPlacePickerSheet();
+
+  @override
+  ConsumerState<_WandyPlacePickerSheet> createState() =>
+      _WandyPlacePickerSheetState();
+}
+
+class _WandyPlacePickerSheetState
+    extends ConsumerState<_WandyPlacePickerSheet> {
+  final TextEditingController _searchController = TextEditingController();
+  List<PlaceModel> _places = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPlaces();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadPlaces([String? query]) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await ref.read(placeRepositoryProvider).getPlaces(
+            limit: 30,
+            search: (query != null && query.trim().isNotEmpty)
+                ? query.trim()
+                : null,
+            verifiedOnly: true,
+          );
+      if (!mounted) return;
+      setState(() {
+        _places = results;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Không thể tải danh sách địa điểm. Vui lòng thử lại.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      key: const Key('wandy_place_picker_sheet'),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.72,
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          MediaQuery.of(context).viewInsets.bottom + 16,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.place_outlined,
+                  color: AppColors.primary,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Chọn địa điểm để xem ảnh',
+                    style: AppTypography.h3,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('wandy_place_picker_search_input'),
+              controller: _searchController,
+              textInputAction: TextInputAction.search,
+              onSubmitted: _loadPlaces,
+              decoration: InputDecoration(
+                hintText: 'Tìm tên bảo tàng, quán ăn, điểm tham quan...',
+                prefixIcon: const Icon(Icons.search, size: 18),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.arrow_forward, size: 18),
+                  onPressed: () => _loadPlaces(_searchController.text),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Center(
+                          child: Text(
+                            _error!,
+                            style: AppTypography.bodyM.copyWith(
+                              color: AppColors.error,
+                            ),
+                          ),
+                        )
+                      : _places.isEmpty
+                          ? const Center(
+                              child: Text('Không tìm thấy địa điểm phù hợp.'),
+                            )
+                          : ListView.separated(
+                              itemCount: _places.length,
+                              separatorBuilder: (_, __) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (ctx, idx) {
+                                final p = _places[idx];
+                                return ListTile(
+                                  key: Key('wandy_place_picker_item_${p.id}'),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 2,
+                                  ),
+                                  leading: const Icon(
+                                    Icons.location_on_outlined,
+                                    color: AppColors.primary,
+                                  ),
+                                  title: Text(
+                                    p.name,
+                                    style: AppTypography.bodyM.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: p.destinationName != null
+                                      ? Text(
+                                          p.destinationName!,
+                                          style: AppTypography.bodyS.copyWith(
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        )
+                                      : null,
+                                  onTap: () => Navigator.of(ctx).pop(p),
+                                );
+                              },
+                            ),
+            ),
+          ],
+        ),
       ),
     );
   }
