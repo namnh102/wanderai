@@ -1000,4 +1000,39 @@ describe("YouTube Update Ingestion, Deduplication & POI Grounding Gate", () => {
       );
     }
   });
+
+  it("reports YOUTUBE_API_KEY configuration status for YouTube Data API v3 with Video đã chọn fallback", () => {
+    const missingSvc = new YoutubeService(
+      {} as unknown as PrismaService,
+      { get: () => "" } as unknown as ConfigService,
+    );
+    expect(missingSvc.getYoutubeDataApiConfigStatus()).toEqual({
+      provider: "youtube_data_api_v3",
+      configured: false,
+      missingConfig: ["YOUTUBE_API_KEY"],
+      fallbackLabel: "Video đã chọn",
+    });
+
+    const placeholderSvc = new YoutubeService(
+      {} as unknown as PrismaService,
+      { get: () => "your-youtube-api-key" } as unknown as ConfigService,
+    );
+    expect(placeholderSvc.getYoutubeDataApiConfigStatus().configured).toBe(
+      false,
+    );
+
+    const configuredSvc = new YoutubeService(
+      {} as unknown as PrismaService,
+      {
+        get: (k: string) =>
+          k === "YOUTUBE_API_KEY" ? "yt-data-api-v3-test-key-01" : "",
+      } as unknown as ConfigService,
+    );
+    expect(configuredSvc.getYoutubeDataApiConfigStatus()).toEqual({
+      provider: "youtube_data_api_v3",
+      configured: true,
+      missingConfig: [],
+      fallbackLabel: "Video đã chọn",
+    });
+  });
 });

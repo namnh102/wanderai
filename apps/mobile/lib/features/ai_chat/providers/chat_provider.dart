@@ -147,6 +147,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
         canPlanTrip: canPlan,
         sourceUserPrompt: trimmed,
         planningContext: resolvedPlanCtx,
+        videos: response.videos.take(3).toList(),
+        videoTrace: response.videoTrace,
       );
 
       state = state.copyWith(

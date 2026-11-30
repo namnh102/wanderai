@@ -181,6 +181,24 @@
             },
             "title": "Tools Used",
             "type": "array"
+          },
+          "video_trace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoSearchTrace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "videos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/VideoRecommendationItem"
+            },
+            "title": "Videos",
+            "type": "array"
           }
         },
         "required": [
@@ -1079,6 +1097,168 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VideoRecommendationItem": {
+        "properties": {
+          "badge_label": {
+            "title": "Badge Label",
+            "type": "string"
+          },
+          "channel_name": {
+            "title": "Channel Name",
+            "type": "string"
+          },
+          "is_fallback": {
+            "default": false,
+            "title": "Is Fallback",
+            "type": "boolean"
+          },
+          "open_button_label": {
+            "default": "Mở nguồn",
+            "title": "Open Button Label",
+            "type": "string"
+          },
+          "source_mode": {
+            "title": "Source Mode",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Id"
+          }
+        },
+        "required": [
+          "title",
+          "channel_name",
+          "url",
+          "source_mode",
+          "badge_label"
+        ],
+        "title": "VideoRecommendationItem",
+        "type": "object"
+      },
+      "VideoSearchTrace": {
+        "properties": {
+          "actual_query": {
+            "title": "Actual Query",
+            "type": "string"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "missing_config": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Config",
+            "type": "array"
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id"
+          },
+          "place_name": {
+            "title": "Place Name",
+            "type": "string"
+          },
+          "provider_response": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Response"
+          },
+          "search_mode": {
+            "title": "Search Mode",
+            "type": "string"
+          },
+          "tool_called": {
+            "title": "Tool Called",
+            "type": "string"
+          },
+          "urls_returned": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Urls Returned",
+            "type": "array"
+          },
+          "video_ids_returned": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Video Ids Returned",
+            "type": "array"
+          }
+        },
+        "required": [
+          "place_name",
+          "actual_query",
+          "tool_called",
+          "search_mode"
+        ],
+        "title": "VideoSearchTrace",
         "type": "object"
       }
     }
