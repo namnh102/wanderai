@@ -219,31 +219,82 @@ class PlaceSourceInfo {
       };
 }
 
+class PlaceImageAttribution {
+  final String url;
+  final String? fullUrl;
+  final String? commonsPageUrl;
+  final String? license;
+  final String? artist;
+  final String? title;
+
+  const PlaceImageAttribution({
+    required this.url,
+    this.fullUrl,
+    this.commonsPageUrl,
+    this.license,
+    this.artist,
+    this.title,
+  });
+
+  factory PlaceImageAttribution.fromJson(Map<String, dynamic> json) {
+    return PlaceImageAttribution(
+      url: (json['url'] as String?)?.trim() ?? '',
+      fullUrl: PlaceModel._nonBlank(json['fullUrl']),
+      commonsPageUrl: PlaceModel._nonBlank(json['commonsPageUrl']),
+      license: PlaceModel._nonBlank(json['license']),
+      artist: PlaceModel._nonBlank(json['artist']),
+      title: PlaceModel._nonBlank(json['title']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'url': url,
+        if (fullUrl != null) 'fullUrl': fullUrl,
+        if (commonsPageUrl != null) 'commonsPageUrl': commonsPageUrl,
+        if (license != null) 'license': license,
+        if (artist != null) 'artist': artist,
+        if (title != null) 'title': title,
+      };
+}
+
 /// Optional license & attribution metadata for curated Wikimedia/Wikipedia enrichment.
 class PlaceEnrichmentMeta {
   final String? descriptionSourceUrl;
   final String? descriptionLicense;
   final String? firstImageLicense;
   final String? firstImageArtist;
+  final List<PlaceImageAttribution> imageAttributions;
 
   const PlaceEnrichmentMeta({
     this.descriptionSourceUrl,
     this.descriptionLicense,
     this.firstImageLicense,
     this.firstImageArtist,
+    this.imageAttributions = const [],
   });
 
   factory PlaceEnrichmentMeta.fromJson(Map<String, dynamic> json) {
     final attrs = json['imageAttributions'];
-    Map<String, dynamic>? firstAttr;
-    if (attrs is List && attrs.isNotEmpty && attrs.first is Map) {
-      firstAttr = Map<String, dynamic>.from(attrs.first as Map);
-    }
+    final parsedAttrs = attrs is List
+        ? attrs
+            .whereType<Map>()
+            .map((m) =>
+                PlaceImageAttribution.fromJson(Map<String, dynamic>.from(m)))
+            .where((a) => a.url.isNotEmpty)
+            .toList()
+        : const <PlaceImageAttribution>[];
+    final firstAttr = parsedAttrs.isNotEmpty
+        ? parsedAttrs.first
+        : (attrs is List && attrs.isNotEmpty && attrs.first is Map
+            ? PlaceImageAttribution.fromJson(
+                Map<String, dynamic>.from(attrs.first as Map))
+            : null);
     return PlaceEnrichmentMeta(
       descriptionSourceUrl: json['descriptionSourceUrl'] as String?,
       descriptionLicense: json['descriptionLicense'] as String?,
-      firstImageLicense: firstAttr?['license'] as String?,
-      firstImageArtist: firstAttr?['artist'] as String?,
+      firstImageLicense: firstAttr?.license,
+      firstImageArtist: firstAttr?.artist,
+      imageAttributions: parsedAttrs,
     );
   }
 
@@ -252,7 +303,10 @@ class PlaceEnrichmentMeta {
           'descriptionSourceUrl': descriptionSourceUrl,
         if (descriptionLicense != null)
           'descriptionLicense': descriptionLicense,
-        if (firstImageLicense != null || firstImageArtist != null)
+        if (imageAttributions.isNotEmpty)
+          'imageAttributions':
+              imageAttributions.map((a) => a.toJson()).toList()
+        else if (firstImageLicense != null || firstImageArtist != null)
           'imageAttributions': [
             {
               if (firstImageLicense != null) 'license': firstImageLicense,

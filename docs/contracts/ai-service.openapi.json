@@ -128,6 +128,55 @@
             "title": "Can Plan Trip",
             "type": "boolean"
           },
+          "photo_place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Place Id"
+          },
+          "photo_place_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Place Name"
+          },
+          "photo_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Status"
+          },
+          "photos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PhotoRecommendationItem"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "place_candidates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlaceSelectionCandidate"
+            },
+            "title": "Place Candidates",
+            "type": "array"
+          },
           "planning_context": {
             "anyOf": [
               {
@@ -442,6 +491,44 @@
         "title": "MetadataDto",
         "type": "object"
       },
+      "PhotoRecommendationItem": {
+        "properties": {
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "place_id": {
+            "title": "Place Id",
+            "type": "string"
+          },
+          "place_name": {
+            "title": "Place Name",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_url",
+          "caption",
+          "source_name",
+          "source_url",
+          "place_id",
+          "place_name"
+        ],
+        "title": "PhotoRecommendationItem",
+        "type": "object"
+      },
       "PlaceRecommendationRequest": {
         "properties": {
           "destination": {
@@ -521,6 +608,35 @@
           "unsupported_user_features"
         ],
         "title": "PlaceRecommendationResponse",
+        "type": "object"
+      },
+      "PlaceSelectionCandidate": {
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "place_id": {
+            "title": "Place Id",
+            "type": "string"
+          },
+          "place_name": {
+            "title": "Place Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place_id",
+          "place_name"
+        ],
+        "title": "PlaceSelectionCandidate",
         "type": "object"
       },
       "PlanRequest": {
