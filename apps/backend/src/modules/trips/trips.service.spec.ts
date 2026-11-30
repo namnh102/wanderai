@@ -2280,7 +2280,7 @@ describe('TripsService & Trip DTO Validation', () => {
         placeId: baoTangId,
         estimatedCost: 0,
         costStatus: 'VERIFIED',
-        costBadgeVi: 'Đã tính vé trong ngày · Đã xác minh',
+        costBadgeVi: 'Cùng lượt tham quan · Đã xác minh',
         isVerifiedFree: true,
         costSourceVerified: true,
       });
@@ -2328,10 +2328,609 @@ describe('TripsService & Trip DTO Validation', () => {
         placeId: baoTangId,
         estimatedCost: 0,
         costStatus: 'VERIFIED',
-        costBadgeVi: 'Đã tính vé trong ngày · Đã xác minh',
+        costBadgeVi: 'Cùng lượt tham quan · Đã xác minh',
       });
       expect(savedRes.body.data.costSummaryText).toBe('Đã xác minh 80.000đ');
       expect(savedRes.body.data.costProvenanceBreakdown.verifiedPlaceCostTotal).toBe(80000);
+    });
+
+    it('PR #123 Case 1: mixed group (2 adults + 1 student === 1 student + 2 adults === 100.000đ VERIFIED across Preview -> Apply -> GET) and rejects generic/mismatched party counts with explicit missing basis', async () => {
+      const baoTangId = '8f2b5a69-1293-4efe-8fc5-3a74193edd0f';
+      const destId = 'd1111111-1111-4111-8111-111111111111';
+      const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
+
+      // 1A: "2 người lớn + 1 sinh viên" -> 100.000đ VERIFIED across Preview -> Apply -> GET
+      const tripResA = await request(app.getHttpServer())
+        .post('/trips')
+        .send({ title: 'Mixed 2A+1S', destinationId: destId })
+        .expect(201);
+      const tripIdA = tripResA.body.data.id as string;
+
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Bảo tàng đoàn hỗn hợp',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:30',
+                activity: 'Tham quan Bảo tàng Quảng Ninh',
+                place_id: baoTangId,
+                notes: 'Mang theo thẻ sinh viên.',
+                estimated_cost: 100000,
+              },
+            ],
+          },
+        ],
+      });
+
+      const prevA = await request(app.getHttpServer())
+        .post(`/trips/${tripIdA}/ai-plan`)
+        .send({
+          additionalPrompt: '2 người lớn + 1 sinh viên đi Hạ Long từ 9h đến 12h, ngân sách 500.000đ.',
+        })
+        .expect(201);
+
+      expect(prevA.body.data.preservedContext).toMatchObject({
+        partySize: 3,
+        partyDescription: '2 người lớn + 1 sinh viên',
+      });
+      expect(prevA.body.data.days[0].items[0]).toMatchObject({
+        placeId: baoTangId,
+        estimatedCost: 100000,
+        costStatus: 'VERIFIED',
+        costBadgeVi: 'Đã xác minh',
+      });
+      expect(prevA.body.data.days[0].items[0].notes).toContain(
+        '[Nguồn giá đã xác minh: 2 người lớn × 40.000đ/lượt + 1 sinh viên × 20.000đ/lượt = 100.000đ]',
+      );
+
+      // 1B: Reversed order "1 sinh viên + 2 người lớn" -> exact same partyContext, 100.000đ, and provenance note!
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Bảo tàng đảo thứ tự',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:30',
+                activity: 'Tham quan Bảo tàng Quảng Ninh',
+                place_id: baoTangId,
+                notes: 'Mang theo thẻ sinh viên.',
+                estimated_cost: 100000,
+              },
+            ],
+          },
+        ],
+      });
+
+      const prevB = await request(app.getHttpServer())
+        .post(`/trips/${tripIdA}/ai-plan`)
+        .send({
+          additionalPrompt: '1 sinh viên + 2 người lớn đi Hạ Long từ 9h đến 12h, ngân sách 500.000đ.',
+        })
+        .expect(201);
+
+      expect(prevB.body.data.preservedContext).toEqual(prevA.body.data.preservedContext);
+      expect(prevB.body.data.days[0].items[0].estimatedCost).toBe(100000);
+      expect(prevB.body.data.days[0].items[0].costStatus).toBe('VERIFIED');
+      expect(prevB.body.data.days[0].items[0].notes).toBe(prevA.body.data.days[0].items[0].notes);
+
+      // Apply & reopen on same tripIdA -> stays 100.000đ VERIFIED
+      const pItem = prevB.body.data.days[0].items[0];
+      await request(app.getHttpServer())
+        .post(`/trips/${tripIdA}/itinerary/bulk`)
+        .send({
+          replaceExisting: true,
+          days: [
+            {
+              dayNumber: 1,
+              title: 'Bảo tàng đảo thứ tự',
+              items: [
+                {
+                  orderIndex: 1,
+                  startTime: pItem.startTime,
+                  endTime: pItem.endTime,
+                  activity: pItem.activity,
+                  placeId: pItem.placeId,
+                  notes: pItem.notes,
+                  estimatedCost: pItem.estimatedCost,
+                },
+              ],
+            },
+          ],
+        })
+        .expect(201);
+      const reopenB = await request(app.getHttpServer()).get(`/trips/${tripIdA}`).expect(200);
+      expect(reopenB.body.data.itineraries[0].items[0]).toMatchObject({
+        placeId: baoTangId,
+        estimatedCost: 100000,
+        costStatus: 'VERIFIED',
+        costBadgeVi: 'Đã xác minh',
+      });
+      expect(reopenB.body.data.costSummaryText).toBe('Đã xác minh 100.000đ');
+
+      // 1C: Generic "3 người" and headcount mismatch "Đoàn 4 người gồm 2 người lớn và 1 sinh viên" -> NEVER VERIFIED, keeps missing basis note
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: '3 người chưa rõ hạng',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:30',
+                activity: 'Bảo tàng Quảng Ninh',
+                place_id: baoTangId,
+                estimated_cost: 120000,
+              },
+            ],
+          },
+        ],
+      });
+      const prev3Generic = await request(app.getHttpServer())
+        .post(`/trips/${tripIdA}/ai-plan`)
+        .send({ additionalPrompt: '3 người đi Hạ Long từ 9h đến 12h.' })
+        .expect(201);
+      expect(prev3Generic.body.data.days[0].items[0].costStatus).toBe('ESTIMATED');
+      expect(prev3Generic.body.data.days[0].items[0].notes).toContain(
+        '[Chưa đủ căn cứ xác minh giá vé: chỉ nêu 3 người, chưa rõ hạng vé từng người]',
+      );
+
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: '4 người lệch tổng',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:30',
+                activity: 'Bảo tàng Quảng Ninh',
+                place_id: baoTangId,
+                estimated_cost: 80000,
+              },
+            ],
+          },
+        ],
+      });
+      const prevMismatch = await request(app.getHttpServer())
+        .post(`/trips/${tripIdA}/ai-plan`)
+        .send({
+          partySize: 4,
+          additionalPrompt: 'Đoàn 4 người gồm 2 người lớn và 1 sinh viên đi Hạ Long.',
+        })
+        .expect(201);
+      expect(prevMismatch.body.data.days[0].items[0].costStatus).toBe('ESTIMATED');
+      expect(prevMismatch.body.data.days[0].items[0].costSourceVerified).toBe(false);
+      expect(prevMismatch.body.data.days[0].items[0].notes).toContain(
+        'còn 1 người chưa rõ hạng vé',
+      );
+    });
+
+    it('PR #123 Case 2: per-entry SINGLE_POI keeps Bảo tàng -> Tháp Đồng Hồ -> Bảo tàng return visit unverified (never inferring free 0đ from placeId + day)', async () => {
+      const baoTangId = '8f2b5a69-1293-4efe-8fc5-3a74193edd0f';
+      const thapDongHoId = '65562a67-84ff-44a0-990d-31917a2a9bd0';
+      const destId = 'd1111111-1111-4111-8111-111111111111';
+      const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
+
+      const tripRes = await request(app.getHttpServer())
+        .post('/trips')
+        .send({ title: 'Per-entry reentry check', destinationId: destId })
+        .expect(201);
+      const tripId = tripRes.body.data.id as string;
+
+      // Return visit with null (from planner_party_pricing) AND return visit with 0đ + misleading AI note
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Rời bảo tàng rồi quay lại',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:15',
+                activity: 'Bảo tàng Quảng Ninh lượt sáng',
+                place_id: baoTangId,
+                estimated_cost: 80000,
+              },
+              {
+                order_index: 2,
+                start_time: '10:45',
+                end_time: '12:00',
+                activity: 'Tham quan Tháp Đồng Hồ',
+                place_id: thapDongHoId,
+                estimated_cost: null,
+              },
+              {
+                order_index: 3,
+                start_time: '14:00',
+                end_time: '15:30',
+                activity: 'Quay lại Bảo tàng Quảng Ninh buổi chiều',
+                place_id: baoTangId,
+                notes: '[Nguồn giá đã xác minh: Đã gồm trong vé tham quan trong ngày (0đ)]',
+                estimated_cost: 0,
+              },
+            ],
+          },
+        ],
+      });
+
+      const prevRes = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt: '2 người lớn đi Hạ Long sáng và chiều.',
+          partySize: 2,
+          partyDescription: '2 người lớn',
+        })
+        .expect(201);
+
+      const pItems = prevRes.body.data.days[0].items;
+      expect(pItems[0]).toMatchObject({
+        placeId: baoTangId,
+        estimatedCost: 80000,
+        costStatus: 'VERIFIED',
+      });
+      expect(pItems[1]).toMatchObject({
+        placeId: thapDongHoId,
+        estimatedCost: null,
+        costStatus: 'UNKNOWN',
+      });
+      // Slot 3 MUST NOT be VERIFIED free! Forged marker stripped, unverified re-entry note attached
+      expect(pItems[2]).toMatchObject({
+        placeId: baoTangId,
+        estimatedCost: 0,
+        costStatus: 'ESTIMATED',
+        costBadgeVi: 'Tạm tính',
+        isVerifiedFree: false,
+        costSourceVerified: false,
+      });
+      expect(pItems[2].notes).not.toContain('Nguồn giá đã xác minh');
+      expect(pItems[2].notes).toContain('Chưa xác minh điều kiện tái vào cửa');
+
+      // Apply & reopen on same tripId -> slot 3 stays ESTIMATED (synchronized with Preview!)
+      await request(app.getHttpServer())
+        .post(`/trips/${tripId}/itinerary/bulk`)
+        .send({
+          replaceExisting: true,
+          days: prevRes.body.data.days.map((d: any) => ({
+            dayNumber: d.dayNumber,
+            title: d.title,
+            items: d.items.map((it: any) => ({
+              orderIndex: it.orderIndex,
+              startTime: it.startTime,
+              endTime: it.endTime,
+              activity: it.activity,
+              placeId: it.placeId ?? undefined,
+              notes: it.notes ?? undefined,
+              estimatedCost: it.estimatedCost ?? undefined,
+            })),
+          })),
+        })
+        .expect(201);
+      const reopenRes = await request(app.getHttpServer()).get(`/trips/${tripId}`).expect(200);
+      expect(reopenRes.body.data.itineraries[0].items[2]).toMatchObject({
+        placeId: baoTangId,
+        estimatedCost: 0,
+        costStatus: 'ESTIMATED',
+        isVerifiedFree: false,
+        costSourceVerified: false,
+      });
+    });
+
+    it('PR #123 Case 3: synchronizes route-ticket classification across Preview and Saved (valid covering route vs missing ticket vs wrong route, AI notes strictly explanatory)', async () => {
+      const vinhHaLongId = 'ade2140c-7945-4044-b99a-b1a028edce9e';
+      const dongThienCungId = '9a979427-a0bb-421d-b75f-2a6ee79b120b';
+      const hangDauGoId = '9fbcb0b4-27bc-4482-a8e3-8be6e3c72677';
+      const destId = 'd1111111-1111-4111-8111-111111111111';
+      const now = new Date('2026-11-30T00:00:00.000Z');
+      const rawStore = inMemoryPrisma as unknown as {
+        places: Map<string, Record<string, unknown>>;
+        placeSources: Array<Record<string, unknown>>;
+      };
+      for (const p of [
+        { id: vinhHaLongId, name: 'Vịnh Hạ Long', openingHours: 'Mo-Su 06:30-18:30' },
+        { id: dongThienCungId, name: 'Động Thiên Cung', openingHours: 'Mo-Su 07:30-17:00' },
+        { id: hangDauGoId, name: 'Hang Đầu Gỗ', openingHours: 'Mo-Su 07:30-17:00' },
+      ]) {
+        rawStore.places.set(p.id, {
+          id: p.id,
+          destinationId: destId,
+          categoryId: 'c4444444-4444-4444-8444-444444444444',
+          name: p.name,
+          openingHours: p.openingHours,
+          deletedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        rawStore.placeSources.push({
+          id: `ps-route-${p.id}`,
+          placeId: p.id,
+          sourceName: 'osm',
+          sourceId: `node/${p.id.slice(0, 6)}`,
+          rawName: p.name,
+          confidenceScore: 1.0,
+          rawData: { tags: { name: p.name } },
+          createdAt: now,
+        });
+      }
+
+      const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
+      const tripRes = await request(app.getHttpServer())
+        .post('/trips')
+        .send({ title: 'Route Ticket Sync Test', destinationId: destId })
+        .expect(201);
+      const tripId = tripRes.body.data.id as string;
+
+      // 3A: Valid covering route (VHL1) -> Preview & Saved BOTH verify "Đã gồm trong vé tuyến · Đã xác minh"
+      // EVEN when saved item 2 & 3 have plain explanation notes without any special marker!
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Tuyến 1 Vịnh Hạ Long',
+            items: [
+              {
+                order_index: 1,
+                start_time: '08:00',
+                end_time: '09:15',
+                activity: 'Xuất bến tham quan Vịnh Hạ Long Tuyến 1',
+                place_id: vinhHaLongId,
+                notes: 'Đi tàu buổi sáng.',
+                estimated_cost: 500000,
+              },
+              {
+                order_index: 2,
+                start_time: '09:30',
+                end_time: '10:30',
+                activity: 'Tham quan Động Thiên Cung',
+                place_id: dongThienCungId,
+                notes: 'Ngắm nhũ đá tự nhiên.',
+                estimated_cost: 0,
+              },
+              {
+                order_index: 3,
+                start_time: '10:45',
+                end_time: '11:45',
+                activity: 'Tham quan Hang Đầu Gỗ',
+                place_id: hangDauGoId,
+                notes: 'Hang động cổ kính.',
+                estimated_cost: 0,
+              },
+            ],
+          },
+        ],
+      });
+
+      const prevValid = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt: '2 người lớn đi Vịnh Hạ Long Tuyến 1.',
+          partySize: 2,
+          partyDescription: '2 người lớn',
+        })
+        .expect(201);
+
+      expect(
+        prevValid.body.data.days[0].items.map((x: any) => [x.estimatedCost, x.costStatus, x.costBadgeVi]),
+      ).toEqual([
+        [500000, 'VERIFIED', 'Đã xác minh'],
+        [0, 'VERIFIED', 'Đã gồm trong vé tuyến · Đã xác minh'],
+        [0, 'VERIFIED', 'Đã gồm trong vé tuyến · Đã xác minh'],
+      ]);
+
+      // Save with plain AI explanation notes on stops 2 & 3 (proving GET /trips/:id derives coverage from item 1's ticket, not item 2/3 notes!)
+      await request(app.getHttpServer())
+        .post(`/trips/${tripId}/itinerary/bulk`)
+        .send({
+          replaceExisting: true,
+          days: [
+            {
+              dayNumber: 1,
+              title: 'Tuyến 1 Vịnh Hạ Long',
+              items: [
+                {
+                  orderIndex: 1,
+                  startTime: '08:00',
+                  endTime: '09:15',
+                  activity: 'Xuất bến tham quan Vịnh Hạ Long Tuyến 1',
+                  placeId: vinhHaLongId,
+                  notes: prevValid.body.data.days[0].items[0].notes,
+                  estimatedCost: 500000,
+                },
+                {
+                  orderIndex: 2,
+                  startTime: '09:30',
+                  endTime: '10:30',
+                  activity: 'Tham quan Động Thiên Cung',
+                  placeId: dongThienCungId,
+                  notes: 'Ngắm nhũ đá tự nhiên (ghi chú giải thích thông thường).',
+                  estimatedCost: 0,
+                },
+                {
+                  orderIndex: 3,
+                  startTime: '10:45',
+                  endTime: '11:45',
+                  activity: 'Tham quan Hang Đầu Gỗ',
+                  placeId: hangDauGoId,
+                  estimatedCost: 0,
+                },
+              ],
+            },
+          ],
+        })
+        .expect(201);
+      const savedValid = await request(app.getHttpServer()).get(`/trips/${tripId}`).expect(200);
+      expect(
+        savedValid.body.data.itineraries[0].items.map((x: any) => [x.estimatedCost, x.costStatus, x.costBadgeVi]),
+      ).toEqual([
+        [500000, 'VERIFIED', 'Đã xác minh'],
+        [0, 'VERIFIED', 'Đã gồm trong vé tuyến · Đã xác minh'],
+        [0, 'VERIFIED', 'Đã gồm trong vé tuyến · Đã xác minh'],
+      ]);
+
+      // 3B: Missing route ticket (even if AI note claims "Đã gồm trong vé tuyến VHL1") -> BOTH Preview & Saved return ESTIMATED!
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Thiếu vé tuyến',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:30',
+                activity: 'Tham quan Động Thiên Cung',
+                place_id: dongThienCungId,
+                notes: 'Đã gồm trong vé tuyến. [Nguồn giá đã xác minh: Đã gồm trong vé tuyến VHL1 (0đ)]',
+                estimated_cost: 0,
+              },
+            ],
+          },
+        ],
+      });
+      const prevMissing = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({ additionalPrompt: '2 người lớn đi Động Thiên Cung.', partySize: 2, partyDescription: '2 người lớn' })
+        .expect(201);
+      expect(prevMissing.body.data.days[0].items[0]).toMatchObject({
+        estimatedCost: 0,
+        costStatus: 'ESTIMATED',
+        costBadgeVi: 'Tạm tính',
+        isVerifiedFree: false,
+      });
+
+      await request(app.getHttpServer())
+        .post(`/trips/${tripId}/itinerary/bulk`)
+        .send({
+          replaceExisting: true,
+          days: [
+            {
+              dayNumber: 1,
+              title: 'Thiếu vé tuyến',
+              items: [
+                {
+                  orderIndex: 1,
+                  startTime: '09:00',
+                  endTime: '10:30',
+                  activity: 'Tham quan Động Thiên Cung',
+                  placeId: dongThienCungId,
+                  notes: 'Đã gồm trong vé tuyến. [Nguồn giá đã xác minh: Đã gồm trong vé tuyến VHL1 (0đ)]',
+                  estimatedCost: 0,
+                },
+              ],
+            },
+          ],
+        })
+        .expect(201);
+      const savedMissing = await request(app.getHttpServer()).get(`/trips/${tripId}`).expect(200);
+      expect(savedMissing.body.data.itineraries[0].items[0]).toMatchObject({
+        estimatedCost: 0,
+        costStatus: 'ESTIMATED',
+        costBadgeVi: 'Tạm tính',
+        isVerifiedFree: false,
+      });
+      expect(savedMissing.body.data.itineraries[0].items[0].notes).toBe('Đã gồm trong vé tuyến.');
+
+      // 3C: Wrong route ticket (Tuyến 2 Sửng Sốt 500.000đ AND Tuyến 3 Cửa Vạn 400.000đ) -> item 1 VERIFIED, Động Thiên Cung 0đ ESTIMATED in BOTH Preview & Saved!
+      for (const wrongCase of [
+        { routeActivity: 'Tham quan Vịnh Hạ Long Tuyến 2 (Sửng Sốt - Ti Tốp)', cost: 500000 },
+        { routeActivity: 'Tham quan Vịnh Hạ Long Tuyến 3 (Cửa Vạn)', cost: 400000 },
+      ]) {
+        aiProxy.planWithTripContext.mockResolvedValueOnce({
+          destination: 'Hạ Long',
+          total_days: 1,
+          days: [
+            {
+              day_number: 1,
+              title: 'Vé tuyến khác',
+              items: [
+                {
+                  order_index: 1,
+                  start_time: '08:00',
+                  end_time: '09:30',
+                  activity: wrongCase.routeActivity,
+                  place_id: vinhHaLongId,
+                  notes: 'Đã gồm vé tuyến VHL1 cho Động Thiên Cung.',
+                  estimated_cost: wrongCase.cost,
+                },
+                {
+                  order_index: 2,
+                  start_time: '10:00',
+                  end_time: '11:00',
+                  activity: 'Tham quan Động Thiên Cung',
+                  place_id: dongThienCungId,
+                  notes: '[Nguồn giá đã xác minh: Đã gồm trong vé tuyến VHL1 (0đ)]',
+                  estimated_cost: 0,
+                },
+              ],
+            },
+          ],
+        });
+        const prevWrong = await request(app.getHttpServer())
+          .post(`/trips/${tripId}/ai-plan`)
+          .send({ additionalPrompt: '2 người lớn đi Vịnh Hạ Long.', partySize: 2, partyDescription: '2 người lớn' })
+          .expect(201);
+        expect(prevWrong.body.data.days[0].items[0]).toMatchObject({
+          estimatedCost: wrongCase.cost,
+          costStatus: 'VERIFIED',
+        });
+        expect(prevWrong.body.data.days[0].items[1]).toMatchObject({
+          estimatedCost: 0,
+          costStatus: 'ESTIMATED',
+          costBadgeVi: 'Tạm tính',
+          isVerifiedFree: false,
+        });
+
+        await request(app.getHttpServer())
+          .post(`/trips/${tripId}/itinerary/bulk`)
+          .send({
+            replaceExisting: true,
+            days: prevWrong.body.data.days.map((d: any) => ({
+              dayNumber: d.dayNumber,
+              title: d.title,
+              items: d.items.map((it: any) => ({
+                orderIndex: it.orderIndex,
+                startTime: it.startTime,
+                endTime: it.endTime,
+                activity: it.activity,
+                placeId: it.placeId,
+                notes: it.notes,
+                estimatedCost: it.estimatedCost,
+              })),
+            })),
+          })
+          .expect(201);
+        const savedWrong = await request(app.getHttpServer()).get(`/trips/${tripId}`).expect(200);
+        expect(savedWrong.body.data.itineraries[0].items[0].costStatus).toBe('VERIFIED');
+        expect(savedWrong.body.data.itineraries[0].items[1]).toMatchObject({
+          estimatedCost: 0,
+          costStatus: 'ESTIMATED',
+          costBadgeVi: 'Tạm tính',
+          isVerifiedFree: false,
+        });
+      }
     });
   });
 });

@@ -986,12 +986,21 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             }
             final metaLabel =
                 timeRange != null ? '$timeRange • $costLabel' : costLabel;
-            final verifiedNoteMatch = item.notes == null
-                ? null
-                : RegExp(r'\[Nguồn giá đã xác minh:\s*([^\]]+)\]',
-                        caseSensitive: false)
-                    .firstMatch(item.notes!);
+            final verifiedNoteMatch =
+                (item.effectiveCostStatus != 'VERIFIED' || item.notes == null)
+                    ? null
+                    : RegExp(r'\[Nguồn giá đã xác minh:\s*([^\]]+)\]',
+                            caseSensitive: false)
+                        .firstMatch(item.notes!);
             final verifiedPriceBasis = verifiedNoteMatch?.group(1)?.trim();
+            final unverifiedBasisMatch =
+                (item.effectiveCostStatus == 'VERIFIED' || item.notes == null)
+                    ? null
+                    : RegExp(
+                            r'\[(?:Chưa đủ căn cứ xác minh giá vé|Chưa xác minh điều kiện tái vào cửa):\s*([^\]]+)\]',
+                            caseSensitive: false)
+                        .firstMatch(item.notes!);
+            final unverifiedPriceBasis = unverifiedBasisMatch?.group(1)?.trim();
 
             return Container(
               key: hasViolation
@@ -1063,6 +1072,20 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                               color: cs.primary,
+                            ),
+                          ),
+                        ],
+                        if (unverifiedPriceBasis != null &&
+                            unverifiedPriceBasis.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Lưu ý giá: $unverifiedPriceBasis',
+                            key: Key(
+                                'ai_preview_item_unverified_basis_${day.dayNumber}_${item.orderIndex}'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.orange.shade900,
                             ),
                           ),
                         ],

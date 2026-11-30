@@ -262,20 +262,16 @@ def extract_planning_request_context(message: str, reply: str = "") -> tuple[boo
 
     lower = msg.lower()
 
-    # 1. Party size & description (e.g., "Hai người lớn", "3 người")
-    party_size: Optional[int] = None
-    party_description: Optional[str] = None
-    m_party_num = re.search(r"\b(\d{1,2})\s*(người\s*lớn|người|khách|bạn)\b", lower)
-    if m_party_num:
-        party_size = int(m_party_num.group(1))
-        party_description = f"{party_size} {m_party_num.group(2).strip()}"
-    else:
-        for word, val in _VN_WORD_NUMBERS.items():
-            m_word = re.search(rf"\b{word}\s+(người\s*lớn|người|khách)\b", lower)
-            if m_word:
-                party_size = val
-                party_description = f"{val} {m_word.group(1).strip()}"
-                break
+    # 1. Party size & description (supports mixed groups like "2 người lớn + 1 sinh viên" order-independently)
+    from app.services.planner_party_pricing import parse_party_composition_from_text
+
+    party_comp = parse_party_composition_from_text(msg)
+    party_size: Optional[int] = (
+        party_comp.total_size if party_comp.has_any_party_mention else None
+    )
+    party_description: Optional[str] = (
+        party_comp.canonical_description if party_comp.has_any_party_mention else None
+    )
 
     # 2. Time window (e.g., "từ 8h đến 12h", "từ 08:30 đến 12:00")
     time_start: Optional[str] = None

@@ -1364,10 +1364,10 @@ void main() {
                   'placeId': '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
                   'placeName': 'Bảo tàng Quảng Ninh',
                   'notes':
-                      'Tiếp tục tham quan. [Nguồn giá đã xác minh: Đã gồm trong vé tham quan trong ngày (0đ)]',
+                      'Tiếp tục tham quan. [Nguồn giá đã xác minh: Cùng lượt tham quan (0đ)]',
                   'estimatedCost': 0,
                   'costStatus': 'VERIFIED',
-                  'costBadgeVi': 'Đã tính vé trong ngày · Đã xác minh',
+                  'costBadgeVi': 'Cùng lượt tham quan · Đã xác minh',
                 },
               ],
             },
@@ -1404,7 +1404,7 @@ void main() {
         );
         expect(
           find.textContaining(
-            '10:30 - 11:30 • 0đ · Đã tính vé trong ngày · Đã xác minh',
+            '10:30 - 11:30 • 0đ · Cùng lượt tham quan · Đã xác minh',
           ),
           findsOneWidget,
         );

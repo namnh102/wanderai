@@ -23,12 +23,12 @@ import {
 } from './itinerary-constraints.util';
 import {
   attachVerifiedProvenanceNote,
-  classifyPreviewItemCostProvenance,
-  classifySavedItemCostProvenance,
+  classifyItineraryDayItemsCostProvenance,
   CostProvenanceBreakdown,
   formatCostProvenanceSummaryVi,
   parseTravelerAudienceContext,
   PlaceProvenanceSourceRow,
+  stripVerifiedProvenanceMarkers,
 } from './c4-cost-provenance.util';
 
 const UUID_LIKE_RE =
@@ -229,17 +229,23 @@ export class TripsService {
     let knownCostTotal = 0;
 
     const enrichedItineraries = itinerariesList.map((day) => {
-      const chargedGroups = new Set<string>();
-      const enrichedItems = (day.items ?? []).map((item) => {
-        const classified = classifySavedItemCostProvenance({
+      const dayItems = day.items ?? [];
+      const dayClassifications = classifyItineraryDayItemsCostProvenance({
+        mode: 'SAVED',
+        items: dayItems.map((item) => ({
           estimatedCost: item.estimatedCost,
-          placeId: item.placeId,
+          resolvedPlaceId: item.placeId,
           notes: item.notes,
+          activity: item.activity,
+          startTime: item.startTime,
+          endTime: item.endTime,
           placeSources: item.placeId
             ? (sourcesByPlaceId.get(item.placeId) ?? [])
             : null,
-          chargedTicketGroupsInDay: chargedGroups,
-        });
+        })),
+      });
+      const enrichedItems = dayItems.map((item, idx) => {
+        const classified = dayClassifications[idx];
         if (classified.costStatus === 'UNKNOWN') {
           unknownCostItemCount += 1;
         } else {
@@ -256,8 +262,15 @@ export class TripsService {
             unverifiedAiEstimatedItemCount += 1;
           }
         }
+        const sanitizedNotes =
+          classified.costStatus === 'VERIFIED'
+            ? item.notes
+            : typeof item.notes === 'string'
+              ? stripVerifiedProvenanceMarkers(item.notes) || null
+              : item.notes;
         return {
           ...item,
+          notes: sanitizedNotes,
           costStatus: classified.costStatus,
           costBadgeVi: classified.costBadgeVi,
           isVerifiedFree: classified.isVerifiedFree,
@@ -816,43 +829,11 @@ export class TripsService {
     if (!rawPrompt || !rawPrompt.trim()) return out;
 
     const lower = rawPrompt.trim().toLowerCase();
-    const wordMap: Record<string, number> = {
-      một: 1,
-      mot: 1,
-      hai: 2,
-      ba: 3,
-      bốn: 4,
-      bon: 4,
-      tư: 4,
-      năm: 5,
-      nam: 5,
-      sáu: 6,
-      sau: 6,
-      bảy: 7,
-      tám: 8,
-      chín: 9,
-      mười: 10,
-    };
-
-    const numParty = lower.match(
-      /\b(\d{1,2})\s*(người\s*cao\s*tuổi|người\s*lớn|sinh\s*viên|học\s*viên|học\s*sinh|trẻ\s*em|người|khách|bạn)\b/,
-    );
-    if (numParty) {
-      out.partySize = Number(numParty[1]);
-      out.partyDescription = `${out.partySize} ${numParty[2].replace(/\s+/g, ' ').trim()}`;
-    } else {
-      for (const [w, n] of Object.entries(wordMap)) {
-        const re = new RegExp(
-          `\\b${w}\\s+(người\\s*cao\\s*tuổi|người\\s*lớn|sinh\\s*viên|học\\s*viên|học\\s*sinh|trẻ\\s*em|người|khách)\\b`,
-          'i',
-        );
-        const m = lower.match(re);
-        if (m) {
-          out.partySize = n;
-          out.partyDescription = `${n} ${m[1].replace(/\s+/g, ' ').trim()}`;
-          break;
-        }
-      }
+    const parsedParty = parseTravelerAudienceContext({ rawPrompt });
+    if (parsedParty.hasAnyPartyMention) {
+      out.partySize = parsedParty.partySize;
+      out.partyDescription =
+        parsedParty.canonicalPartyDescription ?? `${parsedParty.partySize} người`;
     }
 
     const timeMatch = lower.match(
@@ -924,8 +905,16 @@ export class TripsService {
     if (days > 14) days = 14;
 
     const extracted = this._extractPromptConstraints(customOptions?.additionalPrompt);
-    const effectivePartySize = customOptions?.partySize ?? extracted.partySize;
+    const audienceContext = parseTravelerAudienceContext({
+      partySize: customOptions?.partySize ?? null,
+      partyDescription: customOptions?.partyDescription ?? null,
+      rawPrompt: customOptions?.additionalPrompt ?? null,
+    });
+    const effectivePartySize = audienceContext.hasAnyPartyMention
+      ? audienceContext.partySize
+      : (customOptions?.partySize ?? extracted.partySize);
     const effectivePartyDescription =
+      audienceContext.canonicalPartyDescription ||
       customOptions?.partyDescription?.trim() ||
       extracted.partyDescription ||
       (effectivePartySize ? `${effectivePartySize} người` : undefined);
@@ -1001,12 +990,6 @@ export class TripsService {
     const nestjsPlaceResolutionMs =
       Math.round((performance.now() - tPlaceResStart) * 100) / 100;
 
-    const audienceContext = parseTravelerAudienceContext({
-      partySize: effectivePartySize ?? null,
-      partyDescription: customOptions?.partyDescription ?? extracted.partyDescription ?? null,
-      rawPrompt: customOptions?.additionalPrompt ?? null,
-    });
-
     // Deterministic cost & schedule validation without coercing null/missing prices to 0
     let knownCostTotal = 0;
     let verifiedPlaceCostTotal = 0;
@@ -1026,9 +1009,8 @@ export class TripsService {
             : dayIdx + 1;
       let dayCost = 0;
       let dayUnknownCostCount = 0;
-      const chargedTicketGroupsInDay = new Set<string>();
 
-      const items = (Array.isArray(day?.items) ? day.items : []).map(
+      const preparedRawItems = (Array.isArray(day?.items) ? day.items : []).map(
         (item: any, itemIdx: number) => {
           totalItemsCount += 1;
           const rawCost =
@@ -1059,35 +1041,6 @@ export class TripsService {
             }
           }
 
-          const classified = classifyPreviewItemCostProvenance({
-            estimatedCost,
-            resolvedPlaceId,
-            placeSources: resolvedPlaceId
-              ? (placeSourcesById.get(resolvedPlaceId) ?? [])
-              : null,
-            audienceContext,
-            chargedTicketGroupsInDay,
-          });
-
-          if (classified.costStatus === 'VERIFIED' && estimatedCost !== null) {
-            verifiedPlaceCostTotal += estimatedCost;
-            verifiedPlaceCostItemCount += 1;
-            if (classified.isVerifiedFree) {
-              verifiedFreeItemCount += 1;
-            }
-          } else if (
-            classified.costStatus === 'ESTIMATED' &&
-            estimatedCost !== null
-          ) {
-            unverifiedAiEstimatedCostTotal += estimatedCost;
-            unverifiedAiEstimatedItemCount += 1;
-          }
-
-          const effectiveNotes = attachVerifiedProvenanceNote(
-            item?.notes,
-            classified.provenanceNoteTag,
-          );
-
           const startTime =
             typeof (item?.start_time ?? item?.startTime) === 'string' &&
             (item.start_time ?? item.startTime).trim().length > 0
@@ -1098,27 +1051,80 @@ export class TripsService {
             (item.end_time ?? item.endTime).trim().length > 0
               ? (item.end_time ?? item.endTime).trim()
               : undefined;
+          const activity = item?.activity || `Hoạt động ${itemIdx + 1}`;
 
           return {
-            orderIndex: item?.order_index ?? item?.orderIndex ?? itemIdx + 1,
+            item,
+            itemIdx,
+            estimatedCost,
+            resolvedPlaceId,
+            rawPlaceName,
             startTime,
             endTime,
-            activity: item?.activity || `Hoạt động ${itemIdx + 1}`,
-            placeId: resolvedPlaceId,
-            placeName:
-              (resolvedPlaceId ? placesById.get(resolvedPlaceId)?.name : undefined) ??
-              rawPlaceName,
-            notes: effectiveNotes,
-            estimatedCost,
-            costStatus: classified.costStatus,
-            costBadgeVi: classified.costBadgeVi,
-            isVerifiedFree: classified.isVerifiedFree,
-            costSourceVerified: classified.costSourceVerified,
-            verifiedSourceUrl: classified.verifiedSourceUrl,
-            transportMode: item?.transport_mode ?? item?.transportMode,
+            activity,
           };
         },
       );
+
+      const dayClassifications = classifyItineraryDayItemsCostProvenance({
+        mode: 'PREVIEW',
+        items: preparedRawItems.map((entry) => ({
+          estimatedCost: entry.estimatedCost,
+          resolvedPlaceId: entry.resolvedPlaceId,
+          placeSources: entry.resolvedPlaceId
+            ? (placeSourcesById.get(entry.resolvedPlaceId) ?? [])
+            : null,
+          activity: entry.activity,
+          startTime: entry.startTime,
+          endTime: entry.endTime,
+          notes: entry.item?.notes,
+        })),
+        previewAudienceContext: audienceContext,
+        rawPrompt: customOptions?.additionalPrompt ?? null,
+      });
+
+      const items = preparedRawItems.map((entry, idx) => {
+        const classified = dayClassifications[idx];
+        if (classified.costStatus === 'VERIFIED' && entry.estimatedCost !== null) {
+          verifiedPlaceCostTotal += entry.estimatedCost;
+          verifiedPlaceCostItemCount += 1;
+          if (classified.isVerifiedFree) {
+            verifiedFreeItemCount += 1;
+          }
+        } else if (
+          classified.costStatus === 'ESTIMATED' &&
+          entry.estimatedCost !== null
+        ) {
+          unverifiedAiEstimatedCostTotal += entry.estimatedCost;
+          unverifiedAiEstimatedItemCount += 1;
+        }
+
+        const effectiveNotes = attachVerifiedProvenanceNote(
+          entry.item?.notes,
+          classified.provenanceNoteTag,
+        );
+
+        return {
+          orderIndex:
+            entry.item?.order_index ?? entry.item?.orderIndex ?? entry.itemIdx + 1,
+          startTime: entry.startTime,
+          endTime: entry.endTime,
+          activity: entry.activity,
+          placeId: entry.resolvedPlaceId,
+          placeName:
+            (entry.resolvedPlaceId
+              ? placesById.get(entry.resolvedPlaceId)?.name
+              : undefined) ?? entry.rawPlaceName,
+          notes: effectiveNotes,
+          estimatedCost: entry.estimatedCost,
+          costStatus: classified.costStatus,
+          costBadgeVi: classified.costBadgeVi,
+          isVerifiedFree: classified.isVerifiedFree,
+          costSourceVerified: classified.costSourceVerified,
+          verifiedSourceUrl: classified.verifiedSourceUrl,
+          transportMode: entry.item?.transport_mode ?? entry.item?.transportMode,
+        };
+      });
 
       knownCostTotal += dayCost;
       totalUnknownCostItems += dayUnknownCostCount;

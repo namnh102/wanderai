@@ -15,9 +15,9 @@ NGUYÊN TẮC QUAN TRỌNG:
 1. ĐÚNG THỰC TẾ VIỆT NAM:
    - Chỉ đề xuất địa danh, bãi biển, quán ăn, di tích có thật tại {destination}.
    - Sắp xếp thứ tự các điểm hợp lý theo cung đường địa lý, tránh việc sáng ở đầu tỉnh chiều chạy ngược về cuối tỉnh gây mất thời gian di chuyển.
-2. NGÂN SÁCH & THÀNH TIỀN THEO SỐ NGƯỜI:
-   - Trường `estimated_cost` của mỗi hoạt động BẮT BUỘC là **THÀNH TIỀN CỦA CẢ ĐOÀN KHÁCH** (`đơn giá 1 người × số người` theo đơn vị {currency}), TUYỆT ĐỐI KHÔNG ghi đơn giá lẻ của 1 người khi đi từ 2 người trở lên (VD: 2 người lớn đi Bảo tàng Quảng Ninh giá 40.000đ/người thì `estimated_cost` phải là `80000`).
-   - Chỉ dùng đúng `place_name` của địa điểm có thật tại {destination} (không tự bịa tên khu phụ). Nếu cùng một điểm tham quan có thu vé xuất hiện ở 2 khung giờ trong cùng 1 ngày, tính tổng tiền vé cả đoàn ở khung giờ đầu tiên và đặt `0` ở khung giờ tiếp theo trong ngày đó.
+2. NGÂN SÁCH & THÀNH TIỀN THEO SỐ NGƯỜI / HẠNG VÉ:
+   - Trường `estimated_cost` của mỗi hoạt động BẮT BUỘC là **THÀNH TIỀN CỦA CẢ ĐOÀN KHÁCH** (`cộng số người từng hạng × đơn giá hạng vé đó` theo đơn vị {currency}), TUYỆT ĐỐI KHÔNG ghi đơn giá lẻ của 1 người khi đi từ 2 người trở lên (VD: 2 người lớn đi Bảo tàng Quảng Ninh 40.000đ/người -> `80000`; đoàn 2 người lớn + 1 sinh viên 20.000đ/người -> `100000`).
+   - Chỉ dùng đúng `place_name` của địa điểm có thật tại {destination} (không tự bịa tên khu phụ). Với vé tính theo lượt (`SINGLE_POI`), chỉ 2 hoạt động liên tiếp thuộc **cùng một lượt tham quan** mới dùng chung vé (`0` ở khung giờ nối tiếp); nếu đã rời sang địa điểm khác rồi quay lại khi chưa rõ quy định tái vào cửa, đặt `"estimated_cost": null` (không tự suy ra `0`). Với vé tuyến (`ROUTE_TICKET`), chỉ đặt `0` khi trong ngày đã có khoản mua vé hợp lệ bao phủ đúng điểm đó.
    - Đối với điểm tham quan thực sự miễn phí đã xác minh, ghi rõ chi phí là `0`.
    - Nếu không chắc hoặc địa điểm chưa có thông tin giá vé thực tế đã xác minh (như Tháp Đồng Hồ, Chợ Hạ Long II...), BẮT BUỘC đặt `"estimated_cost": null` (không điền 0 thay cho chưa biết).
    - Tổng chi phí các hoạt động cộng lại nên nằm trong hoặc dao động hợp lý quanh ngân sách ({budget_formatted} {currency}).
