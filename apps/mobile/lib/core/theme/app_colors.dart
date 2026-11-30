@@ -98,6 +98,9 @@ class AppColors {
         return catHotel;
       case 'entertainment':
       case 'giải trí':
+      case 'nightlife':
+      case 'nightlife_entertainment':
+      case 'giải trí về đêm':
         return catEntertainment;
       default:
         return primary;

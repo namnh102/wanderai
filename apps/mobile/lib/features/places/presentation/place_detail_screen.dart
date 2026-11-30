@@ -56,6 +56,9 @@ String placeCategoryLabel(String category) {
       return 'Cà phê';
     case 'entertainment':
       return 'Giải trí';
+    case 'nightlife':
+    case 'nightlife_entertainment':
+      return 'Giải trí về đêm';
     case 'culture':
       return 'Văn hóa';
     case 'nature':
@@ -88,6 +91,9 @@ IconData placeCategoryIcon(String? category) {
       return Icons.store;
     case 'cafe':
       return Icons.local_cafe;
+    case 'nightlife':
+    case 'nightlife_entertainment':
+      return Icons.nightlife;
     default:
       return Icons.place;
   }

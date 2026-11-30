@@ -393,7 +393,14 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             0,
             (acc, d) => acc + d.effectiveUnknownCostCount,
           );
+    final totalPlanItems =
+        plan.days.fold<int>(0, (acc, d) => acc + d.items.length);
+    final isAllUnknownCosts = plan.budgetAnalysis.costStatus == 'ALL_UNKNOWN' ||
+        (totalPlanItems > 0 &&
+            unknownCostCount >= totalPlanItems &&
+            plan.budgetAnalysis.knownCostTotal == 0);
     final hasUnknownCosts = unknownCostCount > 0;
+    final previewCurrency = plan.budgetAnalysis.currency;
     final canShowSurplus = !hasUnknownCosts &&
         plan.budgetAnalysis.hasSufficientBudgetBasis &&
         plan.budgetAnalysis.variance != null &&
@@ -528,13 +535,23 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                             TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                       ),
                       Text(
-                        '${hasUnknownCosts ? plan.budgetAnalysis.knownCostTotal : plan.budgetAnalysis.estimatedCost} ${plan.budgetAnalysis.currency}',
+                        isAllUnknownCosts
+                            ? 'Chưa biết giá'
+                            : formatVndCurrencyAmount(
+                                hasUnknownCosts
+                                    ? plan.budgetAnalysis.knownCostTotal
+                                    : plan.budgetAnalysis.estimatedCost,
+                                previewCurrency,
+                              ),
+                        key: const Key('ai_plan_known_or_estimated_cost_text'),
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
                           color: plan.budgetAnalysis.isOverBudget
                               ? cs.error
-                              : cs.primary,
+                              : (isAllUnknownCosts
+                                  ? Colors.orange.shade900
+                                  : cs.primary),
                         ),
                       ),
                       if (hasUnknownCosts) ...[
@@ -559,7 +576,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          'Ngân sách: ${plan.budgetAnalysis.totalBudget} ${plan.budgetAnalysis.currency}',
+                          'Ngân sách: ${formatVndCurrencyAmount(plan.budgetAnalysis.totalBudget!, previewCurrency)}',
+                          key: const Key('ai_plan_total_budget_text'),
                           textAlign: TextAlign.end,
                           style: TextStyle(
                               fontSize: 12, color: cs.onSurfaceVariant),
@@ -567,10 +585,10 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         Text(
                           plan.budgetAnalysis.isOverBudget
                               ? (hasUnknownCosts
-                                  ? 'Vượt ít nhất $overBudgetAmount VND'
-                                  : 'Vượt $overBudgetAmount VND')
+                                  ? 'Vượt ít nhất ${formatVndCurrencyAmount(overBudgetAmount, previewCurrency)}'
+                                  : 'Vượt ${formatVndCurrencyAmount(overBudgetAmount, previewCurrency)}')
                               : (canShowSurplus
-                                  ? 'Còn dư ${plan.budgetAnalysis.variance} VND'
+                                  ? 'Còn dư ${formatVndCurrencyAmount(plan.budgetAnalysis.variance!, previewCurrency)}'
                                   : 'Chưa đủ căn cứ tính tiền dư'),
                           key: const Key('ai_plan_budget_status_text'),
                           textAlign: TextAlign.end,
@@ -769,7 +787,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         return previewEntries[index];
                       }
                       final day = plan.days[index - previewEntries.length];
-                      return _buildAiPreviewDayCard(day, cs);
+                      return _buildAiPreviewDayCard(day, cs, previewCurrency);
                     },
                   ),
                 ),
@@ -870,8 +888,15 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     return '$dd/$mm/${date.year}';
   }
 
-  Widget _buildAiPreviewDayCard(AiPlanDayModel day, ColorScheme cs) {
+  Widget _buildAiPreviewDayCard(
+    AiPlanDayModel day,
+    ColorScheme cs,
+    String currency,
+  ) {
     final dayUnknownCount = day.effectiveUnknownCostCount;
+    final allDayItemsUnknown = day.items.isNotEmpty &&
+        dayUnknownCount >= day.items.length &&
+        day.dayCost == 0;
     final parsedIso = day.normalizedIsoDate != null
         ? DateTime.tryParse(day.normalizedIsoDate!)
         : null;
@@ -917,13 +942,17 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  dayUnknownCount > 0
-                      ? 'Đã biết: ${day.dayCost} VND • $dayUnknownCount mục chưa biết'
-                      : '${day.dayCost} VND',
+                  allDayItemsUnknown
+                      ? 'Chưa biết giá'
+                      : (dayUnknownCount > 0
+                          ? 'Đã biết: ${formatVndCurrencyAmount(day.dayCost, currency)} • $dayUnknownCount mục chưa biết'
+                          : formatVndCurrencyAmount(day.dayCost, currency)),
                   textAlign: TextAlign.end,
                   style: TextStyle(
                       fontSize: 12,
-                      color: cs.primary,
+                      color: allDayItemsUnknown
+                          ? Colors.orange.shade900
+                          : cs.primary,
                       fontWeight: FontWeight.bold),
                 ),
               ),
@@ -940,11 +969,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             } else if (item.effectiveCostStatus == 'VERIFIED') {
               costLabel = item.estimatedCost == 0
                   ? '0đ · Miễn phí (Đã xác minh)'
-                  : '${formatDotVndAmount(item.estimatedCost!)}đ · Đã xác minh';
+                  : '${formatVndCurrencyAmount(item.estimatedCost!, currency)} · Đã xác minh';
             } else if (item.effectiveCostStatus == 'ESTIMATED') {
-              costLabel = '${formatDotVndAmount(item.estimatedCost!)}đ · Tạm tính';
+              costLabel =
+                  '${formatVndCurrencyAmount(item.estimatedCost!, currency)} · Tạm tính';
             } else {
-              costLabel = '${item.estimatedCost} VND';
+              costLabel = formatVndCurrencyAmount(item.estimatedCost!, currency);
             }
             final metaLabel =
                 timeRange != null ? '$timeRange • $costLabel' : costLabel;
@@ -1103,6 +1133,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     }
 
     final trip = state.trip!;
+    final viewerUserId = ref.watch(currentTripViewerIdProvider);
+    final isOwner = viewerUserId == null || viewerUserId.isEmpty
+        ? true
+        : trip.userId == viewerUserId;
+    final canMutateItineraryItems = trip.status != 'CANCELLED';
     final entries = _flattenItineraries(trip.itineraries);
 
     return Scaffold(
@@ -1119,23 +1154,27 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             tooltip: 'Nhóm đồng hành',
             onPressed: () => context.push('/groups?tripId=${trip.id}'),
           ),
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Chỉnh sửa',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => TripFormScreen(existingTrip: trip),
-                ),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline),
-            tooltip: 'Xóa chuyến đi',
-            onPressed: _handleDelete,
-          ),
+          if (isOwner) ...[
+            IconButton(
+              key: const Key('trip_detail_edit_button'),
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Chỉnh sửa',
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => TripFormScreen(existingTrip: trip),
+                  ),
+                );
+              },
+            ),
+            IconButton(
+              key: const Key('trip_detail_delete_button'),
+              icon: const Icon(Icons.delete_outline),
+              tooltip: 'Xóa chuyến đi',
+              onPressed: _handleDelete,
+            ),
+          ],
         ],
       ),
       body: CustomScrollView(
@@ -1188,7 +1227,10 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                 child: _buildInfoColumn(
                                   'Ngân sách',
                                   trip.totalBudget != null
-                                      ? '${trip.totalBudget} ${trip.currency}'
+                                      ? formatVndCurrencyAmount(
+                                          trip.totalBudget!,
+                                          trip.currency,
+                                        )
                                       : 'Chưa đặt',
                                   Icons.payments_outlined,
                                   cs,
@@ -1234,10 +1276,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // AI Planning Action Card
-                  Card(
-                    elevation: 0,
-                    color: cs.primaryContainer.withValues(alpha: 0.15),
+                  // AI Planning Action Card (Owner-only: bulkSaveItinerary requires trip.userId == userId)
+                  if (isOwner && trip.status != 'CANCELLED') ...[
+                    Card(
+                      key: const Key('trip_ai_planner_card'),
+                      elevation: 0,
+                      color: cs.primaryContainer.withValues(alpha: 0.15),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
                       side:
@@ -1421,7 +1465,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 16),
+                    const SizedBox(height: 16),
+                  ],
 
                   // Itinerary Header
                   Row(
@@ -1433,8 +1478,9 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                               fontSize: 17, fontWeight: FontWeight.bold),
                         ),
                       ),
-                      if (!_isReordering)
+                      if (!_isReordering && canMutateItineraryItems)
                         TextButton.icon(
+                          key: const Key('trip_add_activity_header_button'),
                           onPressed: () => _showAddItineraryDialog(1),
                           icon: const Icon(Icons.add, size: 18),
                           label: const Text('Thêm hoạt động'),
@@ -1462,7 +1508,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         ),
                       ),
                     ),
-                  if (!_isReordering &&
+                  if (isOwner &&
+                      !_isReordering &&
                       trip.status != 'CANCELLED' &&
                       trip.itineraries.any((d) => d.items.length >= 2))
                     Align(
@@ -1600,11 +1647,16 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                   final entry = entries[index];
                   switch (entry) {
                     case _DayHeaderEntry(:final day):
-                      return _buildDayHeader(day, cs);
+                      return _buildDayHeader(day, cs, canMutateItineraryItems);
                     case _EmptyDayEntry():
                       return _buildEmptyDayCard(cs);
                     case _DayItemEntry(:final item, :final isLastInDay):
-                      return _buildLazyItemCard(item, cs, isLastInDay);
+                      return _buildLazyItemCard(
+                        item,
+                        cs,
+                        isLastInDay,
+                        canMutateItineraryItems,
+                      );
                   }
                 },
               ),
@@ -1617,7 +1669,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               AppSpacing.xl,
             ),
             sliver: SliverToBoxAdapter(
-              child: TripMembersAndInvitesCard(trip: trip),
+              child: TripMembersAndInvitesCard(trip: trip, isOwner: isOwner),
             ),
           ),
         ],
@@ -1650,7 +1702,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     );
   }
 
-  Widget _buildDayHeader(ItineraryModel day, ColorScheme cs) {
+  Widget _buildDayHeader(
+    ItineraryModel day,
+    ColorScheme cs,
+    bool canMutateItineraryItems,
+  ) {
     final borderColor = cs.outlineVariant.withValues(alpha: 0.5);
     final formattedTitle = _formatConsistentDayTitle(day.dayNumber, day.title);
     final formattedDate = _formatConsistentDayDateVi(day.date);
@@ -1692,14 +1748,15 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               ],
             ),
           ),
-          TextButton(
-            onPressed: () => _showAddItineraryDialog(day.dayNumber),
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
+          if (canMutateItineraryItems)
+            TextButton(
+              onPressed: () => _showAddItineraryDialog(day.dayNumber),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+              ),
+              child: const Text('+ Hoạt động', style: TextStyle(fontSize: 12)),
             ),
-            child: const Text('+ Hoạt động', style: TextStyle(fontSize: 12)),
-          ),
         ],
       ),
     );
@@ -1858,6 +1915,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     ItineraryItemModel item,
     ColorScheme cs,
     bool isLastInDay,
+    bool canMutateItineraryItems,
   ) {
     final borderColor = cs.outlineVariant.withValues(alpha: 0.5);
     final radius = isLastInDay
@@ -1877,12 +1935,16 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         color: cs.surface,
         borderRadius: radius,
         clipBehavior: Clip.antiAlias,
-        child: _buildItineraryItemRow(item, cs),
+        child: _buildItineraryItemRow(item, cs, canMutateItineraryItems),
       ),
     );
   }
 
-  Widget _buildItineraryItemRow(ItineraryItemModel item, ColorScheme cs) {
+  Widget _buildItineraryItemRow(
+    ItineraryItemModel item,
+    ColorScheme cs,
+    bool canMutateItineraryItems,
+  ) {
     final timeRange = formatItineraryTimeRange(item.startTime, item.endTime);
     return ListTile(
       key: Key('trip_itinerary_item_${item.id}'),
@@ -1948,7 +2010,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         : 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ · Đã xác minh')
                     : item.costStatus == 'ESTIMATED'
                         ? 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ · Tạm tính'
-                        : 'Chi phí: ${item.estimatedCost} VND',
+                        : 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ',
             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
           ),
           if (item.notes != null && item.notes!.isNotEmpty)
@@ -1958,25 +2020,27 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             ),
         ],
       ),
-      trailing: IconButton(
-        icon: const Icon(Icons.delete_outline, size: 20),
-        tooltip: 'Xóa hoạt động',
-        onPressed: () async {
-          final ok = await ref
-              .read(tripDetailProvider.notifier)
-              .deleteItineraryItem(widget.tripId, item.id);
-          if (!ok && mounted) {
-            final err = ref.read(tripDetailProvider).errorMessage ??
-                'Không thể xóa hoạt động khỏi lịch trình';
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                key: const Key('trip_itinerary_error_snackbar'),
-                content: Text(err),
-              ),
-            );
-          }
-        },
-      ),
+      trailing: canMutateItineraryItems
+          ? IconButton(
+              icon: const Icon(Icons.delete_outline, size: 20),
+              tooltip: 'Xóa hoạt động',
+              onPressed: () async {
+                final ok = await ref
+                    .read(tripDetailProvider.notifier)
+                    .deleteItineraryItem(widget.tripId, item.id);
+                if (!ok && mounted) {
+                  final err = ref.read(tripDetailProvider).errorMessage ??
+                      'Không thể xóa hoạt động khỏi lịch trình';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      key: const Key('trip_itinerary_error_snackbar'),
+                      content: Text(err),
+                    ),
+                  );
+                }
+              },
+            )
+          : null,
     );
   }
 }

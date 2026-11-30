@@ -12,6 +12,72 @@ import '../../trips/providers/trip_provider.dart';
 import '../data/chat_models.dart';
 import '../providers/chat_provider.dart';
 
+/// Parses lightweight Markdown (`**bold**`, `### headings`, and leading `* `/` - ` bullets)
+/// into a styled [TextSpan] tree without stripping plain content or breaking source chips.
+TextSpan buildWandyFormattedTextSpan(String rawText, TextStyle baseStyle) {
+  if (rawText.isEmpty) {
+    return TextSpan(text: '', style: baseStyle);
+  }
+
+  final boldRegex = RegExp(r'\*\*(.+?)\*\*');
+  final headingRegex = RegExp(r'^\s*#{1,4}\s+(.+)$');
+  final bulletRegex = RegExp(r'^(\s*)[\*\-]\s+(.*)$');
+
+  List<InlineSpan> parseInlineBold(String text, TextStyle lineStyle) {
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in boldRegex.allMatches(text)) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: text.substring(cursor, match.start)));
+      }
+      final boldContent = match.group(1) ?? '';
+      spans.add(
+        TextSpan(
+          text: boldContent,
+          style: lineStyle.copyWith(fontWeight: FontWeight.w700),
+        ),
+      );
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor)));
+    }
+    if (spans.isEmpty) {
+      spans.add(TextSpan(text: text));
+    }
+    return spans;
+  }
+
+  final lines = rawText.split('\n');
+  final children = <InlineSpan>[];
+
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i];
+    final headingMatch = headingRegex.firstMatch(line);
+    if (headingMatch != null) {
+      final headingText = headingMatch.group(1) ?? '';
+      final headingStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
+      children.add(
+        TextSpan(
+          style: headingStyle,
+          children: parseInlineBold(headingText, headingStyle),
+        ),
+      );
+    } else {
+      final bulletMatch = bulletRegex.firstMatch(line);
+      final normalizedLine = bulletMatch != null
+          ? '${bulletMatch.group(1) ?? ''}• ${bulletMatch.group(2) ?? ''}'
+          : line;
+      children.addAll(parseInlineBold(normalizedLine, baseStyle));
+    }
+    if (i < lines.length - 1) {
+      children.add(const TextSpan(text: '\n'));
+    }
+  }
+
+  return TextSpan(style: baseStyle, children: children);
+}
+
 class AiChatScreen extends ConsumerStatefulWidget {
   const AiChatScreen({super.key});
 
@@ -366,14 +432,29 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SelectableText(
-                    message.content,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 1.45,
-                      color: isUser ? AppColors.onPrimary : AppColors.textPrimary,
+                  if (isUser)
+                    SelectableText(
+                      message.content,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.45,
+                        color: AppColors.onPrimary,
+                      ),
+                    )
+                  else
+                    SelectionArea(
+                      child: Text.rich(
+                        buildWandyFormattedTextSpan(
+                          message.content,
+                          const TextStyle(
+                            fontSize: 14,
+                            height: 1.45,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        key: Key('ai_chat_message_text_${message.id}'),
+                      ),
                     ),
-                  ),
                   if (!isUser &&
                       !message.isError &&
                       message.retrievalStatus == RetrievalStatus.ok &&
@@ -501,6 +582,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         return Consumer(
           builder: (ctx, sheetRef, _) {
             final tripState = sheetRef.watch(tripListProvider);
+            final viewerId = sheetRef.watch(currentTripViewerIdProvider);
+            final selectableTrips = (viewerId == null || viewerId.isEmpty)
+                ? tripState.trips
+                : tripState.trips
+                    .where((t) => t.userId == viewerId)
+                    .toList();
             return ConstrainedBox(
               key: const Key('wandy_trip_picker_sheet'),
               constraints: BoxConstraints(
@@ -544,14 +631,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         padding: EdgeInsets.symmetric(vertical: 28),
                         child: Center(child: CircularProgressIndicator()),
                       )
-                    else if (tripState.trips.isEmpty)
+                    else if (selectableTrips.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 20),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const Text(
-                              'Bạn chưa có chuyến đi nào. Hãy tạo chuyến đi mới để lập lịch trình.',
+                              'Bạn chưa có chuyến đi nào do bạn làm chủ chuyến. Hãy tạo chuyến đi mới để lập lịch trình.',
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 12),
@@ -570,13 +657,16 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       Flexible(
                         child: ListView.separated(
                           shrinkWrap: true,
-                          itemCount: tripState.trips.length,
+                          itemCount: selectableTrips.length,
                           separatorBuilder: (_, __) => const Divider(height: 1),
                           itemBuilder: (_, idx) {
-                            final t = tripState.trips[idx];
+                            final t = selectableTrips[idx];
                             final destLabel = t.destinationName ?? '';
                             final budgetLabel = t.totalBudget != null
-                                ? '${t.totalBudget} ${t.currency}'
+                                ? formatVndCurrencyAmount(
+                                    t.totalBudget!,
+                                    t.currency,
+                                  )
                                 : 'Chưa đặt ngân sách';
                             return ListTile(
                               key: Key('wandy_trip_option_${t.id}'),

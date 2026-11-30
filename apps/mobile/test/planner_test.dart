@@ -309,8 +309,8 @@ void main() {
       expect(find.text('Lịch trình từ Wandy AI'), findsOneWidget);
       expect(find.text('Lich trinh 2 ngay kham pha Da Nang cuc chat cung Wandy.'), findsOneWidget);
       expect(find.text('Chi phí ước tính:'), findsOneWidget);
-      expect(find.text('1500000 VND'), findsOneWidget);
-      expect(find.text('Còn dư 500000 VND'), findsOneWidget);
+      expect(find.text('1.500.000đ'), findsOneWidget);
+      expect(find.text('Còn dư 500.000đ'), findsOneWidget);
 
       // Overwrite warning is visible because trip already had 1 day
       expect(
@@ -483,7 +483,7 @@ void main() {
 
         // Shows known cost + unknown item count, and NEVER claims "Còn dư ..."
         expect(find.text('Chi phí đã biết:'), findsOneWidget);
-        expect(find.text('60000 VND'), findsOneWidget);
+        expect(find.text('60.000đ'), findsOneWidget);
         expect(find.text('Thiếu giá: 2 mục (chưa biết)'), findsOneWidget);
         expect(find.text('Chưa đủ căn cứ tính tiền dư'), findsOneWidget);
         expect(find.textContaining('Còn dư'), findsNothing);
@@ -491,7 +491,7 @@ void main() {
         // Displays BOTH startTime and endTime plus "Chưa biết giá"
         expect(find.text('08:30 - 10:00 • Chưa biết giá'), findsOneWidget);
         expect(find.text('10:30 - 12:00 • Chưa biết giá'), findsOneWidget);
-        expect(find.text('14:00 - 15:30 • 60000 VND'), findsOneWidget);
+        expect(find.text('14:00 - 15:30 • 60.000đ'), findsOneWidget);
 
         // Verify bulk payload preserves placeId and null estimatedCost
         final bulkJson = fakeRepo.fakePlan.toBulkSaveRequest().toJson();
@@ -660,8 +660,8 @@ void main() {
           find.byKey(const Key('ai_preview_item_violation_1_2')),
           findsOneWidget,
         );
-        expect(find.text('09:00 - 11:00 • 60000 VND'), findsOneWidget);
-        expect(find.text('10:30 - 12:00 • 100000 VND'), findsOneWidget);
+        expect(find.text('09:00 - 11:00 • 60.000đ'), findsOneWidget);
+        expect(find.text('10:30 - 12:00 • 100.000đ'), findsOneWidget);
 
         // Attempting Apply gets rejected -> SnackBar shown & old itinerary remains intact!
         await tester.tap(find.text('Áp dụng vào chuyến đi'));
@@ -1261,8 +1261,8 @@ void main() {
 
         // Minimum overrun is clearly shown, surplus is never claimed, and C4 Apply remains enabled
         expect(find.text('Chi phí đã biết:'), findsOneWidget);
-        expect(find.text('580000 VND'), findsOneWidget);
-        expect(find.text('Vượt ít nhất 80000 VND'), findsOneWidget);
+        expect(find.text('580.000đ'), findsOneWidget);
+        expect(find.text('Vượt ít nhất 80.000đ'), findsOneWidget);
         expect(
           find.text(
             'Đã xác minh 580.000đ · 1 khoản chưa biết giá (vượt ngân sách ít nhất 80.000đ)',

@@ -315,6 +315,9 @@ IconData _categoryIcon(String category) {
       return Icons.local_cafe;
     case 'entertainment':
       return Icons.celebration;
+    case 'nightlife':
+    case 'nightlife_entertainment':
+      return Icons.nightlife;
     default:
       return Icons.place;
   }
@@ -352,6 +355,9 @@ String categoryLabel(String category) {
       return 'Cà phê';
     case 'entertainment':
       return 'Giải trí';
+    case 'nightlife':
+    case 'nightlife_entertainment':
+      return 'Giải trí về đêm';
     case 'culture':
       return 'Văn hóa';
     case 'nature':
