@@ -277,8 +277,8 @@ async def create_plan(
         trip_id = req.trip_id
         req_win_start = _normalize_optional_str(req.time_window_start)
         req_win_end = _normalize_optional_str(req.time_window_end)
-        context_place_id = _normalize_optional_str(req.context_place_id)
-        context_place_name = _normalize_optional_str(req.context_place_name)
+        context_place_id = _normalize_optional_str(req.focused_poi_uuid)
+        context_place_name = _normalize_optional_str(req.focused_poi_name)
     else:
         destination = req.destination
         days = req.days
@@ -513,7 +513,6 @@ async def create_plan(
                         start_time=_normalize_optional_str(itm.get("start_time", itm.get("time"))),
                         end_time=_normalize_optional_str(itm.get("end_time")),
                         activity=str(itm.get("activity", itm.get("name", "")) or f"Hoạt động {item_idx + 1}"),
-                        place_id=_normalize_optional_str(itm.get("place_id", itm.get("placeId"))),
                         place_name=_normalize_optional_str(itm.get("place_name", itm.get("address"))),
                         notes=_normalize_optional_str(itm.get("notes", itm.get("tip"))),
                         estimated_cost=item_cost,

@@ -591,8 +591,8 @@ def test_luong_b_seq75_planner_endpoint_filters_time_window_before_cost_and_422_
             "notes": "Số người: 2 người lớn + 1 sinh viên | Khung giờ bắt buộc trong ngày: 09:00 - 10:30",
             "time_window_start": "09:00",
             "time_window_end": "10:30",
-            "context_place_id": "8f2b5a69-1293-4efe-8fc5-3a74193edd0f",
-            "context_place_name": "Bảo tàng Quảng Ninh",
+            "focused_poi_uuid": "8f2b5a69-1293-4efe-8fc5-3a74193edd0f",
+            "focused_poi_name": "Bảo tàng Quảng Ninh",
         },
     )
     assert res_ok.status_code == 200
@@ -604,7 +604,6 @@ def test_luong_b_seq75_planner_endpoint_filters_time_window_before_cost_and_422_
     assert only_item["order_index"] == 1
     assert only_item["start_time"] == "09:00"
     assert only_item["end_time"] == "10:30"
-    assert only_item["place_id"] == "8f2b5a69-1293-4efe-8fc5-3a74193edd0f"
     assert only_item["place_name"] == "Bảo tàng Quảng Ninh"
     assert only_item["estimated_cost"] == 100000
     assert body["days"][0]["day_cost"] == 100000

@@ -399,17 +399,6 @@
             "title": "Order Index",
             "type": "integer"
           },
-          "place_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Place Id"
-          },
           "place_name": {
             "anyOf": [
               {
@@ -1083,28 +1072,6 @@
             ],
             "title": "Budget"
           },
-          "context_place_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Context Place Id"
-          },
-          "context_place_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Context Place Name"
-          },
           "currency": {
             "default": "VND",
             "title": "Currency",
@@ -1136,6 +1103,28 @@
             "default": 0,
             "title": "Existing Itinerary Count",
             "type": "integer"
+          },
+          "focused_poi_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focused Poi Name"
+          },
+          "focused_poi_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focused Poi Uuid"
           },
           "interests": {
             "items": {

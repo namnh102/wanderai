@@ -111,10 +111,10 @@ export class AiProxyService {
             ? { time_window_end: context.timeWindowEnd }
             : {}),
           ...(context.contextPlaceId
-            ? { context_place_id: context.contextPlaceId }
+            ? { focused_poi_uuid: context.contextPlaceId }
             : {}),
           ...(context.contextPlaceName
-            ? { context_place_name: context.contextPlaceName }
+            ? { focused_poi_name: context.contextPlaceName }
             : {}),
         },
         {

@@ -17,8 +17,8 @@ class TripContextRequest(BaseModel):
     notes: Optional[str] = None
     time_window_start: Optional[str] = None
     time_window_end: Optional[str] = None
-    context_place_id: Optional[str] = None
-    context_place_name: Optional[str] = None
+    focused_poi_uuid: Optional[str] = None
+    focused_poi_name: Optional[str] = None
 
 
 # Backward-compatible alias for existing test/proxy callers
@@ -50,7 +50,6 @@ class ItineraryItem(BaseModel):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     activity: str
-    place_id: Optional[str] = None
     place_name: Optional[str] = None
     notes: Optional[str] = None
     estimated_cost: Optional[int] = None
