@@ -15,6 +15,10 @@ from google.genai import types
 from app.config import settings
 from app.prompts.planner_prompt import build_planner_prompt
 from app.routers import chat as chat_router
+from app.services.planner_party_pricing import (
+    build_curated_destination_pricing_grounding,
+    normalize_day_items_for_party_pricing,
+)
 from app.schemas.planner import (
     BudgetAnalysis,
     ItineraryDay,
@@ -284,7 +288,8 @@ async def create_plan(
     if days < 1 or days > 14:
         raise HTTPException(status_code=400, detail="Số ngày chuyến đi phải từ 1 đến 14")
 
-    grounding_ctx: Optional[str] = None
+    curated_pricing_ctx = build_curated_destination_pricing_grounding(destination)
+    rag_ctx: Optional[str] = None
     rag_retrieval_ms = 0.0
     if notes and _client is not None and "PYTEST_CURRENT_TEST" not in os.environ:
         t_rag_start = time.perf_counter()
@@ -292,11 +297,14 @@ async def create_plan(
             raw_grounding = await chat_router.retrieve_grounding(f"{destination} {notes}")
             norm_grounding = chat_router._normalize_retrieval_result(raw_grounding)
             if norm_grounding.status == "ok" and norm_grounding.context:
-                grounding_ctx = norm_grounding.context
+                rag_ctx = norm_grounding.context
         except Exception:
-            grounding_ctx = None
+            rag_ctx = None
         finally:
             rag_retrieval_ms = round((time.perf_counter() - t_rag_start) * 1000, 2)
+
+    grounding_parts = [p for p in (curated_pricing_ctx, rag_ctx) if p]
+    grounding_ctx: Optional[str] = "\n\n".join(grounding_parts) if grounding_parts else None
 
     prompt = build_planner_prompt(
         destination=destination,
@@ -440,7 +448,12 @@ async def create_plan(
             day_cost = 0
             day_unknown_count = 0
 
-            raw_items = day_data.get("items", day_data.get("activities", []))
+            raw_items_unfiltered = day_data.get("items", day_data.get("activities", []))
+            raw_items = normalize_day_items_for_party_pricing(
+                destination=destination,
+                notes=notes,
+                raw_items=list(raw_items_unfiltered) if isinstance(raw_items_unfiltered, list) else [],
+            )
             for item_idx, itm in enumerate(raw_items):
                 if not isinstance(itm, dict):
                     continue

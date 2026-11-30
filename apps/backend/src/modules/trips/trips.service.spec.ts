@@ -2182,5 +2182,156 @@ describe('TripsService & Trip DTO Validation', () => {
         '2026-12-11',
       );
     });
+
+    it('2-person museum regression (trip a2113318): verifies 2 adults × 40.000đ = 80.000đ on slot 1, verifies 0đ same-day continuation on slot 2 without double-charging, and persists/reopens 80.000đ cleanly', async () => {
+      const baoTangId = '8f2b5a69-1293-4efe-8fc5-3a74193edd0f';
+      const destId = 'd1111111-1111-4111-8111-111111111111';
+      const now = new Date('2026-11-30T00:00:00.000Z');
+      const rawStore = inMemoryPrisma as unknown as {
+        places: Map<string, Record<string, unknown>>;
+        placeSources: Array<Record<string, unknown>>;
+      };
+      for (const [existingId, existingPlace] of Array.from(rawStore.places.entries())) {
+        if (
+          existingPlace.destinationId === destId &&
+          String(existingPlace.name ?? '') === 'Bảo tàng Quảng Ninh'
+        ) {
+          rawStore.places.delete(existingId);
+        }
+      }
+      rawStore.places.set(baoTangId, {
+        id: baoTangId,
+        destinationId: destId,
+        categoryId: 'c4444444-4444-4444-8444-444444444444',
+        name: 'Bảo tàng Quảng Ninh',
+        openingHours: 'Mo-Su 08:00-12:00,13:00-17:00',
+        deletedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      const tripRes = await request(app.getHttpServer())
+        .post('/trips')
+        .send({
+          title: 'Khám phá Hạ Long',
+          destinationId: destId,
+        })
+        .expect(201);
+      const tripId = tripRes.body.data.id as string;
+
+      const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
+      aiProxy.planWithTripContext.mockResolvedValueOnce({
+        destination: 'Hạ Long',
+        total_days: 1,
+        days: [
+          {
+            day_number: 1,
+            title: 'Khám phá Bảo tàng và Không gian Văn hóa Hạ Long',
+            items: [
+              {
+                order_index: 1,
+                start_time: '09:00',
+                end_time: '10:15',
+                activity: 'Tham quan không gian trưng bày tại Bảo tàng Quảng Ninh',
+                place_name: 'Bảo tàng Quảng Ninh',
+                notes: 'Chiêm ngưỡng kiến trúc khối đen độc đáo.',
+                estimated_cost: 80000,
+              },
+              {
+                order_index: 2,
+                start_time: '10:30',
+                end_time: '11:30',
+                activity: 'Khám phá chuyên đề lịch sử tại Bảo tàng Quảng Ninh',
+                place_name: 'Bảo tàng Quảng Ninh',
+                notes: 'Tiếp tục tìm hiểu lịch sử Quảng Ninh.',
+                estimated_cost: 0,
+              },
+            ],
+          },
+        ],
+      });
+
+      const previewRes = await request(app.getHttpServer())
+        .post(`/trips/${tripId}/ai-plan`)
+        .send({
+          additionalPrompt:
+            'Hai người lớn đi Hạ Long từ 09:00 đến 11:30, tổng ngân sách 500.000đ, ưu tiên bảo tàng.',
+          partySize: 2,
+          partyDescription: '2 người lớn',
+          timeWindowStart: '09:00',
+          timeWindowEnd: '11:30',
+          budgetOverride: 500000,
+          interestsOverride: ['museum'],
+        })
+        .expect(201);
+
+      const previewItems = previewRes.body.data.days[0].items;
+      expect(previewItems[0]).toMatchObject({
+        placeId: baoTangId,
+        estimatedCost: 80000,
+        costStatus: 'VERIFIED',
+        costBadgeVi: 'Đã xác minh',
+        costSourceVerified: true,
+      });
+      expect(previewItems[0].notes).toContain(
+        '[Nguồn giá đã xác minh: 2 người lớn × 40.000đ/lượt]',
+      );
+      expect(previewItems[1]).toMatchObject({
+        placeId: baoTangId,
+        estimatedCost: 0,
+        costStatus: 'VERIFIED',
+        costBadgeVi: 'Đã tính vé trong ngày · Đã xác minh',
+        isVerifiedFree: true,
+        costSourceVerified: true,
+      });
+      expect(previewRes.body.data.budgetAnalysis).toMatchObject({
+        totalBudget: 500000,
+        estimatedCost: 80000,
+        knownCostTotal: 80000,
+        variance: 420000,
+        summaryText: 'Đã xác minh 80.000đ',
+      });
+
+      await request(app.getHttpServer())
+        .post(`/trips/${tripId}/itinerary/bulk`)
+        .set('Idempotency-Key', 'two-adults-museum-apply-001')
+        .send({
+          replaceExisting: true,
+          clientRequestId: 'two-adults-museum-apply-001',
+          days: previewRes.body.data.days.map((d: any) => ({
+            dayNumber: d.dayNumber,
+            title: d.title,
+            items: d.items.map((it: any) => ({
+              orderIndex: it.orderIndex,
+              startTime: it.startTime,
+              endTime: it.endTime,
+              activity: it.activity,
+              placeId: it.placeId,
+              notes: it.notes,
+              estimatedCost: it.estimatedCost,
+            })),
+          })),
+        })
+        .expect(201);
+
+      const savedRes = await request(app.getHttpServer())
+        .get(`/trips/${tripId}`)
+        .expect(200);
+      const savedItems = savedRes.body.data.itineraries[0].items;
+      expect(savedItems[0]).toMatchObject({
+        placeId: baoTangId,
+        estimatedCost: 80000,
+        costStatus: 'VERIFIED',
+        costBadgeVi: 'Đã xác minh',
+      });
+      expect(savedItems[1]).toMatchObject({
+        placeId: baoTangId,
+        estimatedCost: 0,
+        costStatus: 'VERIFIED',
+        costBadgeVi: 'Đã tính vé trong ngày · Đã xác minh',
+      });
+      expect(savedRes.body.data.costSummaryText).toBe('Đã xác minh 80.000đ');
+      expect(savedRes.body.data.costProvenanceBreakdown.verifiedPlaceCostTotal).toBe(80000);
+    });
   });
 });

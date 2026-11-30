@@ -967,9 +967,17 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             if (item.estimatedCost == null) {
               costLabel = 'Chưa biết giá';
             } else if (item.effectiveCostStatus == 'VERIFIED') {
-              costLabel = item.estimatedCost == 0
-                  ? '0đ · Miễn phí (Đã xác minh)'
-                  : '${formatVndCurrencyAmount(item.estimatedCost!, currency)} · Đã xác minh';
+              if (item.estimatedCost == 0) {
+                final badge = item.costBadgeVi?.trim();
+                costLabel = (badge != null &&
+                        badge.isNotEmpty &&
+                        !badge.startsWith('Miễn phí'))
+                    ? '0đ · $badge'
+                    : '0đ · Miễn phí (Đã xác minh)';
+              } else {
+                costLabel =
+                    '${formatVndCurrencyAmount(item.estimatedCost!, currency)} · Đã xác minh';
+              }
             } else if (item.effectiveCostStatus == 'ESTIMATED') {
               costLabel =
                   '${formatVndCurrencyAmount(item.estimatedCost!, currency)} · Tạm tính';
@@ -978,6 +986,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             }
             final metaLabel =
                 timeRange != null ? '$timeRange • $costLabel' : costLabel;
+            final verifiedNoteMatch = item.notes == null
+                ? null
+                : RegExp(r'\[Nguồn giá đã xác minh:\s*([^\]]+)\]',
+                        caseSensitive: false)
+                    .firstMatch(item.notes!);
+            final verifiedPriceBasis = verifiedNoteMatch?.group(1)?.trim();
 
             return Container(
               key: hasViolation
@@ -1038,6 +1052,20 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                 : cs.onSurfaceVariant,
                           ),
                         ),
+                        if (verifiedPriceBasis != null &&
+                            verifiedPriceBasis.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Nguồn giá: $verifiedPriceBasis',
+                            key: Key(
+                                'ai_preview_item_price_basis_${day.dayNumber}_${item.orderIndex}'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: cs.primary,
+                            ),
+                          ),
+                        ],
                         if (hasViolation) ...[
                           const SizedBox(height: 4),
                           ...item.violations.map(
@@ -2008,7 +2036,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     : 'Chi phí: Chưa biết')
                 : item.costStatus == 'VERIFIED'
                     ? (item.estimatedCost == 0
-                        ? 'Chi phí: 0đ · Miễn phí (Đã xác minh)'
+                        ? ((item.costBadgeVi != null &&
+                                item.costBadgeVi!.trim().isNotEmpty &&
+                                !item.costBadgeVi!.trim().startsWith('Miễn phí'))
+                            ? 'Chi phí: 0đ · ${item.costBadgeVi!.trim()}'
+                            : 'Chi phí: 0đ · Miễn phí (Đã xác minh)')
                         : 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ · Đã xác minh')
                     : item.costStatus == 'ESTIMATED'
                         ? 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ · Tạm tính'
@@ -2018,7 +2050,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           if (item.notes != null && item.notes!.isNotEmpty)
             Text(
               'Ghi chú: ${item.notes}',
-              style: TextStyle(fontSize: 11, color: cs.outline),
+              style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
             ),
         ],
       ),

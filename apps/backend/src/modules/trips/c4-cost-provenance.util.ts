@@ -562,6 +562,7 @@ export function classifyPreviewItemCostProvenance(params: {
   }
 
   const partySize = Math.max(1, audienceContext.partySize);
+  const samePoiGroupKey = `POI:${resolvedPlaceId}`;
 
   // Shared route/area ticket deduplication: if the route/area ticket was already charged earlier today,
   // a second stop on the same route/area is verified ONLY at 0đ (included in shared ticket), never double-charged!
@@ -574,6 +575,30 @@ export function classifyPreviewItemCostProvenance(params: {
         costSourceVerified: true,
         verifiedSourceUrl: rule.sourceUrl,
         provenanceNoteTag: `[Nguồn giá đã xác minh: Đã gồm trong vé tuyến ${rule.ticketGroupId} (0đ)]`,
+      };
+    }
+    return {
+      costStatus: 'ESTIMATED',
+      costBadgeVi: 'Tạm tính',
+      isVerifiedFree: false,
+      costSourceVerified: false,
+      verifiedSourceUrl: null,
+      provenanceNoteTag: null,
+    };
+  }
+
+  // Same-POI same-day admission deduplication (e.g. exploring Floor 1 then Floor 2 of Bảo tàng Quảng Ninh):
+  // second activity at the same paid POI on the same day is verified ONLY at 0đ, never double-charged.
+  if (chargedTicketGroupsInDay.has(samePoiGroupKey)) {
+    if (normalizedCost === 0) {
+      return {
+        costStatus: 'VERIFIED',
+        costBadgeVi: 'Đã tính vé trong ngày · Đã xác minh',
+        isVerifiedFree: true,
+        costSourceVerified: true,
+        verifiedSourceUrl: rule.sourceUrl,
+        provenanceNoteTag:
+          '[Nguồn giá đã xác minh: Đã gồm trong vé tham quan trong ngày (0đ)]',
       };
     }
     return {
@@ -599,8 +624,11 @@ export function classifyPreviewItemCostProvenance(params: {
     };
   }
 
-  if (rule.ticketGroupId && normalizedCost > 0) {
-    chargedTicketGroupsInDay.add(rule.ticketGroupId);
+  if (normalizedCost > 0) {
+    if (rule.ticketGroupId) {
+      chargedTicketGroupsInDay.add(rule.ticketGroupId);
+    }
+    chargedTicketGroupsInDay.add(samePoiGroupKey);
   }
 
   const audienceLabel = audienceContext.audienceLabelVi ?? 'khách';
@@ -709,6 +737,7 @@ export function classifySavedItemCostProvenance(params: {
   }
 
   const markerBody = markerMatch[1];
+  const trimmedPlaceId = typeof placeId === 'string' ? placeId.trim() : '';
   if (
     normalizedCost === 0 &&
     rule.ticketGroupId &&
@@ -717,6 +746,21 @@ export function classifySavedItemCostProvenance(params: {
     return {
       costStatus: 'VERIFIED',
       costBadgeVi: 'Đã gồm trong vé tuyến · Đã xác minh',
+      isVerifiedFree: true,
+      costSourceVerified: true,
+      verifiedSourceUrl: rule.sourceUrl,
+      provenanceNoteTag: null,
+    };
+  }
+  if (
+    normalizedCost === 0 &&
+    trimmedPlaceId.length > 0 &&
+    markerBody.toLowerCase().includes('vé tham quan trong ngày') &&
+    chargedTicketGroupsInDay.has(`POI:${trimmedPlaceId}`)
+  ) {
+    return {
+      costStatus: 'VERIFIED',
+      costBadgeVi: 'Đã tính vé trong ngày · Đã xác minh',
       isVerifiedFree: true,
       costSourceVerified: true,
       verifiedSourceUrl: rule.sourceUrl,

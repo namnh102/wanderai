@@ -1280,5 +1280,135 @@ void main() {
         expect(fakeTripRepo.bulkSaveCallCount, 1);
       },
     );
+
+    testWidgets(
+      '12. Two-adult museum regression: Preview displays 2 người lớn × 40.000đ/lượt, 80.000đ · Đã xác minh, Còn dư 420.000đ, and same-day 0đ included ticket badge',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final fakeTripRepo = FakePlannerTripRepository();
+        fakeTripRepo.currentTrip = const TripModel(
+          id: 'trip_two_adults_museum',
+          userId: 'user_1',
+          title: 'Khám phá Hạ Long',
+          destinationName: 'Hạ Long',
+          totalBudget: 500000,
+          itineraries: [],
+        );
+        fakeTripRepo.fakePlan = AiPlanPreviewModel.fromJson({
+          'tripId': 'trip_two_adults_museum',
+          'destination': 'Hạ Long',
+          'totalDays': 1,
+          'overview': 'Lịch trình buổi sáng cho 2 người lớn tại Bảo tàng Quảng Ninh.',
+          'bestTimeToVisit': 'Quanh năm',
+          'hasScheduleViolations': false,
+          'canApply': true,
+          'preservedContext': {
+            'partySize': 2,
+            'partyDescription': '2 người lớn',
+            'timeWindowStart': '09:00',
+            'timeWindowEnd': '11:30',
+            'totalBudget': 500000,
+            'interests': ['museum'],
+          },
+          'budgetAnalysis': {
+            'totalBudget': 500000,
+            'estimatedCost': 80000,
+            'knownCostTotal': 80000,
+            'unknownCostItemCount': 0,
+            'costStatus': 'COMPLETE',
+            'hasSufficientBudgetBasis': true,
+            'currency': 'VND',
+            'isOverBudget': false,
+            'variance': 420000,
+            'summaryText': 'Đã xác minh 80.000đ',
+            'costProvenanceBreakdown': {
+              'verifiedPlaceCostTotal': 80000,
+              'verifiedPlaceCostItemCount': 2,
+              'verifiedFreeItemCount': 1,
+              'unverifiedAiEstimatedCostTotal': 0,
+              'unverifiedAiEstimatedItemCount': 0,
+              'unknownCostItemCount': 0,
+            },
+          },
+          'days': [
+            {
+              'dayNumber': 1,
+              'title': 'Khám phá Bảo tàng Quảng Ninh',
+              'dayCost': 80000,
+              'unknownCostItemCount': 0,
+              'items': [
+                {
+                  'orderIndex': 1,
+                  'startTime': '09:00',
+                  'endTime': '10:15',
+                  'activity': 'Tham quan tầng 1-2 Bảo tàng Quảng Ninh',
+                  'placeId': '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+                  'placeName': 'Bảo tàng Quảng Ninh',
+                  'notes':
+                      'Chiêm ngưỡng kiến trúc kính đen. [Nguồn giá đã xác minh: 2 người lớn × 40.000đ/lượt]',
+                  'estimatedCost': 80000,
+                  'costStatus': 'VERIFIED',
+                  'costBadgeVi': 'Đã xác minh',
+                },
+                {
+                  'orderIndex': 2,
+                  'startTime': '10:30',
+                  'endTime': '11:30',
+                  'activity': 'Khám phá khu trưng bày chuyên đề Bảo tàng Quảng Ninh',
+                  'placeId': '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+                  'placeName': 'Bảo tàng Quảng Ninh',
+                  'notes':
+                      'Tiếp tục tham quan. [Nguồn giá đã xác minh: Đã gồm trong vé tham quan trong ngày (0đ)]',
+                  'estimatedCost': 0,
+                  'costStatus': 'VERIFIED',
+                  'costBadgeVi': 'Đã tính vé trong ngày · Đã xác minh',
+                },
+              ],
+            },
+          ],
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              tripRepositoryProvider.overrideWithValue(fakeTripRepo),
+            ],
+            child: const MaterialApp(
+              home: TripDetailScreen(tripId: 'trip_two_adults_museum'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Lập lịch trình bằng AI'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Bắt đầu lập'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Chi phí ước tính:'), findsOneWidget);
+        expect(find.text('Còn dư 420.000đ'), findsOneWidget);
+        expect(find.text('Đã xác minh 80.000đ'), findsOneWidget);
+        expect(
+          find.text('Nguồn giá: 2 người lớn × 40.000đ/lượt'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('09:00 - 10:15 • 80.000đ · Đã xác minh'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            '10:30 - 11:30 • 0đ · Đã tính vé trong ngày · Đã xác minh',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
