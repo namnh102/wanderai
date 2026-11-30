@@ -55,52 +55,58 @@ export class PlacesService {
   private _getLo1MediaMap(): Map<string, Lo1VerifiedMediaEntry> {
     if (this.lo1MediaCache) return this.lo1MediaCache;
     const map = new Map<string, Lo1VerifiedMediaEntry>();
-    const candidatePaths = [
-      path.resolve(__dirname, '../../../../data/enrichment/lo1_16_poi_verified_manifest_v1.json'),
-      path.resolve(process.cwd(), 'data/enrichment/lo1_16_poi_verified_manifest_v1.json'),
-      path.resolve(process.cwd(), '../../data/enrichment/lo1_16_poi_verified_manifest_v1.json'),
+    const manifestFiles = [
+      'lo1_16_poi_verified_manifest_v1.json',
+      'batch2_40_poi_verified_media_manifest_v1.json',
     ];
-    for (const p of candidatePaths) {
-      if (!fs.existsSync(p)) continue;
-      try {
-        const parsed = JSON.parse(fs.readFileSync(p, 'utf-8'));
-        for (const item of parsed?.items || []) {
-          const placeId = typeof item?.place_id === 'string' ? item.place_id.trim() : '';
-          if (!placeId) continue;
-          const eligibleRaw = Array.isArray(item.eligible_images) ? item.eligible_images : [];
-          const images: string[] = [];
-          const imageAttributions: PilotEnrichmentMeta['imageAttributions'] = [];
-          for (const im of eligibleRaw) {
-            const url = typeof im?.image_url === 'string' ? im.image_url.trim() : '';
-            if (!url.startsWith('https://')) continue;
-            images.push(url);
-            imageAttributions.push({
-              url,
-              ...(typeof im?.full_url === 'string' && im.full_url.trim()
-                ? { fullUrl: im.full_url.trim() }
-                : {}),
-              ...(typeof im?.source_page_url === 'string' && im.source_page_url.trim()
-                ? { commonsPageUrl: im.source_page_url.trim() }
-                : {}),
-              ...(typeof im?.license === 'string' && im.license.trim()
-                ? { license: im.license.trim() }
-                : {}),
-              artist:
-                typeof im?.artist === 'string' && im.artist.trim() ? im.artist.trim() : null,
-              ...(typeof im?.caption_exact === 'string' && im.caption_exact.trim()
-                ? { title: im.caption_exact.trim() }
-                : {}),
+    for (const fileName of manifestFiles) {
+      const candidatePaths = [
+        path.resolve(__dirname, `../../../../data/enrichment/${fileName}`),
+        path.resolve(process.cwd(), `data/enrichment/${fileName}`),
+        path.resolve(process.cwd(), `../../data/enrichment/${fileName}`),
+      ];
+      for (const p of candidatePaths) {
+        if (!fs.existsSync(p)) continue;
+        try {
+          const parsed = JSON.parse(fs.readFileSync(p, 'utf-8'));
+          for (const item of parsed?.items || []) {
+            const placeId = typeof item?.place_id === 'string' ? item.place_id.trim() : '';
+            if (!placeId) continue;
+            const eligibleRaw = Array.isArray(item.eligible_images) ? item.eligible_images : [];
+            const images: string[] = [];
+            const imageAttributions: PilotEnrichmentMeta['imageAttributions'] = [];
+            for (const im of eligibleRaw) {
+              const url = typeof im?.image_url === 'string' ? im.image_url.trim() : '';
+              if (!url.startsWith('https://')) continue;
+              images.push(url);
+              imageAttributions.push({
+                url,
+                ...(typeof im?.full_url === 'string' && im.full_url.trim()
+                  ? { fullUrl: im.full_url.trim() }
+                  : {}),
+                ...(typeof im?.source_page_url === 'string' && im.source_page_url.trim()
+                  ? { commonsPageUrl: im.source_page_url.trim() }
+                  : {}),
+                ...(typeof im?.license === 'string' && im.license.trim()
+                  ? { license: im.license.trim() }
+                  : {}),
+                artist:
+                  typeof im?.artist === 'string' && im.artist.trim() ? im.artist.trim() : null,
+                ...(typeof im?.caption_exact === 'string' && im.caption_exact.trim()
+                  ? { title: im.caption_exact.trim() }
+                  : {}),
+              });
+            }
+            map.set(placeId, {
+              images,
+              coverImage: images[0] ?? null,
+              imageAttributions,
             });
           }
-          map.set(placeId, {
-            images,
-            coverImage: images[0] ?? null,
-            imageAttributions,
-          });
+          break;
+        } catch {
+          // Non-fatal: optional manifest in stripped containers
         }
-        break;
-      } catch {
-        // Non-fatal: optional manifest in stripped containers
       }
     }
     this.lo1MediaCache = map;

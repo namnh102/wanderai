@@ -38,7 +38,13 @@ _LO1_MANIFEST_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
 
 
 def _base_media_url(url: str) -> str:
-    return (url or "").strip().split("?", 1)[0]
+    clean_u = (url or "").strip().split("?", 1)[0]
+    if "wikimedia.org/" in clean_u:
+        tail = urllib.parse.unquote(clean_u.rsplit("/", 1)[-1])
+        tail = re.sub(r"^\d+px-", "", tail)
+        if tail:
+            return tail.lower()
+    return clean_u
 
 
 def _fold_vi(text: str) -> str:
@@ -99,23 +105,28 @@ def _load_lo1_verified_manifest_map() -> Dict[str, Dict[str, Any]]:
 
     ai_service_root = Path(__file__).resolve().parents[2]
     repo_root = ai_service_root.parent.parent
-    candidates = (
-        repo_root / "data" / "enrichment" / "lo1_16_poi_verified_manifest_v1.json",
-        Path.cwd() / "data" / "enrichment" / "lo1_16_poi_verified_manifest_v1.json",
+    manifest_names = (
+        "lo1_16_poi_verified_manifest_v1.json",
+        "batch2_40_poi_verified_media_manifest_v1.json",
     )
     loaded: Dict[str, Dict[str, Any]] = {}
-    for p in candidates:
-        if not p.is_file():
-            continue
-        try:
-            parsed = json.loads(p.read_text(encoding="utf-8"))
-            for item in parsed.get("items") or []:
-                pid = (item.get("place_id") or "").strip()
-                if pid:
-                    loaded[pid] = item
-            break
-        except Exception:  # noqa: BLE001
-            continue
+    for mname in manifest_names:
+        candidates = (
+            repo_root / "data" / "enrichment" / mname,
+            Path.cwd() / "data" / "enrichment" / mname,
+        )
+        for p in candidates:
+            if not p.is_file():
+                continue
+            try:
+                parsed = json.loads(p.read_text(encoding="utf-8"))
+                for item in parsed.get("items") or []:
+                    pid = (item.get("place_id") or "").strip()
+                    if pid:
+                        loaded[pid] = item
+                break
+            except Exception:  # noqa: BLE001
+                continue
 
     _LO1_MANIFEST_CACHE = loaded
     return loaded
@@ -422,7 +433,7 @@ class SearchPoiPhotosTool(BaseTool):
                     if not u:
                         continue
                     u_str = str(u).strip()
-                    # Drop any legacy Pilot60 image that was disqualified in the Lô 1 media audit
+                    # Drop any legacy Pilot60 image that was disqualified in the Lô 1 / Batch-2 media audit
                     if (
                         lo1_manifest_item is not None
                         and _base_media_url(u_str) in pilot_base_urls
@@ -438,7 +449,7 @@ class SearchPoiPhotosTool(BaseTool):
                     and _base_media_url(cu_str) not in lo1_eligible_base_urls
                 ):
                     raw_urls.append(cu_str)
-            # Also check OSM raw_data direct `image` tag if present and valid HTTP(S)
+            # Also check OSM raw_data direct `image` tag only for ungoverned POIs (or if matching governed manifest)
             raw_data = db_row.get("raw_data")
             if isinstance(raw_data, str):
                 try:
@@ -449,7 +460,10 @@ class SearchPoiPhotosTool(BaseTool):
                 tags = raw_data.get("tags") if isinstance(raw_data.get("tags"), dict) else raw_data
                 if isinstance(tags, dict) and isinstance(tags.get("image"), str):
                     osm_img = tags["image"].strip()
-                    if _is_safe_http_url(osm_img):
+                    if _is_safe_http_url(osm_img) and (
+                        lo1_manifest_item is None
+                        or _base_media_url(osm_img) in lo1_eligible_base_urls
+                    ):
                         raw_urls.append(osm_img)
             # If PostgreSQL has not yet ingested the Lô 1 manifest for an eligible Lô 1 POI (e.g. Bánh Xèo Bà Dưỡng),
             # serve directly from the governed Lô 1 manifest pipeline.

@@ -403,3 +403,140 @@ def test_combined_photo_and_video_query_returns_both_card_lists(monkeypatch):
     assert 1 <= len(body["videos"]) <= 3
     assert "ảnh đã xác minh" in body["reply"]
     assert "Video đã chọn" in body["reply"]
+
+
+def test_batch2_manifest_replaces_wrong_pilot60_coaster_and_purges_lizard_candidate():
+    phi_long_id = "6fd65f90-8ca0-42ca-b089-0395bde03c3f"
+    stale_phi_long_row = {
+        "id": phi_long_id,
+        "name": "Phi Long Thần Tốc",
+        "cover_image": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/LZTR_%28Majority%29_%283%29.JPG/960px-LZTR_%28Majority%29_%283%29.JPG",
+        "images": [
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/LZTR_%28Majority%29_%283%29.JPG/960px-LZTR_%28Majority%29_%283%29.JPG"
+        ],
+        "destination_name": "Hạ Long",
+        "source_name": "osm",
+        "source_id": "way/1252774078",
+        "raw_data": {},
+    }
+    with patch(
+        "app.services.lo1_poi_provenance.fetch_generic_place_record",
+        new=AsyncMock(return_value={"id": phi_long_id, "name": "Phi Long Thần Tốc", "destination_name": "Hạ Long"}),
+    ), patch(
+        "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+        new=AsyncMock(return_value=(0, [])),
+    ), patch(
+        "app.tools.search_poi_photos._fetch_db_place_photo_row",
+        new=AsyncMock(return_value=stale_phi_long_row),
+    ), patch(
+        "app.routers.chat.retrieve_grounding",
+        new=AsyncMock(return_value=("", [])),
+    ), patch(
+        "app.routers.chat.gemini_provider.chat_with_tools",
+        new=AsyncMock(return_value={"response": "OK", "tool_calls": []}),
+    ):
+        res = client.post(
+            "/chat",
+            json={
+                "message": "Cho tôi xem ảnh ở đây",
+                "session_id": "sess-b2-philong",
+                "place_id": phi_long_id,
+                "place_name": "Phi Long Thần Tốc",
+            },
+        )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["photo_status"] == "ok"
+    assert len(body["photos"]) == 2
+    assert all("LZTR" not in p["image_url"] for p in body["photos"])
+    assert any("49357486118" in p["image_url"] for p in body["photos"])
+
+    # Disqualified Batch-2 POI (Linh Phong Bảo Tháp had a lizard photo in Pilot-60)
+    stupa_id = "85e5b310-bc64-4f1f-a6d2-496af7c482f0"
+    stale_stupa_row = {
+        "id": stupa_id,
+        "name": "Linh Phong Bảo Tháp",
+        "cover_image": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/B%C3%A0_N%C3%A0_Hills_lizard_%2845535932651%29.jpg/960px-B%C3%A0_N%C3%A0_Hills_lizard_%2845535932651%29.jpg",
+        "images": [
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/B%C3%A0_N%C3%A0_Hills_lizard_%2845535932651%29.jpg/960px-B%C3%A0_N%C3%A0_Hills_lizard_%2845535932651%29.jpg"
+        ],
+        "destination_name": "Đà Nẵng",
+        "source_name": "osm",
+        "source_id": "node/13687068650",
+        "raw_data": {},
+    }
+    with patch(
+        "app.services.lo1_poi_provenance.fetch_generic_place_record",
+        new=AsyncMock(return_value={"id": stupa_id, "name": "Linh Phong Bảo Tháp", "destination_name": "Đà Nẵng"}),
+    ), patch(
+        "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+        new=AsyncMock(return_value=(0, [])),
+    ), patch(
+        "app.tools.search_poi_photos._fetch_db_place_photo_row",
+        new=AsyncMock(return_value=stale_stupa_row),
+    ), patch(
+        "app.routers.chat.retrieve_grounding",
+        new=AsyncMock(return_value=("", [])),
+    ), patch(
+        "app.routers.chat.gemini_provider.chat_with_tools",
+        new=AsyncMock(return_value={"response": "OK", "tool_calls": []}),
+    ):
+        res2 = client.post(
+            "/chat",
+            json={
+                "message": "Cho tôi xem ảnh ở đây",
+                "session_id": "sess-b2-stupa",
+                "place_id": stupa_id,
+                "place_name": "Linh Phong Bảo Tháp",
+            },
+        )
+    assert res2.status_code == 200
+    body2 = res2.json()
+    assert body2["photo_status"] == "empty"
+    assert body2["photos"] == []
+
+    # Replacement Batch-2 POI (Trú Vũ Trà Quán) with unverified raw OSM tags.image must serve ONLY the 2 governed Phương Huy photos with exact entity caption
+    tru_vu_id = "8d216c19-e685-4d5e-8bc9-b6d5b396dcc2"
+    tru_vu_row = {
+        "id": tru_vu_id,
+        "name": "Trú Vũ Trà Quán",
+        "cover_image": None,
+        "images": [],
+        "destination_name": "Đà Nẵng",
+        "source_name": "osm",
+        "source_id": "way/1109970012",
+        "raw_data": {"tags": {"image": "https://example.org/unverified_osm_tag_photo.jpg"}},
+    }
+    with patch(
+        "app.services.lo1_poi_provenance.fetch_generic_place_record",
+        new=AsyncMock(return_value={"id": tru_vu_id, "name": "Trú Vũ Trà Quán", "destination_name": "Đà Nẵng"}),
+    ), patch(
+        "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+        new=AsyncMock(return_value=(0, [])),
+    ), patch(
+        "app.tools.search_poi_photos._fetch_db_place_photo_row",
+        new=AsyncMock(return_value=tru_vu_row),
+    ), patch(
+        "app.routers.chat.retrieve_grounding",
+        new=AsyncMock(return_value=("", [])),
+    ), patch(
+        "app.routers.chat.gemini_provider.chat_with_tools",
+        new=AsyncMock(return_value={"response": "OK", "tool_calls": []}),
+    ):
+        res3 = client.post(
+            "/chat",
+            json={
+                "message": "Cho tôi xem ảnh ở đây",
+                "session_id": "sess-b2-truvu",
+                "place_id": tru_vu_id,
+                "place_name": "Trú Vũ Trà Quán",
+            },
+        )
+    assert res3.status_code == 200
+    body3 = res3.json()
+    assert body3["photo_status"] == "ok"
+    assert len(body3["photos"]) == 2
+    assert all(p["artist"] == "Phương Huy" for p in body3["photos"])
+    assert all("Trú Vũ Trà quán ở Bà Nà" in p["caption"] for p in body3["photos"])
+    assert all("unverified_osm_tag_photo" not in p["image_url"] for p in body3["photos"])
+

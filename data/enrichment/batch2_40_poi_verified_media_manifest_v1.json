@@ -1,0 +1,1922 @@
+{
+  "schema_version": "batch2-40-poi-verified-media-manifest-v1",
+  "audited_date_iso": "2026-12-01",
+  "source_policy": "Strict per-image entity match, explicit author (Artist), open Wikimedia Commons license (CC0 / Public domain / CC BY / CC BY-SA), watermark-free visual check, and live HTTP 200 image/* verification. Disqualified geosearch candidates are purged to [] rather than left unverified.",
+  "coverage_summary": {
+    "total_candidate_pois_audited": 40,
+    "verified_pois_with_photos": "34/40",
+    "disqualified_pois_zero_photos": "6/40",
+    "pilot60_raw_candidate_files": 102,
+    "rejected_pilot60_candidate_files": 24,
+    "retained_pilot60_files": 78,
+    "added_commons_replacement_files": 4,
+    "total_verified_image_files": 82,
+    "image_count_reconciliation_formula": "102 (ảnh thô Pilot-60) - 24 (ảnh thô bị loại) + 4 (ảnh Commons mới thay thế đúng thực thể) = 82 (ảnh đạt chuẩn)",
+    "http_image_probe_errors": [],
+    "by_city": {
+      "da-nang": {
+        "candidate_pois": 12,
+        "verified_pois_with_photos": 9,
+        "disqualified_pois_zero_photos": 3,
+        "pilot60_raw_image_files": 22,
+        "rejected_pilot60_image_files": 10,
+        "retained_pilot60_image_files": 12,
+        "added_commons_replacement_files": 2,
+        "verified_image_files": 14,
+        "formula": "22 - 10 + 2 = 14"
+      },
+      "ha-long": {
+        "candidate_pois": 8,
+        "verified_pois_with_photos": 5,
+        "disqualified_pois_zero_photos": 3,
+        "pilot60_raw_image_files": 11,
+        "rejected_pilot60_image_files": 7,
+        "retained_pilot60_image_files": 4,
+        "added_commons_replacement_files": 2,
+        "verified_image_files": 6,
+        "formula": "11 - 7 + 2 = 6"
+      },
+      "ha-noi": {
+        "candidate_pois": 20,
+        "verified_pois_with_photos": 20,
+        "disqualified_pois_zero_photos": 0,
+        "pilot60_raw_image_files": 69,
+        "rejected_pilot60_image_files": 7,
+        "retained_pilot60_image_files": 62,
+        "added_commons_replacement_files": 0,
+        "verified_image_files": 62,
+        "formula": "69 - 7 + 0 = 62"
+      }
+    },
+    "four_added_commons_replacement_files": [
+      {
+        "place_id": "8d216c19-e685-4d5e-8bc9-b6d5b396dcc2",
+        "name": "Trú Vũ Trà Quán",
+        "city": "Đà Nẵng",
+        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/01/Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%281%29.jpg/960px-Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%281%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "source_page_url": "https://commons.wikimedia.org/wiki/File:Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0,_th%C3%A1ng_3_n%C4%83m_2021_(1).jpg",
+        "artist": "Phương Huy",
+        "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+        "replaces_rejected_pilot60_files": [
+          "File:Bà Nà Hills Asian Part (43718444680).jpg",
+          "File:Vietnam, Ba Na Hill, Golden Bridge - Laslovarga (1).jpg"
+        ],
+        "verification_note": "Thay thế 2 ảnh nhầm Cầu Vàng & Linh Chúa Linh Từ bằng ảnh chụp trực diện mặt tiền nhà gỗ Trú Vũ Trà Quán tại Bà Nà Hills."
+      },
+      {
+        "place_id": "8d216c19-e685-4d5e-8bc9-b6d5b396dcc2",
+        "name": "Trú Vũ Trà Quán",
+        "city": "Đà Nẵng",
+        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5f/Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%282%29.jpg/960px-Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%282%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "source_page_url": "https://commons.wikimedia.org/wiki/File:Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0,_th%C3%A1ng_3_n%C4%83m_2021_(2).jpg",
+        "artist": "Phương Huy",
+        "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+        "replaces_rejected_pilot60_files": [
+          "File:Bà Nà Hills Asian Part (43718444680).jpg",
+          "File:Vietnam, Ba Na Hill, Golden Bridge - Laslovarga (1).jpg"
+        ],
+        "verification_note": "Ảnh góc sân vườn và kiến trúc nhà trà Trú Vũ Trà Quán tại Bà Nà Hills."
+      },
+      {
+        "place_id": "6fd65f90-8ca0-42ca-b089-0395bde03c3f",
+        "name": "Phi Long Thần Tốc",
+        "city": "Hạ Long",
+        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/51/Sun_World_Ha_Long_Park_%2849357486118%29.jpg/960px-Sun_World_Ha_Long_Park_%2849357486118%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "source_page_url": "https://commons.wikimedia.org/wiki/File:Sun_World_Ha_Long_Park_(49357486118).jpg",
+        "artist": "Martin Lewison from Forest Hills, NY, U.S.A.",
+        "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+        "replaces_rejected_pilot60_files": [
+          "File:LZTR (Majority) (3).JPG"
+        ],
+        "verification_note": "Thay thế ảnh năm 2008 chụp tại Hard Rock Park (Mỹ) bằng ảnh chụp trực tiếp biển hiệu 'PHI LONG THẦN TỐC — DRAGON'S RUN' tại Sun World Ha Long Park."
+      },
+      {
+        "place_id": "6fd65f90-8ca0-42ca-b089-0395bde03c3f",
+        "name": "Phi Long Thần Tốc",
+        "city": "Hạ Long",
+        "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/Sun_World_Ha_Long_Park_%2849374809131%29.jpg/960px-Sun_World_Ha_Long_Park_%2849374809131%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "source_page_url": "https://commons.wikimedia.org/wiki/File:Sun_World_Ha_Long_Park_(49374809131).jpg",
+        "artist": "Martin Lewison from Forest Hills, NY, U.S.A.",
+        "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+        "replaces_rejected_pilot60_files": [
+          "File:LZTR (Majority) (3).JPG"
+        ],
+        "verification_note": "Ảnh chụp trực tiếp đường ray trắng và nhà ga xuất phát tàu lượn Phi Long Thần Tốc (Dragon's Run) tại Sun World Ha Long Park."
+      }
+    ],
+    "six_disqualified_pois": [
+      {
+        "order": 3,
+        "place_id": "85e5b310-bc64-4f1f-a6d2-496af7c482f0",
+        "name": "Linh Phong Bảo Tháp",
+        "city": "Đà Nẵng",
+        "osm_source_id": "node/13687068650",
+        "pilot60_raw_images_count": 2,
+        "rejected_files": [
+          "File:84380-Da-Nang (48951898482).jpg",
+          "File:Bà Nà Hills lizard (45535932651).jpg"
+        ],
+        "reason": "Loại cả 2 ảnh ứng viên Pilot-60: File:Bà_Nà_Hills_lizard_(45535932651).jpg chụp thằn lằn, còn File:84380-Da-Nang_(48951898482).jpg chụp khu nhà gỗ & Làng Pháp, không chụp bảo tháp 9 tầng Linh Phong Bảo Tháp."
+      },
+      {
+        "order": 8,
+        "place_id": "84e15eae-e7b8-51a8-82f9-d71b55555191",
+        "name": "Queen Cobra",
+        "city": "Đà Nẵng",
+        "osm_source_id": "node/11934169470",
+        "pilot60_raw_images_count": 2,
+        "rejected_files": [
+          "File:Sun World Asia Park, Da Nang (49355618416).jpg",
+          "File:Sun World Asia Park, Da Nang (49374206031).jpg"
+        ],
+        "reason": "Loại cả 2 ảnh ứng viên Pilot-60 (49355618416 & 49374206031): chụp cổng kiến trúc khu Campuchia tại Sun World Asia Park, không chụp tàu lượn treo Queen Cobra."
+      },
+      {
+        "order": 9,
+        "place_id": "413336ee-154d-4813-8aae-69e3cc00a303",
+        "name": "Nhà Bia",
+        "city": "Đà Nẵng",
+        "osm_source_id": "node/13846529850",
+        "pilot60_raw_images_count": 2,
+        "rejected_files": [
+          "File:84380-Da-Nang (48951898482).jpg",
+          "File:Bà Nà Hills Asian Part (30594991907).jpg"
+        ],
+        "reason": "Loại cả 2 ảnh ứng viên Pilot-60: 84380-Da-Nang chụp toàn cảnh khu Trú Vũ/Làng Pháp và 30594991907 chụp Lầu Chuông, không định danh thực thể Nhà Bia Bà Nà."
+      },
+      {
+        "order": 15,
+        "place_id": "b3dd2a06-982c-4c8b-9994-cce9c6ee325e",
+        "name": "Bến phà Tuần Châu",
+        "city": "Hạ Long",
+        "osm_source_id": "node/3559335899",
+        "pilot60_raw_images_count": 2,
+        "rejected_files": [
+          "File:Ha LOng Seaplane Terminal.jpg",
+          "File:VN-B469 Cessna 208B Grand Caravan at Ha Long seaplane terminal.jpg"
+        ],
+        "reason": "Loại cả 2 ảnh ứng viên Pilot-60: chụp nhà ga thủy phi cơ Hải Âu (Ha Long Seaplane Terminal) tại Cảng tàu Tuần Châu, không phải Bến phà Tuần Châu – Gia Luận."
+      },
+      {
+        "order": 17,
+        "place_id": "0ee36cb9-cfd6-4015-abb3-aa06f6066ebd",
+        "name": "Tượng đài đồng chí Vũ Văn Hiếu",
+        "city": "Hạ Long",
+        "osm_source_id": "node/6314163138",
+        "pilot60_raw_images_count": 1,
+        "rejected_files": [
+          "File:Bạch Đằng, tp. Hạ Long, Quảng Ninh, Vietnam - panoramio.jpg"
+        ],
+        "reason": "Loại ảnh ứng viên File:Bạch_Đằng,_tp._Hạ_Long...panoramio.jpg: kiểm tra thị giác xác nhận ảnh chụp trực diện Đài tưởng niệm các Anh hùng Liệt sĩ TP. Hạ Long đối diện đường, không chụp Tượng đài đồng chí Vũ Văn Hiếu."
+      },
+      {
+        "order": 19,
+        "place_id": "58fcec2c-e8f1-4eb0-99b7-fdf2aa32a571",
+        "name": "Hòn Đầu Gỗ",
+        "city": "Hạ Long",
+        "osm_source_id": "way/45481464",
+        "pilot60_raw_images_count": 1,
+        "rejected_files": [
+          "File:Upper Thiên Cung Grotto - panoramio.jpg"
+        ],
+        "reason": "Loại ảnh ứng viên File:Upper_Thiên_Cung_Grotto_-_panoramio.jpg: chụp thạch nhũ bên trong lòng Động Thiên Cung (đã gán riêng ở Lô 1), không phải ảnh thực thể đảo Hòn Đầu Gỗ."
+      }
+    ]
+  },
+  "items": [
+    {
+      "order": 1,
+      "place_id": "6ba877e0-3f1e-5790-8478-91c8e9d04d72",
+      "name": "Đèo Hải Vân",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "attraction",
+      "osm_source_id": "node/1036552571",
+      "eligible_images_count": 2,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fa/Hai_Van_Pass_under_fog%2C_Vietnam.jpg/960px-Hai_Van_Pass_under_fog%2C_Vietnam.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/fa/Hai_Van_Pass_under_fog%2C_Vietnam.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Hai_Van_Pass_under_fog,_Vietnam.jpg",
+          "caption_exact": "The Hai Van Pass is one of the most scenic spots in Vietnam. It is located to the north of Da Nang along Highway 1A, and south of Lang Co Lagoon.",
+          "artist": "Vyacheslav Argenberg",
+          "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7f/Hai_Van_Pass.jpg/960px-Hai_Van_Pass.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/7/7f/Hai_Van_Pass.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Hai_Van_Pass.jpg",
+          "caption_exact": "Hai Van Pass (mountain pass)",
+          "artist": "Andre Hospers",
+          "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 2,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 2,
+      "place_id": "8d216c19-e685-4d5e-8bc9-b6d5b396dcc2",
+      "name": "Trú Vũ Trà Quán",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "attraction",
+      "osm_source_id": "way/1109970012",
+      "eligible_images_count": 2,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/01/Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%281%29.jpg/960px-Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%281%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/0/01/Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%281%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0,_th%C3%A1ng_3_n%C4%83m_2021_(1).jpg",
+          "caption_exact": "Trú Vũ Trà quán ở Bà Nà, tháng 3 năm 2021 (1)",
+          "artist": "Phương Huy",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "verification_note": "Thay thế 2 ảnh nhầm Cầu Vàng & Linh Chúa Linh Từ bằng ảnh chụp trực diện mặt tiền nhà gỗ Trú Vũ Trà Quán tại Bà Nà Hills.",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "added_commons_replacement"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5f/Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%282%29.jpg/960px-Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%282%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/5/5f/Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0%2C_th%C3%A1ng_3_n%C4%83m_2021_%282%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0,_th%C3%A1ng_3_n%C4%83m_2021_(2).jpg",
+          "caption_exact": "Trú Vũ Trà quán ở Bà Nà, tháng 3 năm 2021 (2)",
+          "artist": "Phương Huy",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "verification_note": "Ảnh góc sân vườn và kiến trúc nhà trà Trú Vũ Trà Quán tại Bà Nà Hills.",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "added_commons_replacement"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Bà Nà Hills Asian Part (43718444680).jpg",
+          "reason": "Ảnh gán theo bán kính tọa độ sai thực thể; đã thay bằng ảnh Commons đúng thực thể."
+        },
+        {
+          "file_title": "File:Vietnam, Ba Na Hill, Golden Bridge - Laslovarga (1).jpg",
+          "reason": "Ảnh gán theo bán kính tọa độ sai thực thể; đã thay bằng ảnh Commons đúng thực thể."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 2,
+      "retained_pilot60_images_count": 0,
+      "added_commons_replacement_images_count": 2
+    },
+    {
+      "order": 3,
+      "place_id": "85e5b310-bc64-4f1f-a6d2-496af7c482f0",
+      "name": "Linh Phong Bảo Tháp",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "attraction",
+      "osm_source_id": "node/13687068650",
+      "eligible_images_count": 0,
+      "eligible_images": [],
+      "rejected_candidates": [
+        {
+          "file_title": "File:84380-Da-Nang (48951898482).jpg",
+          "reason": "Loại cả 2 ảnh ứng viên Pilot-60: File:Bà_Nà_Hills_lizard_(45535932651).jpg chụp thằn lằn, còn File:84380-Da-Nang_(48951898482).jpg chụp khu nhà gỗ & Làng Pháp, không chụp bảo tháp 9 tầng Linh Phong Bảo Tháp."
+        },
+        {
+          "file_title": "File:Bà Nà Hills lizard (45535932651).jpg",
+          "reason": "Loại cả 2 ảnh ứng viên Pilot-60: File:Bà_Nà_Hills_lizard_(45535932651).jpg chụp thằn lằn, còn File:84380-Da-Nang_(48951898482).jpg chụp khu nhà gỗ & Làng Pháp, không chụp bảo tháp 9 tầng Linh Phong Bảo Tháp."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 2,
+      "retained_pilot60_images_count": 0,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 4,
+      "place_id": "41fca296-6254-5bb0-959e-ee6afe3cb8a5",
+      "name": "Nhà Trưng bày Hoàng Sa",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "culture",
+      "osm_source_id": "way/1474583779",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/09/Hoang_Sa_Exhibition_House%2C_Da_Nang.jpeg/960px-Hoang_Sa_Exhibition_House%2C_Da_Nang.jpeg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/0/09/Hoang_Sa_Exhibition_House%2C_Da_Nang.jpeg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Hoang_Sa_Exhibition_House,_Da_Nang.jpeg",
+          "caption_exact": "Hoang Sa Exhibition House, Da Nang",
+          "artist": "Linhcandng ( thảo luận )",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 1,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 5,
+      "place_id": "408aaa5a-7e34-41eb-b39f-acfa4393fc5f",
+      "name": "Chùa Linh Ứng",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "temple",
+      "osm_source_id": "way/746227054",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/Symbol_of_Linh_Ung_Pagoda_aerial_view_Ba_Na_Hills_Da_Nang_Vietnam.jpg/960px-Symbol_of_Linh_Ung_Pagoda_aerial_view_Ba_Na_Hills_Da_Nang_Vietnam.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/d/da/Symbol_of_Linh_Ung_Pagoda_aerial_view_Ba_Na_Hills_Da_Nang_Vietnam.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Symbol_of_Linh_Ung_Pagoda_aerial_view_Ba_Na_Hills_Da_Nang_Vietnam.jpg",
+          "caption_exact": "Aerial view of the giant white seated Buddha statue at Linh Ung Pagoda, surrounded by lush forest at Sun World Ba Na Hills, 1,487 metres above sea level.",
+          "artist": "Vivu Vietnam",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:84273-Da-Nang (48719933508).jpg",
+          "reason": "Chụp tòa nhà Làng Pháp và cụm hoa trang trí, không phải Chùa Linh Ứng Bà Nà."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 6,
+      "place_id": "d361b05f-041a-47ef-add6-70560d1dc1e3",
+      "name": "Tượng Phật Quan Âm - Chùa Mỹ Khê",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "temple",
+      "osm_source_id": "way/1386932720",
+      "eligible_images_count": 2,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/05/Statue_of_Guanyin_in_Da_Nang_1.jpg/960px-Statue_of_Guanyin_in_Da_Nang_1.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/0/05/Statue_of_Guanyin_in_Da_Nang_1.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Statue_of_Guanyin_in_Da_Nang_1.jpg",
+          "caption_exact": "A statue of Guanyin near the My Khe Pagoda in Da Nang.",
+          "artist": "Christophe95",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/88/Statue_of_Guanyin_in_Da_Nang_2.jpg/960px-Statue_of_Guanyin_in_Da_Nang_2.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/8/88/Statue_of_Guanyin_in_Da_Nang_2.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Statue_of_Guanyin_in_Da_Nang_2.jpg",
+          "caption_exact": "A statue of Guanyin near the My Khe Pagoda in Da Nang.",
+          "artist": "Christophe95",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 2,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 7,
+      "place_id": "63c1729e-d5f1-479e-8678-d3c8dcc5ef76",
+      "name": "Thánh thất Cao Đài",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "temple",
+      "osm_source_id": "node/5216168822",
+      "eligible_images_count": 2,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/56/Trung_H%C6%B0ng_B%E1%BB%ADu_T%C3%B2a_1.jpg/960px-Trung_H%C6%B0ng_B%E1%BB%ADu_T%C3%B2a_1.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/5/56/Trung_H%C6%B0ng_B%E1%BB%ADu_T%C3%B2a_1.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Trung_H%C6%B0ng_B%E1%BB%ADu_T%C3%B2a_1.jpg",
+          "caption_exact": "The Trung Hưng Bửu Tòa temple in Da Nang.",
+          "artist": "Christophe95",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/37/Trung_H%C6%B0ng_B%E1%BB%ADu_T%C3%B2a_2.jpg/960px-Trung_H%C6%B0ng_B%E1%BB%ADu_T%C3%B2a_2.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/3/37/Trung_H%C6%B0ng_B%E1%BB%ADu_T%C3%B2a_2.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Trung_H%C6%B0ng_B%E1%BB%ADu_T%C3%B2a_2.jpg",
+          "caption_exact": "The Trung Hưng Bửu Tòa temple in Da Nang.",
+          "artist": "Christophe95",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 2,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 8,
+      "place_id": "84e15eae-e7b8-51a8-82f9-d71b55555191",
+      "name": "Queen Cobra",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "attraction",
+      "osm_source_id": "node/11934169470",
+      "eligible_images_count": 0,
+      "eligible_images": [],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Sun World Asia Park, Da Nang (49355618416).jpg",
+          "reason": "Loại cả 2 ảnh ứng viên Pilot-60 (49355618416 & 49374206031): chụp cổng kiến trúc khu Campuchia tại Sun World Asia Park, không chụp tàu lượn treo Queen Cobra."
+        },
+        {
+          "file_title": "File:Sun World Asia Park, Da Nang (49374206031).jpg",
+          "reason": "Loại cả 2 ảnh ứng viên Pilot-60 (49355618416 & 49374206031): chụp cổng kiến trúc khu Campuchia tại Sun World Asia Park, không chụp tàu lượn treo Queen Cobra."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 2,
+      "retained_pilot60_images_count": 0,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 9,
+      "place_id": "413336ee-154d-4813-8aae-69e3cc00a303",
+      "name": "Nhà Bia",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "culture",
+      "osm_source_id": "node/13846529850",
+      "eligible_images_count": 0,
+      "eligible_images": [],
+      "rejected_candidates": [
+        {
+          "file_title": "File:84380-Da-Nang (48951898482).jpg",
+          "reason": "Loại cả 2 ảnh ứng viên Pilot-60: 84380-Da-Nang chụp toàn cảnh khu Trú Vũ/Làng Pháp và 30594991907 chụp Lầu Chuông, không định danh thực thể Nhà Bia Bà Nà."
+        },
+        {
+          "file_title": "File:Bà Nà Hills Asian Part (30594991907).jpg",
+          "reason": "Loại cả 2 ảnh ứng viên Pilot-60: 84380-Da-Nang chụp toàn cảnh khu Trú Vũ/Làng Pháp và 30594991907 chụp Lầu Chuông, không định danh thực thể Nhà Bia Bà Nà."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 2,
+      "retained_pilot60_images_count": 0,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 10,
+      "place_id": "59e2844c-91b5-4113-893c-48db7f5304b5",
+      "name": "Linh Phong Thiền Tự",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "temple",
+      "osm_source_id": "way/1109970072",
+      "eligible_images_count": 2,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/78/B%C3%A0_N%C3%A0_Hills_Asian_Part_%2830594988627%29.jpg/960px-B%C3%A0_N%C3%A0_Hills_Asian_Part_%2830594988627%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/7/78/B%C3%A0_N%C3%A0_Hills_Asian_Part_%2830594988627%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:B%C3%A0_N%C3%A0_Hills_Asian_Part_(30594988627).jpg",
+          "caption_exact": "Bà Nà Hills Asian Part",
+          "artist": "Raita Futo from Tokyo, Japan",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a1/B%C3%A0_N%C3%A0_Hills_Asian_Part_%2844810268994%29.jpg/960px-B%C3%A0_N%C3%A0_Hills_Asian_Part_%2844810268994%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/B%C3%A0_N%C3%A0_Hills_Asian_Part_%2844810268994%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:B%C3%A0_N%C3%A0_Hills_Asian_Part_(44810268994).jpg",
+          "caption_exact": "Bà Nà Hills Asian Part",
+          "artist": "Raita Futo from Tokyo, Japan",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 2,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 11,
+      "place_id": "d6ca6a75-717f-5094-bf89-34cba2e6a705",
+      "name": "Cầu Trần Thị Lý",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "attraction",
+      "osm_source_id": "node/5273998823",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/aa/Red_Night_at_Tran_Thi_Ly_Bridge_%28Unsplash%29.jpg/960px-Red_Night_at_Tran_Thi_Ly_Bridge_%28Unsplash%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/a/aa/Red_Night_at_Tran_Thi_Ly_Bridge_%28Unsplash%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Red_Night_at_Tran_Thi_Ly_Bridge_(Unsplash).jpg",
+          "caption_exact": "Cầu Trần Thị Lý Bridge, Da Nang, Vietnam",
+          "artist": "Tu Nguyen wickylancaster",
+          "license": "CC0 (http://creativecommons.org/publicdomain/zero/1.0/deed.en)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 1,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 12,
+      "place_id": "f0f4b904-d335-52fd-83bd-c47ba2411c00",
+      "name": "Bảo tàng Mỹ thuật Đà Nẵng",
+      "city": "Đà Nẵng",
+      "destination_slug": "da-nang",
+      "category": "culture",
+      "osm_source_id": "way/759913076",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/B%E1%BA%A3o_t%C3%A0ng_M%E1%BB%B9_thu%E1%BA%ADt_%C4%90%C3%A0_N%E1%BA%B5ng.jpeg/960px-B%E1%BA%A3o_t%C3%A0ng_M%E1%BB%B9_thu%E1%BA%ADt_%C4%90%C3%A0_N%E1%BA%B5ng.jpeg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/d/d8/B%E1%BA%A3o_t%C3%A0ng_M%E1%BB%B9_thu%E1%BA%ADt_%C4%90%C3%A0_N%E1%BA%B5ng.jpeg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:B%E1%BA%A3o_t%C3%A0ng_M%E1%BB%B9_thu%E1%BA%ADt_%C4%90%C3%A0_N%E1%BA%B5ng.jpeg",
+          "caption_exact": "Bảo tàng Mỹ thuật Đà Nẵng",
+          "artist": "Linhcandng ( thảo luận )",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Trung Hưng Bửu Tòa 2.jpg",
+          "reason": "Chụp nhầm Thánh thất Cao Đài (Trung Hưng Bửu Tòa) nằm cách Bảo tàng Mỹ thuật Đà Nẵng 99,7 m."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 13,
+      "place_id": "55b9c42a-bdaa-4683-9f90-17aa07382578",
+      "name": "G. X. Ti Tốp",
+      "city": "Hạ Long",
+      "destination_slug": "ha-long",
+      "category": "culture",
+      "osm_source_id": "node/10635540903",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/83/Halong_TitowIsland2.JPG/960px-Halong_TitowIsland2.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/8/83/Halong_TitowIsland2.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Halong_TitowIsland2.JPG",
+          "caption_exact": "Titov monument on the Titov Island in the Ha Long Bay, Vietnam",
+          "artist": "Catatine",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 1,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 14,
+      "place_id": "6fd65f90-8ca0-42ca-b089-0395bde03c3f",
+      "name": "Phi Long Thần Tốc",
+      "city": "Hạ Long",
+      "destination_slug": "ha-long",
+      "category": "attraction",
+      "osm_source_id": "way/1252774078",
+      "eligible_images_count": 2,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/51/Sun_World_Ha_Long_Park_%2849357486118%29.jpg/960px-Sun_World_Ha_Long_Park_%2849357486118%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/5/51/Sun_World_Ha_Long_Park_%2849357486118%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Sun_World_Ha_Long_Park_(49357486118).jpg",
+          "caption_exact": "Sun World Ha Long Park (49357486118) — Phi Long Thần Tốc (Dragon's Run)",
+          "artist": "Martin Lewison from Forest Hills, NY, U.S.A.",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "verification_note": "Thay thế ảnh năm 2008 chụp tại Hard Rock Park (Mỹ) bằng ảnh chụp trực tiếp biển hiệu 'PHI LONG THẦN TỐC — DRAGON'S RUN' tại Sun World Ha Long Park.",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "added_commons_replacement"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/Sun_World_Ha_Long_Park_%2849374809131%29.jpg/960px-Sun_World_Ha_Long_Park_%2849374809131%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Sun_World_Ha_Long_Park_%2849374809131%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Sun_World_Ha_Long_Park_(49374809131).jpg",
+          "caption_exact": "Sun World Ha Long Park (49374809131) — Phi Long Thần Tốc (Dragon's Run)",
+          "artist": "Martin Lewison from Forest Hills, NY, U.S.A.",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "verification_note": "Ảnh chụp trực tiếp đường ray trắng và nhà ga xuất phát tàu lượn Phi Long Thần Tốc (Dragon's Run) tại Sun World Ha Long Park.",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "added_commons_replacement"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:LZTR (Majority) (3).JPG",
+          "reason": "Ảnh gán theo bán kính tọa độ sai thực thể; đã thay bằng ảnh Commons đúng thực thể."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 1,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 0,
+      "added_commons_replacement_images_count": 2
+    },
+    {
+      "order": 15,
+      "place_id": "b3dd2a06-982c-4c8b-9994-cce9c6ee325e",
+      "name": "Bến phà Tuần Châu",
+      "city": "Hạ Long",
+      "destination_slug": "ha-long",
+      "category": "attraction",
+      "osm_source_id": "node/3559335899",
+      "eligible_images_count": 0,
+      "eligible_images": [],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Ha LOng Seaplane Terminal.jpg",
+          "reason": "Loại cả 2 ảnh ứng viên Pilot-60: chụp nhà ga thủy phi cơ Hải Âu (Ha Long Seaplane Terminal) tại Cảng tàu Tuần Châu, không phải Bến phà Tuần Châu – Gia Luận."
+        },
+        {
+          "file_title": "File:VN-B469 Cessna 208B Grand Caravan at Ha Long seaplane terminal.jpg",
+          "reason": "Loại cả 2 ảnh ứng viên Pilot-60: chụp nhà ga thủy phi cơ Hải Âu (Ha Long Seaplane Terminal) tại Cảng tàu Tuần Châu, không phải Bến phà Tuần Châu – Gia Luận."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 2,
+      "retained_pilot60_images_count": 0,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 16,
+      "place_id": "b6649416-5a8d-43a3-80cf-42e0f1e4bca9",
+      "name": "Đài tưởng niệm Liệt sĩ Hạ Long",
+      "city": "Hạ Long",
+      "destination_slug": "ha-long",
+      "category": "culture",
+      "osm_source_id": "node/6314162950",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/B%E1%BA%A1ch_%C4%90%E1%BA%B1ng%2C_tp._H%E1%BA%A1_Long%2C_Qu%E1%BA%A3ng_Ninh%2C_Vietnam_-_panoramio.jpg/960px-B%E1%BA%A1ch_%C4%90%E1%BA%B1ng%2C_tp._H%E1%BA%A1_Long%2C_Qu%E1%BA%A3ng_Ninh%2C_Vietnam_-_panoramio.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/0/0d/B%E1%BA%A1ch_%C4%90%E1%BA%B1ng%2C_tp._H%E1%BA%A1_Long%2C_Qu%E1%BA%A3ng_Ninh%2C_Vietnam_-_panoramio.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:B%E1%BA%A1ch_%C4%90%E1%BA%B1ng,_tp._H%E1%BA%A1_Long,_Qu%E1%BA%A3ng_Ninh,_Vietnam_-_panoramio.jpg",
+          "caption_exact": "Bạch Đằng, tp. Hạ Long, Quảng Ninh, Vietnam",
+          "artist": "kimjongdae",
+          "license": "CC BY 3.0 (https://creativecommons.org/licenses/by/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 1,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 17,
+      "place_id": "0ee36cb9-cfd6-4015-abb3-aa06f6066ebd",
+      "name": "Tượng đài đồng chí Vũ Văn Hiếu",
+      "city": "Hạ Long",
+      "destination_slug": "ha-long",
+      "category": "culture",
+      "osm_source_id": "node/6314163138",
+      "eligible_images_count": 0,
+      "eligible_images": [],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Bạch Đằng, tp. Hạ Long, Quảng Ninh, Vietnam - panoramio.jpg",
+          "reason": "Loại ảnh ứng viên File:Bạch_Đằng,_tp._Hạ_Long...panoramio.jpg: kiểm tra thị giác xác nhận ảnh chụp trực diện Đài tưởng niệm các Anh hùng Liệt sĩ TP. Hạ Long đối diện đường, không chụp Tượng đài đồng chí Vũ Văn Hiếu."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 1,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 0,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 18,
+      "place_id": "88652ea2-61a6-4022-85e5-84a0eb48d3f9",
+      "name": "Hòn Đỉnh Hương",
+      "city": "Hạ Long",
+      "destination_slug": "ha-long",
+      "category": "attraction",
+      "osm_source_id": "node/10821152105",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f0/Halong_Bay_%2822725839858%29.jpg/960px-Halong_Bay_%2822725839858%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f0/Halong_Bay_%2822725839858%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Halong_Bay_(22725839858).jpg",
+          "caption_exact": "Halong Bay",
+          "artist": "Sandra Cohen-Rose and Colin Rose from Montreal, Canada",
+          "license": "CC BY-SA 2.0 (https://creativecommons.org/licenses/by-sa/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Halong Bay (22736794658).jpg",
+          "reason": "Khung hình đã đi qua khỏi Hòn Đỉnh Hương, chỉ còn dãy núi đá vôi phía sau."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 19,
+      "place_id": "58fcec2c-e8f1-4eb0-99b7-fdf2aa32a571",
+      "name": "Hòn Đầu Gỗ",
+      "city": "Hạ Long",
+      "destination_slug": "ha-long",
+      "category": "attraction",
+      "osm_source_id": "way/45481464",
+      "eligible_images_count": 0,
+      "eligible_images": [],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Upper Thiên Cung Grotto - panoramio.jpg",
+          "reason": "Loại ảnh ứng viên File:Upper_Thiên_Cung_Grotto_-_panoramio.jpg: chụp thạch nhũ bên trong lòng Động Thiên Cung (đã gán riêng ở Lô 1), không phải ảnh thực thể đảo Hòn Đầu Gỗ."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 1,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 0,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 20,
+      "place_id": "62acf5fd-4bf0-4ec8-87ee-2e0bfc5a197e",
+      "name": "Hòn Gà chọi",
+      "city": "Hạ Long",
+      "destination_slug": "ha-long",
+      "category": "attraction",
+      "osm_source_id": "way/480056722",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cd/Kissing_Rocks%2C_Ha_Long_Bay%2C_Vietnam%2C_20240128_1254_3707.jpg/960px-Kissing_Rocks%2C_Ha_Long_Bay%2C_Vietnam%2C_20240128_1254_3707.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Kissing_Rocks%2C_Ha_Long_Bay%2C_Vietnam%2C_20240128_1254_3707.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Kissing_Rocks,_Ha_Long_Bay,_Vietnam,_20240128_1254_3707.jpg",
+          "caption_exact": "Kissing Rocks, Ha Long Bay, Vietnam",
+          "artist": "Jakub Hałun",
+          "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:鱼吐雾 - panoramio.jpg",
+          "reason": "Dính watermark bản quyền ở hai góc ('copyright ©' & 'www.gpsoy.cn') và chụp hòn đá đơn khác, không phải cặp Hòn Gà chọi."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 2,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 21,
+      "place_id": "f0d424bd-f722-540f-8964-5e6fd8875b56",
+      "name": "Bảo tàng Dân tộc học Việt Nam",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/339936730",
+      "eligible_images_count": 4,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f3/Dan_toc_hoc_1.jpg/960px-Dan_toc_hoc_1.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Dan_toc_hoc_1.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Dan_toc_hoc_1.jpg",
+          "caption_exact": "Entrance to the Vietnam Museum of Ethnology",
+          "artist": "vi:User:Rungbachduong",
+          "license": "CC BY-SA 3.0 (http://creativecommons.org/licenses/by-sa/3.0/)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/Betel_nut_kit_-_Vietnam_Museum_of_Ethnology_-_Hanoi%2C_Vietnam_-_DSC02556.JPG/960px-Betel_nut_kit_-_Vietnam_Museum_of_Ethnology_-_Hanoi%2C_Vietnam_-_DSC02556.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/2/20/Betel_nut_kit_-_Vietnam_Museum_of_Ethnology_-_Hanoi%2C_Vietnam_-_DSC02556.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Betel_nut_kit_-_Vietnam_Museum_of_Ethnology_-_Hanoi,_Vietnam_-_DSC02556.JPG",
+          "caption_exact": "Exhibit in the Vietnam Museum of Ethnology - Hanoi, Vietnam. Photography was permitted in the museum without restriction.",
+          "artist": "Daderot",
+          "license": "CC0 (http://creativecommons.org/publicdomain/zero/1.0/deed.en)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d0/Betel-nut_box%2C_shell_inlaid%2C_view_1_-_Vietnam_Museum_of_Ethnology_-_Hanoi%2C_Vietnam_-_DSC02489.JPG/960px-Betel-nut_box%2C_shell_inlaid%2C_view_1_-_Vietnam_Museum_of_Ethnology_-_Hanoi%2C_Vietnam_-_DSC02489.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/d/d0/Betel-nut_box%2C_shell_inlaid%2C_view_1_-_Vietnam_Museum_of_Ethnology_-_Hanoi%2C_Vietnam_-_DSC02489.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Betel-nut_box,_shell_inlaid,_view_1_-_Vietnam_Museum_of_Ethnology_-_Hanoi,_Vietnam_-_DSC02489.JPG",
+          "caption_exact": "Exhibit in the Vietnam Museum of Ethnology - Hanoi, Vietnam. Photography was permitted in the museum without restriction.",
+          "artist": "Daderot",
+          "license": "CC0 (http://creativecommons.org/publicdomain/zero/1.0/deed.en)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/Betel-nut_box%2C_shell_inlaid%2C_view_2_-_Vietnam_Museum_of_Ethnology_-_Hanoi%2C_Vietnam_-_DSC02493.JPG/960px-Betel-nut_box%2C_shell_inlaid%2C_view_2_-_Vietnam_Museum_of_Ethnology_-_Hanoi%2C_Vietnam_-_DSC02493.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/3/39/Betel-nut_box%2C_shell_inlaid%2C_view_2_-_Vietnam_Museum_of_Ethnology_-_Hanoi%2C_Vietnam_-_DSC02493.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Betel-nut_box,_shell_inlaid,_view_2_-_Vietnam_Museum_of_Ethnology_-_Hanoi,_Vietnam_-_DSC02493.JPG",
+          "caption_exact": "Exhibit in the Vietnam Museum of Ethnology - Hanoi, Vietnam. Photography was permitted in the museum without restriction.",
+          "artist": "Daderot",
+          "license": "CC0 (http://creativecommons.org/publicdomain/zero/1.0/deed.en)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 4,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 22,
+      "place_id": "dc6593cd-eefb-59a9-bbf3-1e69c944d5c3",
+      "name": "Bảo tàng Mỹ thuật Việt Nam",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "relation/21425134",
+      "eligible_images_count": 4,
+      "eligible_images": [
+        {
+          "image_url": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Bao_tang_my_thuat.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Bao_tang_my_thuat.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Bao_tang_my_thuat.jpg",
+          "caption_exact": "Vietnam Fine Arts Museum",
+          "artist": "en:User:Chuoibk",
+          "license": "Public domain",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://upload.wikimedia.org/wikipedia/commons/7/71/C%C6%A1_s%E1%BB%9F_1_c%E1%BB%A7a_B%E1%BA%A3o_t%C3%A0ng_M%E1%BB%B9_thu%E1%BA%ADt_Vi%E1%BB%87t_Nam.png",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/7/71/C%C6%A1_s%E1%BB%9F_1_c%E1%BB%A7a_B%E1%BA%A3o_t%C3%A0ng_M%E1%BB%B9_thu%E1%BA%ADt_Vi%E1%BB%87t_Nam.png",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:C%C6%A1_s%E1%BB%9F_1_c%E1%BB%A7a_B%E1%BA%A3o_t%C3%A0ng_M%E1%BB%B9_thu%E1%BA%ADt_Vi%E1%BB%87t_Nam.png",
+          "caption_exact": "Cơ sở 1 của Bảo tàng Mỹ thuật Việt Nam",
+          "artist": "Tttrung",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/png",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/ba/Dancing_girl%2C_Champa_period%2C_9th-10th_cents.%2C_Museum_of_Fine_Arts%2C_Hanoi_%281%29_%2837785455544%29.jpg/960px-Dancing_girl%2C_Champa_period%2C_9th-10th_cents.%2C_Museum_of_Fine_Arts%2C_Hanoi_%281%29_%2837785455544%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Dancing_girl%2C_Champa_period%2C_9th-10th_cents.%2C_Museum_of_Fine_Arts%2C_Hanoi_%281%29_%2837785455544%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Dancing_girl,_Champa_period,_9th-10th_cents.,_Museum_of_Fine_Arts,_Hanoi_(1)_(37785455544).jpg",
+          "caption_exact": "Dancing girl, Champa period, 9th-10th cents., Museum of Fine Arts, Hanoi (1)",
+          "artist": "Richard Mortel from Riyadh, Saudi Arabia",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Vietnam_National_Museum_of_Fine_Arts%2C_Hanoi%2C_Vietnam_-_20131030-03.JPG/960px-Vietnam_National_Museum_of_Fine_Arts%2C_Hanoi%2C_Vietnam_-_20131030-03.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/1/1f/Vietnam_National_Museum_of_Fine_Arts%2C_Hanoi%2C_Vietnam_-_20131030-03.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Vietnam_National_Museum_of_Fine_Arts,_Hanoi,_Vietnam_-_20131030-03.JPG",
+          "caption_exact": "The Vietnam National Museum of Fine Arts at 66 Nguyễn Thái Học Street , Ba Đình District , Hanoi, Vietnam.",
+          "artist": "Smuconlaw .",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 4,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 23,
+      "place_id": "ac3015e9-66aa-53b1-95f9-144aa6b32de9",
+      "name": "Bảo tàng Hà Nội",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/208255133",
+      "eligible_images_count": 3,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/22/Hanoi_Museum.jpg/960px-Hanoi_Museum.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/2/22/Hanoi_Museum.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Hanoi_Museum.jpg",
+          "caption_exact": "Hanoi Museum",
+          "artist": "Grenouille vert",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e4/Ceramic%2C_1st_-_3rd_centery%2C_at_Hanoi_Museum.JPG/960px-Ceramic%2C_1st_-_3rd_centery%2C_at_Hanoi_Museum.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Ceramic%2C_1st_-_3rd_centery%2C_at_Hanoi_Museum.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Ceramic,_1st_-_3rd_centery,_at_Hanoi_Museum.JPG",
+          "caption_exact": "Ceramic, 1st - 3rd centery, at Hanoi Museum",
+          "artist": "Daaé",
+          "license": "Public domain",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f5/Coins%2C_Han_Dynasty%2C_Hanoi_Museum.JPG/960px-Coins%2C_Han_Dynasty%2C_Hanoi_Museum.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f5/Coins%2C_Han_Dynasty%2C_Hanoi_Museum.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Coins,_Han_Dynasty,_Hanoi_Museum.JPG",
+          "caption_exact": "Coin, Han Dynasty, Hanoi Museum",
+          "artist": "Daaé",
+          "license": "Public domain",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Cerámica vietnamita Guimet 08.JPG",
+          "reason": "Hiện vật gốm trưng bày tại Bảo tàng Guimet (Paris, Pháp), không thuộc Bảo tàng Hà Nội."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 3,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 24,
+      "place_id": "0938eb59-ee1c-5879-a798-58b5fdd07bce",
+      "name": "Nhà tù Hỏa Lò",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/340128580",
+      "eligible_images_count": 3,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/03687-Hanoi_%2832791895705%29.jpg/960px-03687-Hanoi_%2832791895705%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/e/eb/03687-Hanoi_%2832791895705%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:03687-Hanoi_(32791895705).jpg",
+          "caption_exact": "Hoa Lò Prison",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/03688-Hanoi_%2832791890785%29.jpg/960px-03688-Hanoi_%2832791890785%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/03688-Hanoi_%2832791890785%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:03688-Hanoi_(32791890785).jpg",
+          "caption_exact": "Hoa Lò Prison",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/03690-Hanoi_%2832411713580%29.jpg/960px-03690-Hanoi_%2832411713580%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/4/4c/03690-Hanoi_%2832411713580%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:03690-Hanoi_(32411713580).jpg",
+          "caption_exact": "Hoa Lò Prison",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:HanoiHilton.jpg",
+          "reason": "Trường tác giả (Artist) bị trống trên siêu dữ liệu Commons; chỉ giữ ảnh có đầy đủ tác giả định danh."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 3,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 25,
+      "place_id": "fb8f1d59-838b-5b8f-9363-0541b1af42d8",
+      "name": "Bảo tàng Phụ nữ Việt Nam",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/704147278",
+      "eligible_images_count": 3,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/B%E1%BA%A3o_t%C3%A0ng_Ph%E1%BB%A5_n%E1%BB%AF_Vi%E1%BB%87t_Nam.JPG/960px-B%E1%BA%A3o_t%C3%A0ng_Ph%E1%BB%A5_n%E1%BB%AF_Vi%E1%BB%87t_Nam.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/4/4c/B%E1%BA%A3o_t%C3%A0ng_Ph%E1%BB%A5_n%E1%BB%AF_Vi%E1%BB%87t_Nam.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:B%E1%BA%A3o_t%C3%A0ng_Ph%E1%BB%A5_n%E1%BB%AF_Vi%E1%BB%87t_Nam.JPG",
+          "caption_exact": "Bảo tàng Phụ nữ Việt Nam",
+          "artist": "Bao Tang Phu Nu Viet Nam 36",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Everyday_objects_display_-_Vietnamese_Women%27s_Museum_-_Hanoi%2C_Vietnam_-_DSC04214.JPG/960px-Everyday_objects_display_-_Vietnamese_Women%27s_Museum_-_Hanoi%2C_Vietnam_-_DSC04214.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/e/e5/Everyday_objects_display_-_Vietnamese_Women%27s_Museum_-_Hanoi%2C_Vietnam_-_DSC04214.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Everyday_objects_display_-_Vietnamese_Women%27s_Museum_-_Hanoi,_Vietnam_-_DSC04214.JPG",
+          "caption_exact": "Exhibit in the Vietnamese Women's Museum, Hanoi, Vietnam. Photography was permitted in the museum without restriction.",
+          "artist": "Daderot",
+          "license": "CC0 (http://creativecommons.org/publicdomain/zero/1.0/deed.en)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/35/Vietnamese_Women%27s_Museum%2C_Women%27s_Fashion_section.JPG/960px-Vietnamese_Women%27s_Museum%2C_Women%27s_Fashion_section.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/3/35/Vietnamese_Women%27s_Museum%2C_Women%27s_Fashion_section.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Vietnamese_Women%27s_Museum,_Women%27s_Fashion_section.JPG",
+          "caption_exact": "Women's Fashion section",
+          "artist": "Aumusee",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Audio guide.jpg",
+          "reason": "Chỉ chụp cận cảnh thiết bị thuyết minh cầm tay, không phản ánh không gian/trưng bày của Bảo tàng Phụ nữ Việt Nam."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 3,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 26,
+      "place_id": "89982921-9495-52a1-a2a1-204961327524",
+      "name": "Bảo tàng Hồ Chí Minh",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/37629143",
+      "eligible_images_count": 4,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d1/Ho_Chi_Minh_museum%2C_Hanoi_2.jpg/960px-Ho_Chi_Minh_museum%2C_Hanoi_2.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/d/d1/Ho_Chi_Minh_museum%2C_Hanoi_2.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Ho_Chi_Minh_museum,_Hanoi_2.jpg",
+          "caption_exact": "Ho Chi Minh museum, Hanoi, Vietnam.",
+          "artist": "Aaron from san francisco, United States",
+          "license": "CC BY-SA 2.0 (https://creativecommons.org/licenses/by-sa/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/04253-Hanoi_%2831979410474%29.jpg/960px-04253-Hanoi_%2831979410474%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/e/e8/04253-Hanoi_%2831979410474%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:04253-Hanoi_(31979410474).jpg",
+          "caption_exact": "Ho Chi Minh Museum",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/04277-Hanoi_%2832668707552%29.jpg/960px-04277-Hanoi_%2832668707552%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/6/68/04277-Hanoi_%2832668707552%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:04277-Hanoi_(32668707552).jpg",
+          "caption_exact": "Ho Chi Minh Museum",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/A_dragon_emblem_in_the_Ho_Chi_Minh_Museum_in_2016.jpg/960px-A_dragon_emblem_in_the_Ho_Chi_Minh_Museum_in_2016.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/A_dragon_emblem_in_the_Ho_Chi_Minh_Museum_in_2016.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:A_dragon_emblem_in_the_Ho_Chi_Minh_Museum_in_2016.jpg",
+          "caption_exact": "A red and gold emblem displaying a fire-breathing dragon in the Ho Chi Minh Museum.",
+          "artist": "Cookie Nguyen",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 4,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 27,
+      "place_id": "6c071d41-2f13-5b32-bfc4-0d1228075983",
+      "name": "Đền Voi Phục",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/1481550721",
+      "eligible_images_count": 4,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/C%E1%BB%95ng_ch%C3%ADnh_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_001.JPG/960px-C%E1%BB%95ng_ch%C3%ADnh_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_001.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/6/64/C%E1%BB%95ng_ch%C3%ADnh_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_001.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:C%E1%BB%95ng_ch%C3%ADnh_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c,_H%C3%A0_N%E1%BB%99i_001.JPG",
+          "caption_exact": "Đền Voi Phục, phố Kim Mã, Hà Nội, Việt Nam.",
+          "artist": "Phan Minh Tuấn",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/Bia_k%E1%BB%B7_ni%E1%BB%87m%2C_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_001.JPG/960px-Bia_k%E1%BB%B7_ni%E1%BB%87m%2C_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_001.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/3/3b/Bia_k%E1%BB%B7_ni%E1%BB%87m%2C_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_001.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Bia_k%E1%BB%B7_ni%E1%BB%87m,_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c,_H%C3%A0_N%E1%BB%99i_001.JPG",
+          "caption_exact": "Đền Voi Phục, phố Kim Mã, Hà Nội, Việt Nam.",
+          "artist": "Phan Minh Tuấn",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/B%E1%BA%A3ng_nh%E1%BA%AFc_nh%E1%BB%9F%2C_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_001.JPG/960px-B%E1%BA%A3ng_nh%E1%BA%AFc_nh%E1%BB%9F%2C_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_001.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/1/1a/B%E1%BA%A3ng_nh%E1%BA%AFc_nh%E1%BB%9F%2C_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_001.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:B%E1%BA%A3ng_nh%E1%BA%AFc_nh%E1%BB%9F,_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c,_H%C3%A0_N%E1%BB%99i_001.JPG",
+          "caption_exact": "Đền Voi Phục, phố Kim Mã, Hà Nội, Việt Nam.",
+          "artist": "Phan Minh Tuấn",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f2/C%E1%BB%95ng_ch%C3%ADnh_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_004.JPG/960px-C%E1%BB%95ng_ch%C3%ADnh_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_004.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f2/C%E1%BB%95ng_ch%C3%ADnh_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c%2C_H%C3%A0_N%E1%BB%99i_004.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:C%E1%BB%95ng_ch%C3%ADnh_%C4%91%E1%BB%81n_Voi_Ph%E1%BB%A5c,_H%C3%A0_N%E1%BB%99i_004.JPG",
+          "caption_exact": "Đền Voi Phục, phố Kim Mã, Hà Nội, Việt Nam.",
+          "artist": "Phan Minh Tuấn",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 4,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 28,
+      "place_id": "44115e3a-6094-5bcd-b53c-0e3a596b3aff",
+      "name": "Đền Ngọc Sơn",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/178995262",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fa/C%E1%BB%95ng_%C4%91%E1%BB%81n_Ng%E1%BB%8Dc_S%C6%A1n.jpg/960px-C%E1%BB%95ng_%C4%91%E1%BB%81n_Ng%E1%BB%8Dc_S%C6%A1n.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/fa/C%E1%BB%95ng_%C4%91%E1%BB%81n_Ng%E1%BB%8Dc_S%C6%A1n.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:C%E1%BB%95ng_%C4%91%E1%BB%81n_Ng%E1%BB%8Dc_S%C6%A1n.jpg",
+          "caption_exact": "NGoc Son Shirine in Hoan Kiem Lake, Hanoi",
+          "artist": "Bùi Thụy Đào Nguyên",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 1,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 29,
+      "place_id": "698ee756-6062-5f47-955b-bdf458682e57",
+      "name": "Lăng Chủ tịch Hồ Chí Minh",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "attraction",
+      "osm_source_id": "way/37625751",
+      "eligible_images_count": 4,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0a/Ho_chi_minh_mausoleum.jpg/960px-Ho_chi_minh_mausoleum.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/0/0a/Ho_chi_minh_mausoleum.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Ho_chi_minh_mausoleum.jpg",
+          "caption_exact": "Ho Chi Minh Mausoleum",
+          "artist": "Gregor Dodson",
+          "license": "CC BY-SA 2.0 (https://creativecommons.org/licenses/by-sa/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/04102-Hanoi_%2831979711710%29.jpg/960px-04102-Hanoi_%2831979711710%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/2/25/04102-Hanoi_%2831979711710%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:04102-Hanoi_(31979711710).jpg",
+          "caption_exact": "Ho Chi Minh Mausoleum",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/04142-Hanoi_%2832317496486%29.jpg/960px-04142-Hanoi_%2832317496486%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/3/3b/04142-Hanoi_%2832317496486%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:04142-Hanoi_(32317496486).jpg",
+          "caption_exact": "Ho Chi Minh Mausoleum",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/79/04242-Hanoi_%2832236511651%29.jpg/960px-04242-Hanoi_%2832236511651%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/7/79/04242-Hanoi_%2832236511651%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:04242-Hanoi_(32236511651).jpg",
+          "caption_exact": "Ho Chi Minh Mausoleum",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 4,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 30,
+      "place_id": "6775ce64-9699-5818-ad57-d86c84981f36",
+      "name": "Cung Văn hóa Lao động Hữu nghị Việt Xô",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "attraction",
+      "osm_source_id": "way/228075195",
+      "eligible_images_count": 3,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f5/Cung_v%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t-X%C3%B4.jpg/960px-Cung_v%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t-X%C3%B4.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f5/Cung_v%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t-X%C3%B4.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Cung_v%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t-X%C3%B4.jpg",
+          "caption_exact": "Friendship Cultural Palace in Hanoi.",
+          "artist": "thalling55",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7f/Cung_V%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t_-_X%C3%B4_12-Jun-22_11.jpg/960px-Cung_V%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t_-_X%C3%B4_12-Jun-22_11.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/7/7f/Cung_V%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t_-_X%C3%B4_12-Jun-22_11.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Cung_V%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t_-_X%C3%B4_12-Jun-22_11.jpg",
+          "caption_exact": "Trần Hưng Đạo Street, Hanoi",
+          "artist": "Ltn12345",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Cung_V%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t_-_X%C3%B4_12-Jun-22_12.jpg/960px-Cung_V%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t_-_X%C3%B4_12-Jun-22_12.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/e/e7/Cung_V%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t_-_X%C3%B4_12-Jun-22_12.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Cung_V%C4%83n_h%C3%B3a_H%E1%BB%AFu_ngh%E1%BB%8B_Vi%E1%BB%87t_-_X%C3%B4_12-Jun-22_12.jpg",
+          "caption_exact": "Trần Hưng Đạo Street, Hanoi",
+          "artist": "Ltn12345",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 3,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 3,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 31,
+      "place_id": "f66a0589-bfcf-53c9-8f49-fcce9e7bda64",
+      "name": "Bảo tàng Phòng không - Không quân",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/1219524639",
+      "eligible_images_count": 1,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/%E7%A9%BA%E5%86%9B%E5%8D%9A%E7%89%A9%E9%A6%86_-_panoramio.jpg/960px-%E7%A9%BA%E5%86%9B%E5%8D%9A%E7%89%A9%E9%A6%86_-_panoramio.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/7/7a/%E7%A9%BA%E5%86%9B%E5%8D%9A%E7%89%A9%E9%A6%86_-_panoramio.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:%E7%A9%BA%E5%86%9B%E5%8D%9A%E7%89%A9%E9%A6%86_-_panoramio.jpg",
+          "caption_exact": "空军博物馆",
+          "artist": "JtWang",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 1,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 1,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 32,
+      "place_id": "06d8683d-46d2-5f86-bf8d-4dc72dba37ec",
+      "name": "Bảo tàng Lịch sử Quốc gia Việt Nam",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/37933256",
+      "eligible_images_count": 4,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6a/Vietnam_National_Museum_of_History%2C_Hanoi%2C_Vietnam.jpg/960px-Vietnam_National_Museum_of_History%2C_Hanoi%2C_Vietnam.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/6/6a/Vietnam_National_Museum_of_History%2C_Hanoi%2C_Vietnam.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Vietnam_National_Museum_of_History,_Hanoi,_Vietnam.jpg",
+          "caption_exact": "Vietnam National Museum of History , Hanoi , Vietnam",
+          "artist": "Alistair Morrenger",
+          "license": "Public domain",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/03429-Hanoi_%2832800171462%29.jpg/960px-03429-Hanoi_%2832800171462%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/03429-Hanoi_%2832800171462%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:03429-Hanoi_(32800171462).jpg",
+          "caption_exact": "National Museum of Vietnamese History",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cb/03435-Hanoi_%2832953976695%29.jpg/960px-03435-Hanoi_%2832953976695%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/03435-Hanoi_%2832953976695%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:03435-Hanoi_(32953976695).jpg",
+          "caption_exact": "National Museum of Vietnamese History",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/B%E1%BA%A3o_t%C3%A0ng_LSVN.jpg/960px-B%E1%BA%A3o_t%C3%A0ng_LSVN.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/1/11/B%E1%BA%A3o_t%C3%A0ng_LSVN.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:B%E1%BA%A3o_t%C3%A0ng_LSVN.jpg",
+          "caption_exact": "Nội thất Bảo tàng Lịch sử Việt Nam",
+          "artist": "vi:User:Casablanca1911",
+          "license": "CC BY-SA 3.0 (http://creativecommons.org/licenses/by-sa/3.0/)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 4,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 33,
+      "place_id": "62093f68-3162-52cd-967a-4bf88aa9171f",
+      "name": "Đài tưởng niệm các Anh hùng liệt sĩ",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "relation/17877970",
+      "eligible_images_count": 3,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/13/Dai_tuong_niem_Bac_Son.JPG/960px-Dai_tuong_niem_Bac_Son.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/1/13/Dai_tuong_niem_Bac_Son.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Dai_tuong_niem_Bac_Son.JPG",
+          "caption_exact": "Đài tưởng niệm liệt sĩ Bắc Sơn đối diện với Lăng chủ tịch Hồ Chí Minh.",
+          "artist": "Rungbachduong",
+          "license": "CC BY-SA 3.0 (http://creativecommons.org/licenses/by-sa/3.0/)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/Vietnam_War_Memorial_and_National_Assembly_Building.jpg/960px-Vietnam_War_Memorial_and_National_Assembly_Building.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/9/9f/Vietnam_War_Memorial_and_National_Assembly_Building.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Vietnam_War_Memorial_and_National_Assembly_Building.jpg",
+          "caption_exact": "The Vietnam War Memorial and the National Assembly Building in Hanoi.",
+          "artist": "Christophe95",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/Vietnam_War_Memorial_Hanoi_0335.JPG/960px-Vietnam_War_Memorial_Hanoi_0335.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/e/eb/Vietnam_War_Memorial_Hanoi_0335.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Vietnam_War_Memorial_Hanoi_0335.JPG",
+          "caption_exact": "Vietnam War Memorial, Hanoi.",
+          "artist": "Gryffindor",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 3,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 3,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 34,
+      "place_id": "204b1369-5d51-5cad-a350-5c89e34944aa",
+      "name": "Chùa Quán Sứ",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/704134588",
+      "eligible_images_count": 2,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/C%E1%BB%95ng_ch%C3%B9a_Qu%C3%A1n_S%E1%BB%A9.jpg/960px-C%E1%BB%95ng_ch%C3%B9a_Qu%C3%A1n_S%E1%BB%A9.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/e/ef/C%E1%BB%95ng_ch%C3%B9a_Qu%C3%A1n_S%E1%BB%A9.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:C%E1%BB%95ng_ch%C3%B9a_Qu%C3%A1n_S%E1%BB%A9.jpg",
+          "caption_exact": "Main gate of the Quán Sứ pagoda, Hanoi.",
+          "artist": "thalling55",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/ba/Autel_dans_la_pagode_des_Ambassadeurs_%28Hanoi%29_%284359941582%29.jpg/960px-Autel_dans_la_pagode_des_Ambassadeurs_%28Hanoi%29_%284359941582%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Autel_dans_la_pagode_des_Ambassadeurs_%28Hanoi%29_%284359941582%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Autel_dans_la_pagode_des_Ambassadeurs_(Hanoi)_(4359941582).jpg",
+          "caption_exact": "La pagode des Ambassadeurs fut fondée au 17ème siècle près de l'auberge où étaient reçus les émissaires des pays bouddhistes. Le bâtiment a été reconstruit en 1936-1942",
+          "artist": "Jean-Pierre Dalbéra from Paris, France",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:At Quan Su Pagoda in Vietnam - 29447269255.jpg",
+          "reason": "Ảnh chụp cận cảnh hoạt động ngoại giao cá nhân, ưu tiên giữ ảnh cổng chính và chính điện Chùa Quán Sứ."
+        },
+        {
+          "file_title": "File:At Quan Su Pagoda in Vietnam - 29447269975.jpg",
+          "reason": "Ảnh chụp cận cảnh hoạt động ngoại giao cá nhân, ưu tiên giữ ảnh cổng chính và chính điện Chùa Quán Sứ."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 2,
+      "retained_pilot60_images_count": 2,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 35,
+      "place_id": "015e7408-de4d-5df7-88ef-cd266dc10277",
+      "name": "Bảo tàng Lịch sử Quốc gia Việt Nam",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/37933258",
+      "eligible_images_count": 4,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/Vietnam_Museum_of_Revolution.JPG/960px-Vietnam_Museum_of_Revolution.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/9/92/Vietnam_Museum_of_Revolution.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Vietnam_Museum_of_Revolution.JPG",
+          "caption_exact": "Vietnam Museum of Revolution, Hanoi",
+          "artist": "Rungbachduong",
+          "license": "Public domain",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/Flag_presented_by_Comit%C3%A9_cubano_de_solidaridad_con_Viet-Nam_del_Sur.jpg/960px-Flag_presented_by_Comit%C3%A9_cubano_de_solidaridad_con_Viet-Nam_del_Sur.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Flag_presented_by_Comit%C3%A9_cubano_de_solidaridad_con_Viet-Nam_del_Sur.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Flag_presented_by_Comit%C3%A9_cubano_de_solidaridad_con_Viet-Nam_del_Sur.jpg",
+          "caption_exact": "Vietnam Museum of Revolution, September 10 2017",
+          "artist": "amenoc",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/91/Gift_from_Japan_Chivalry_Association_of_Traffic_and_Transport.jpg/960px-Gift_from_Japan_Chivalry_Association_of_Traffic_and_Transport.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/9/91/Gift_from_Japan_Chivalry_Association_of_Traffic_and_Transport.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Gift_from_Japan_Chivalry_Association_of_Traffic_and_Transport.jpg",
+          "caption_exact": "Vietnam Museum of Revolution, September 10 2017",
+          "artist": "amenoc",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/33/Machine_tag_presented_to_the_IV_National_Congress_of_the_Communist_Party_by_workers_of_Nam_%C4%90inh_Mechanical_Factory.jpg/960px-Machine_tag_presented_to_the_IV_National_Congress_of_the_Communist_Party_by_workers_of_Nam_%C4%90inh_Mechanical_Factory.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/3/33/Machine_tag_presented_to_the_IV_National_Congress_of_the_Communist_Party_by_workers_of_Nam_%C4%90inh_Mechanical_Factory.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Machine_tag_presented_to_the_IV_National_Congress_of_the_Communist_Party_by_workers_of_Nam_%C4%90inh_Mechanical_Factory.jpg",
+          "caption_exact": "Vietnam Museum of Revolution, September 10 2017",
+          "artist": "amenoc",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 4,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 36,
+      "place_id": "f9c0b1c9-6925-5a33-b3ed-1c619a609a58",
+      "name": "Đền Quán Thánh",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/207178320",
+      "eligible_images_count": 3,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/%C4%90%E1%BB%81n_Qu%C3%A1n_Th%C3%A1nh.JPG/960px-%C4%90%E1%BB%81n_Qu%C3%A1n_Th%C3%A1nh.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/4/48/%C4%90%E1%BB%81n_Qu%C3%A1n_Th%C3%A1nh.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:%C4%90%E1%BB%81n_Qu%C3%A1n_Th%C3%A1nh.JPG",
+          "caption_exact": "Đền Quán Thánh.",
+          "artist": "Nguyễn Thanh Quang",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/Entrance_to_Quan_Tanh_temple_%287360945292%29.jpg/960px-Entrance_to_Quan_Tanh_temple_%287360945292%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/3/39/Entrance_to_Quan_Tanh_temple_%287360945292%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Entrance_to_Quan_Tanh_temple_(7360945292).jpg",
+          "caption_exact": "Entrance to Quan Thanh Temple",
+          "artist": "Francisco Anzola",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Hanoi_-_Quan-Thanh-Tempel_0001.JPG/960px-Hanoi_-_Quan-Thanh-Tempel_0001.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/6/67/Hanoi_-_Quan-Thanh-Tempel_0001.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Hanoi_-_Quan-Thanh-Tempel_0001.JPG",
+          "caption_exact": "Quán Thánh Temple, Hanoi, Vietnam",
+          "artist": "Stefan Fussan",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Deutsch Vietnamurlaub 2395a JM 03.JPG",
+          "reason": "Bị xe khách che khuất mặt tiền và gắn mô tả giáo trình tiếng Đức không liên quan."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 3,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 37,
+      "place_id": "4c76ded0-e7df-54f7-bc5d-87ceed138bb2",
+      "name": "Đền Kim Liên",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/947089943",
+      "eligible_images_count": 3,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/Kim_Lien_shrine_2.JPG/960px-Kim_Lien_shrine_2.JPG",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Kim_Lien_shrine_2.JPG",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Kim_Lien_shrine_2.JPG",
+          "caption_exact": "Kim Lien shrine, Hanoi, Vietnam",
+          "artist": "Binh Giang",
+          "license": "Public domain",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f3/Bia%C4%91%C3%A1_%C4%91%C3%ACnhKimLi%C3%AAn-HPIM2628.jpg/960px-Bia%C4%91%C3%A1_%C4%91%C3%ACnhKimLi%C3%AAn-HPIM2628.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Bia%C4%91%C3%A1_%C4%91%C3%ACnhKimLi%C3%AAn-HPIM2628.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Bia%C4%91%C3%A1_%C4%91%C3%ACnhKimLi%C3%AAn-HPIM2628.jpg",
+          "caption_exact": "Stone stele at Kim Lien temple",
+          "artist": "Newone",
+          "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e4/Kim_Lien_shrine_3.jpg/960px-Kim_Lien_shrine_3.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Kim_Lien_shrine_3.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Kim_Lien_shrine_3.jpg",
+          "caption_exact": "Hình trạm khắc đá tại cổng đền Kim Liên, trấn phía Nam trong Thăng Long tứ trấn",
+          "artist": "Binh Giang",
+          "license": "Public domain",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 3,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 3,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 38,
+      "place_id": "cb4e11b7-3909-53a7-9023-c3bf5a79172d",
+      "name": "Đoan Môn",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "attraction",
+      "osm_source_id": "way/696389268",
+      "eligible_images_count": 3,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/15/03934-Hanoi_%2832573170290%29.jpg/960px-03934-Hanoi_%2832573170290%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/1/15/03934-Hanoi_%2832573170290%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:03934-Hanoi_(32573170290).jpg",
+          "caption_exact": "Imperial Citadel of Thang Long",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/04546-Hanoi_%2832206503032%29.jpg/960px-04546-Hanoi_%2832206503032%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/8/8a/04546-Hanoi_%2832206503032%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:04546-Hanoi_(32206503032).jpg",
+          "caption_exact": "04546-Hanoi",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6f/04547-Hanoi_%2831545552143%29.jpg/960px-04547-Hanoi_%2831545552143%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/6/6f/04547-Hanoi_%2831545552143%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:04547-Hanoi_(31545552143).jpg",
+          "caption_exact": "04547-Hanoi",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 3,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 3,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 39,
+      "place_id": "54d4fe79-435e-5688-8a63-3aa322ed916c",
+      "name": "Tòa nhà trung tâm Bưu điện Hà Nội",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "attraction",
+      "osm_source_id": "way/704153620",
+      "eligible_images_count": 2,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/04482-Hanoi_%2832954147035%29.jpg/960px-04482-Hanoi_%2832954147035%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/3/32/04482-Hanoi_%2832954147035%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:04482-Hanoi_(32954147035).jpg",
+          "caption_exact": "Hoan Kiem Lake, Hanoi",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://upload.wikimedia.org/wikipedia/commons/f/f9/Bi%E1%BB%83n_ch%E1%BB%AF_t%E1%BA%A1i_B%C6%B0u_%C4%91i%E1%BB%87n_H%C3%A0_N%E1%BB%99i.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f9/Bi%E1%BB%83n_ch%E1%BB%AF_t%E1%BA%A1i_B%C6%B0u_%C4%91i%E1%BB%87n_H%C3%A0_N%E1%BB%99i.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Bi%E1%BB%83n_ch%E1%BB%AF_t%E1%BA%A1i_B%C6%B0u_%C4%91i%E1%BB%87n_H%C3%A0_N%E1%BB%99i.jpg",
+          "caption_exact": "Biển chữ tại tòa nhà Lê Thạch, thuộc Bưu điện Hà Nội",
+          "artist": "Nguyenmy2302",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [
+        {
+          "file_title": "File:Building Near Hoan Kiem Lake (9753174231).jpg",
+          "reason": "Chụp cột cờ trên nóc tòa nhà khác quanh Hồ Gươm (cách 282 m), không phải Tòa nhà trung tâm Bưu điện Hà Nội."
+        }
+      ],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 3,
+      "rejected_pilot60_images_count": 1,
+      "retained_pilot60_images_count": 2,
+      "added_commons_replacement_images_count": 0
+    },
+    {
+      "order": 40,
+      "place_id": "ccc16d21-9212-5b42-aaa1-13929676fa11",
+      "name": "Tháp Rùa",
+      "city": "Hà Nội",
+      "destination_slug": "ha-noi",
+      "category": "culture",
+      "osm_source_id": "way/178995269",
+      "eligible_images_count": 4,
+      "eligible_images": [
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d9/04489-Hanoi_%2832954159775%29.jpg/960px-04489-Hanoi_%2832954159775%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/d/d9/04489-Hanoi_%2832954159775%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:04489-Hanoi_(32954159775).jpg",
+          "caption_exact": "Hoan Kiem Lake, Hanoi",
+          "artist": "xiquinhosilva",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f8/All_the_colors_%2822480634069%29.jpg/960px-All_the_colors_%2822480634069%29.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/f/f8/All_the_colors_%2822480634069%29.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:All_the_colors_(22480634069).jpg",
+          "caption_exact": "all the colors",
+          "artist": "cloud.shepherd",
+          "license": "CC BY 2.0 (https://creativecommons.org/licenses/by/2.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Anh_chup_thap_Rua.jpg/960px-Anh_chup_thap_Rua.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/5/57/Anh_chup_thap_Rua.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Anh_chup_thap_Rua.jpg",
+          "caption_exact": "Ảnh chụp tháp Rùa khi tôi đi dạo xung quanh hồ Gươm.",
+          "artist": "CookieGMVN",
+          "license": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        },
+        {
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Turtle_Tower_c2006.jpg/960px-Turtle_Tower_c2006.jpg",
+          "full_url": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Turtle_Tower_c2006.jpg",
+          "source_page_url": "https://commons.wikimedia.org/wiki/File:Turtle_Tower_c2006.jpg",
+          "caption_exact": "Turtle Tower in Hanoi, Vietnam possibly in April 2006 to 2003",
+          "artist": "\"Lilli Ann\"",
+          "license": "Public domain",
+          "http_status": 200,
+          "content_type": "image/jpeg",
+          "origin": "retained_pilot60_verified"
+        }
+      ],
+      "rejected_candidates": [],
+      "audited_date_iso": "2026-12-01",
+      "pilot60_raw_images_count": 4,
+      "rejected_pilot60_images_count": 0,
+      "retained_pilot60_images_count": 4,
+      "added_commons_replacement_images_count": 0
+    }
+  ]
+}

@@ -19,6 +19,7 @@ import asyncpg
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = REPO_ROOT / "data" / "enrichment" / "lo1_16_poi_verified_manifest_v1.json"
+BATCH2_MANIFEST = REPO_ROOT / "data" / "enrichment" / "batch2_40_poi_verified_media_manifest_v1.json"
 _PRISMA_ONLY_PARAMS = {"schema", "connection_limit", "pool_timeout", "pgbouncer", "sslmode"}
 
 
@@ -28,9 +29,17 @@ def _strip_prisma_query(dsn: str) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(kept), ""))
 
 
-async def apply_manifest(dsn: str, manifest_path: Path, dry_run: bool = False) -> Dict[str, Any]:
-    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-    items: List[Dict[str, Any]] = list(payload.get("items") or [])
+async def apply_manifest(
+    dsn: str,
+    manifest_path: Path,
+    dry_run: bool = False,
+    extra_manifests: List[Path] | None = None,
+) -> Dict[str, Any]:
+    all_paths = [manifest_path] + list(extra_manifests or [])
+    items: List[Dict[str, Any]] = []
+    for mp in all_paths:
+        payload = json.loads(mp.read_text(encoding="utf-8"))
+        items.extend(list(payload.get("items") or []))
     use_no_ssl = "sslmode=disable" in dsn or "@127.0.0.1" in dsn or "@localhost" in dsn
     clean_dsn = _strip_prisma_query(dsn)
 
@@ -91,7 +100,7 @@ async def apply_manifest(dsn: str, manifest_path: Path, dry_run: bool = False) -
             )
 
         return {
-            "manifest": manifest_path.name,
+            "manifest": "+".join(mp.name for mp in all_paths),
             "dry_run": dry_run,
             "total_manifest_items": len(items),
             "matched_places": len(updated),
@@ -104,9 +113,10 @@ async def apply_manifest(dsn: str, manifest_path: Path, dry_run: bool = False) -
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Sync Lô 1 verified POI media manifest to PostgreSQL.")
+    parser = argparse.ArgumentParser(description="Sync verified POI media manifests (Lô 1 + Batch 2) to PostgreSQL.")
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL", ""), help="PostgreSQL DSN")
-    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="Path to Lô 1 verified manifest JSON")
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="Primary verified manifest JSON")
+    parser.add_argument("--lo1-only", action="store_true", help="Sync only the primary --manifest without Batch 2")
     parser.add_argument("--dry-run", action="store_true", help="Report changes without mutating PostgreSQL")
     args = parser.parse_args()
 
@@ -115,7 +125,13 @@ def main() -> int:
     if not args.manifest.is_file():
         raise SystemExit(f"Manifest not found: {args.manifest}")
 
-    report = asyncio.run(apply_manifest(args.database_url, args.manifest, dry_run=args.dry_run))
+    extra: List[Path] = []
+    if not args.lo1_only and args.manifest.resolve() == DEFAULT_MANIFEST.resolve() and BATCH2_MANIFEST.is_file():
+        extra.append(BATCH2_MANIFEST)
+
+    report = asyncio.run(
+        apply_manifest(args.database_url, args.manifest, dry_run=args.dry_run, extra_manifests=extra)
+    )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 
