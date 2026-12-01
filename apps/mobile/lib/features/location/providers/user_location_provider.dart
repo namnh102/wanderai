@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -97,18 +98,61 @@ class GeolocatorLocationService implements LocationService {
     bool isReducedAccuracy = false;
     if (!kIsWeb) {
       try {
-        final accStatus = await Geolocator.getLocationAccuracy();
+        final accStatus = await Geolocator.getLocationAccuracy()
+            .timeout(const Duration(seconds: 2));
         isReducedAccuracy = accStatus == LocationAccuracyStatus.reduced;
       } catch (_) {
         // Platform does not expose LocationAccuracyStatus; rely on accuracyMeters.
       }
     }
-    final p = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: kIsWeb ? LocationAccuracy.medium : LocationAccuracy.high,
-        timeLimit: Duration(seconds: 5),
-      ),
-    );
+
+    Position? p;
+    final bool isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+    try {
+      p = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: kIsWeb ? LocationAccuracy.medium : LocationAccuracy.high,
+          timeLimit: Duration(seconds: 4),
+        ),
+      ).timeout(const Duration(seconds: 4));
+    } catch (_) {
+      if (isAndroid) {
+        try {
+          p = await Geolocator.getCurrentPosition(
+            locationSettings: AndroidSettings(
+              accuracy: LocationAccuracy.high,
+              forceLocationManager: true,
+              timeLimit: const Duration(seconds: 4),
+            ),
+          ).timeout(const Duration(seconds: 4));
+        } catch (_) {
+          // Fall through to recent last-known fix check below.
+        }
+      }
+    }
+
+    if (p == null && !kIsWeb) {
+      for (final forceLm in <bool>[false, if (isAndroid) true]) {
+        try {
+          final last = await Geolocator.getLastKnownPosition(
+            forceAndroidLocationManager: forceLm,
+          ).timeout(const Duration(seconds: 2));
+          if (last != null &&
+              DateTime.now().difference(last.timestamp).abs() <=
+                  const Duration(minutes: 15)) {
+            p = last;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (p == null) {
+      throw TimeoutException('Timed out acquiring device location fix');
+    }
+
     return LocationFix(
       position: LatLng(p.latitude, p.longitude),
       accuracyMeters: p.accuracy,
