@@ -52,6 +52,8 @@ class WandyPlanningContext {
   final String? timeWindowEnd;
   final int? totalBudget;
   final List<String> interests;
+  final String? placeId;
+  final String? placeName;
 
   const WandyPlanningContext({
     required this.rawPrompt,
@@ -61,13 +63,44 @@ class WandyPlanningContext {
     this.timeWindowEnd,
     this.totalBudget,
     this.interests = const [],
+    this.placeId,
+    this.placeName,
   });
+
+  WandyPlanningContext copyWith({
+    String? rawPrompt,
+    int? partySize,
+    String? partyDescription,
+    String? timeWindowStart,
+    String? timeWindowEnd,
+    int? totalBudget,
+    List<String>? interests,
+    String? placeId,
+    String? placeName,
+  }) {
+    return WandyPlanningContext(
+      rawPrompt: rawPrompt ?? this.rawPrompt,
+      partySize: partySize ?? this.partySize,
+      partyDescription: partyDescription ?? this.partyDescription,
+      timeWindowStart: timeWindowStart ?? this.timeWindowStart,
+      timeWindowEnd: timeWindowEnd ?? this.timeWindowEnd,
+      totalBudget: totalBudget ?? this.totalBudget,
+      interests: interests ?? this.interests,
+      placeId: placeId ?? this.placeId,
+      placeName: placeName ?? this.placeName,
+    );
+  }
 
   factory WandyPlanningContext.fromJson(
     Map<String, dynamic> json, {
     String fallbackPrompt = '',
   }) {
     final rawInterests = json['interests'] as List<dynamic>? ?? const [];
+    final rawPid =
+        ((json['place_id'] as String?) ?? (json['placeId'] as String?))?.trim();
+    final rawPname =
+        ((json['place_name'] as String?) ?? (json['placeName'] as String?))
+            ?.trim();
     return WandyPlanningContext(
       rawPrompt: (json['raw_prompt'] as String?)?.trim().isNotEmpty == true
           ? (json['raw_prompt'] as String).trim()
@@ -83,6 +116,8 @@ class WandyPlanningContext {
       totalBudget: (json['total_budget'] as num?)?.toInt() ??
           (json['totalBudget'] as num?)?.toInt(),
       interests: rawInterests.map((e) => e.toString()).toList(),
+      placeId: (rawPid != null && rawPid.isNotEmpty) ? rawPid : null,
+      placeName: (rawPname != null && rawPname.isNotEmpty) ? rawPname : null,
     );
   }
 
@@ -94,7 +129,7 @@ class WandyPlanningContext {
     if (trimmed.isEmpty) return null;
     final lower = trimmed.toLowerCase();
     final planIntent = RegExp(
-      r'(lập\s+(?:giúp\s+(?:tôi|mình)\s+)?(?:một\s+)?lịch|lịch\s*trình|lên\s+lịch|kế\s*hoạch|đi\s+.+\s+từ\s+\d{1,2}\s*(?:h|:|giờ))',
+      r'(lập\s+(?:giúp\s+(?:tôi|mình)\s+)?(?:một\s+)?lịch|lịch\s*trình|lên\s+lịch|kế\s*hoạch|đi\s+.+\s+từ\s+\d{1,2}\s*(?:h|:|giờ)|đi\s+từ\s+\d{1,2}\s*(?:h|:|giờ))',
       caseSensitive: false,
     );
     final replyHasSchedule = assistantReply.isNotEmpty &&
@@ -109,38 +144,65 @@ class WandyPlanningContext {
 
     int? partySize;
     String? partyDesc;
-    final mNumParty = RegExp(
-      r'\b(\d{1,2})\s*(người\s*cao\s*tuổi|người\s*lớn|sinh\s*viên|học\s*viên|học\s*sinh|trẻ\s*em|người|khách|bạn)\b',
+    const wordNums = <String, int>{
+      'một': 1,
+      'hai': 2,
+      'ba': 3,
+      'bốn': 4,
+      'năm': 5,
+      'sáu': 6,
+      'bảy': 7,
+      'tám': 8,
+      'chín': 9,
+      'mười': 10,
+    };
+    final tierRe = RegExp(
+      r'\b(\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s+(người\s*cao\s*tuổi|người\s*già|người\s*lớn|sinh\s*viên|học\s*viên|học\s*sinh|trẻ\s*em|bé)\b',
       caseSensitive: false,
-    ).firstMatch(lower);
-    if (mNumParty != null) {
-      partySize = int.tryParse(mNumParty.group(1)!);
-      if (partySize != null) {
-        partyDesc = '$partySize ${mNumParty.group(2)!.replaceAll(RegExp(r'\s+'), ' ').trim()}';
+    );
+    final tierCounts = <String, int>{};
+    for (final m in tierRe.allMatches(lower)) {
+      final qtyStr = m.group(1)!.toLowerCase();
+      final qty = int.tryParse(qtyStr) ?? wordNums[qtyStr];
+      if (qty == null || qty <= 0) continue;
+      final roleRaw = m.group(2)!.replaceAll(RegExp(r'\s+'), ' ').trim();
+      String canonLabel = roleRaw;
+      if (roleRaw.contains('người lớn')) {
+        canonLabel = 'người lớn';
+      } else if (roleRaw.contains('sinh viên') || roleRaw.contains('học viên')) {
+        canonLabel = 'sinh viên';
+      } else if (roleRaw.contains('học sinh') ||
+          roleRaw.contains('trẻ em') ||
+          roleRaw == 'bé') {
+        canonLabel = 'trẻ em';
+      } else if (roleRaw.contains('cao tuổi') || roleRaw.contains('người già')) {
+        canonLabel = 'người cao tuổi';
       }
+      tierCounts[canonLabel] = (tierCounts[canonLabel] ?? 0) + qty;
+    }
+    if (tierCounts.isNotEmpty) {
+      const order = ['người lớn', 'sinh viên', 'trẻ em', 'người cao tuổi'];
+      final parts = <String>[];
+      var sum = 0;
+      for (final k in order) {
+        final c = tierCounts[k] ?? 0;
+        if (c > 0) {
+          parts.add('$c $k');
+          sum += c;
+        }
+      }
+      partySize = sum;
+      partyDesc = parts.join(' + ');
     } else {
-      const wordNums = <String, int>{
-        'một': 1,
-        'hai': 2,
-        'ba': 3,
-        'bốn': 4,
-        'năm': 5,
-        'sáu': 6,
-        'bảy': 7,
-        'tám': 8,
-        'chín': 9,
-        'mười': 10,
-      };
-      for (final entry in wordNums.entries) {
-        final mWord = RegExp(
-          '\\b${entry.key}\\s+(người\\s*cao\\s*tuổi|người\\s*lớn|sinh\\s*viên|học\\s*viên|học\\s*sinh|trẻ\\s*em|người|khách)\\b',
-          caseSensitive: false,
-        ).firstMatch(lower);
-        if (mWord != null) {
-          partySize = entry.value;
-          partyDesc =
-              '${entry.value} ${mWord.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim()}';
-          break;
+      final mGeneric = RegExp(
+        r'\b(\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s*(người|khách|bạn)\b',
+        caseSensitive: false,
+      ).firstMatch(lower);
+      if (mGeneric != null) {
+        final qStr = mGeneric.group(1)!.toLowerCase();
+        partySize = int.tryParse(qStr) ?? wordNums[qStr];
+        if (partySize != null) {
+          partyDesc = '$partySize người';
         }
       }
     }

@@ -84,6 +84,10 @@ export class AiProxyService {
     travelStyle?: string;
     interests?: string[];
     notes?: string;
+    timeWindowStart?: string;
+    timeWindowEnd?: string;
+    contextPlaceId?: string;
+    contextPlaceName?: string;
   }) {
     try {
       const response = await axios.post(
@@ -100,6 +104,18 @@ export class AiProxyService {
           travel_style: context.travelStyle,
           interests: context.interests || [],
           notes: context.notes,
+          ...(context.timeWindowStart
+            ? { time_window_start: context.timeWindowStart }
+            : {}),
+          ...(context.timeWindowEnd
+            ? { time_window_end: context.timeWindowEnd }
+            : {}),
+          ...(context.contextPlaceId
+            ? { focused_poi_uuid: context.contextPlaceId }
+            : {}),
+          ...(context.contextPlaceName
+            ? { focused_poi_name: context.contextPlaceName }
+            : {}),
         },
         {
           timeout: 95000,
@@ -113,7 +129,10 @@ export class AiProxyService {
     } catch (error) {
       if (axios.isAxiosError(error) && error.response) {
         throw new HttpException(
-          error.response.data?.detail || 'AI Service trả về lỗi',
+          formatUpstreamDetail(
+            error.response.data?.detail,
+            'AI Service trả về lỗi',
+          ),
           error.response.status,
         );
       }

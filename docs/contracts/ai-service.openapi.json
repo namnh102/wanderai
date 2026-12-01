@@ -1104,6 +1104,28 @@
             "title": "Existing Itinerary Count",
             "type": "integer"
           },
+          "focused_poi_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focused Poi Name"
+          },
+          "focused_poi_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focused Poi Uuid"
+          },
           "interests": {
             "items": {
               "type": "string"
@@ -1143,6 +1165,28 @@
               }
             ],
             "title": "Start Date"
+          },
+          "time_window_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Window End"
+          },
+          "time_window_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Window Start"
           },
           "travel_style": {
             "anyOf": [

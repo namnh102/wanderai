@@ -68,4 +68,22 @@ export class PlanTripDto {
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   interestsOverride?: string[];
+
+  @ApiPropertyOptional({
+    description: 'UUID địa điểm đã xác thực trong ngữ cảnh hội thoại Wandy / màn chi tiết POI',
+    example: '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  contextPlaceId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Tên địa điểm trọng tâm trong ngữ cảnh hội thoại',
+    example: 'Bảo tàng Quảng Ninh',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  contextPlaceName?: string;
 }

@@ -749,11 +749,24 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final promptText = (message.sourceUserPrompt ?? '').trim().isNotEmpty
         ? message.sourceUserPrompt!.trim()
         : message.content.trim();
-    final ctx = message.planningContext ??
+    final baseCtx = message.planningContext ??
         WandyPlanningContext.extractFromPrompt(
           promptText,
           assistantReply: message.content,
         );
+    final chatState = ref.read(chatProvider);
+    final activePid = chatState.activePlaceId?.trim();
+    final activePname = chatState.activePlaceName?.trim();
+    final ctx = (baseCtx != null &&
+            baseCtx.placeId == null &&
+            activePid != null &&
+            activePid.isNotEmpty)
+        ? baseCtx.copyWith(
+            placeId: activePid,
+            placeName:
+                (activePname != null && activePname.isNotEmpty) ? activePname : null,
+          )
+        : baseCtx;
     ref.read(pendingWandyPlanHandoffProvider.notifier).state =
         PendingWandyPlanHandoff(
       tripId: tripId,

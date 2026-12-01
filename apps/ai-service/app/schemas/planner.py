@@ -15,6 +15,10 @@ class TripContextRequest(BaseModel):
     interests: List[str] = Field(default_factory=list)
     existing_itinerary_count: int = 0
     notes: Optional[str] = None
+    time_window_start: Optional[str] = None
+    time_window_end: Optional[str] = None
+    focused_poi_uuid: Optional[str] = None
+    focused_poi_name: Optional[str] = None
 
 
 # Backward-compatible alias for existing test/proxy callers

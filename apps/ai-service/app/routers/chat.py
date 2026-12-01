@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from app.security.internal_auth import InternalPrincipal, require_internal_principal
 from app.services.chat_llm import LLMProviderError, SessionOwnershipError, gemini_provider
 from app.services.lo1_poi_provenance import (
+    _fold_vi,
     build_active_place_grounding,
     enforce_poi_grounding_guardrails,
     is_alternative_places_query,
@@ -262,20 +263,16 @@ def extract_planning_request_context(message: str, reply: str = "") -> tuple[boo
 
     lower = msg.lower()
 
-    # 1. Party size & description (e.g., "Hai người lớn", "3 người")
-    party_size: Optional[int] = None
-    party_description: Optional[str] = None
-    m_party_num = re.search(r"\b(\d{1,2})\s*(người\s*lớn|người|khách|bạn)\b", lower)
-    if m_party_num:
-        party_size = int(m_party_num.group(1))
-        party_description = f"{party_size} {m_party_num.group(2).strip()}"
-    else:
-        for word, val in _VN_WORD_NUMBERS.items():
-            m_word = re.search(rf"\b{word}\s+(người\s*lớn|người|khách)\b", lower)
-            if m_word:
-                party_size = val
-                party_description = f"{val} {m_word.group(1).strip()}"
-                break
+    # 1. Party size & description (supports mixed groups like "2 người lớn + 1 sinh viên" order-independently)
+    from app.services.planner_party_pricing import parse_party_composition_from_text
+
+    party_comp = parse_party_composition_from_text(msg)
+    party_size: Optional[int] = (
+        party_comp.total_size if party_comp.has_any_party_mention else None
+    )
+    party_description: Optional[str] = (
+        party_comp.canonical_description if party_comp.has_any_party_mention else None
+    )
 
     # 2. Time window (e.g., "từ 8h đến 12h", "từ 08:30 đến 12:00")
     time_start: Optional[str] = None
@@ -649,6 +646,26 @@ async def chat(
     can_plan_trip, planning_context = extract_planning_request_context(
         request.message, raw_reply
     )
+    if (
+        can_plan_trip
+        and isinstance(planning_context, dict)
+        and place_dossier is not None
+        and place_dossier.get("place_id")
+    ):
+        dossier_city_fold = _fold_vi(str(place_dossier.get("city") or ""))
+        msg_fold = _fold_vi(request.message or "")
+        other_cities = [
+            c
+            for c in ("ha long", "quang ninh", "da nang", "hoi an", "ha noi", "hue", "nha trang", "da lat", "phu quoc")
+            if c in msg_fold
+            and (not dossier_city_fold or (c not in dossier_city_fold and dossier_city_fold not in c))
+        ]
+        if dossier_city_fold in ("ha long", "quang ninh"):
+            other_cities = [c for c in other_cities if c not in ("ha long", "quang ninh")]
+        if not other_cities:
+            planning_context["place_id"] = place_dossier["place_id"]
+            if place_dossier.get("place_name"):
+                planning_context["place_name"] = place_dossier["place_name"]
     reply = enforce_c4_chat_budget_presentation(raw_reply, planning_context)
     reply = enforce_poi_grounding_guardrails(request.message, reply, place_dossier)
 
