@@ -18,6 +18,8 @@ class PlacePreviewSheet extends StatelessWidget {
   final VoidCallback onClose;
   /// When provided, a "Xem chi tiết" action navigates to the Place Detail screen.
   final VoidCallback? onViewDetail;
+  /// When provided, a "Chỉ đường" action opens the shared route/travel-mode sheet.
+  final VoidCallback? onDirections;
 
   /// Distance from the user's real current position. `null` means unknown and
   /// renders "Khoảng cách chưa xác định" (never a server/default-centre value).
@@ -28,6 +30,7 @@ class PlacePreviewSheet extends StatelessWidget {
     required this.place,
     required this.onClose,
     this.onViewDetail,
+    this.onDirections,
     this.distanceKm,
   });
 
@@ -214,15 +217,48 @@ class PlacePreviewSheet extends StatelessWidget {
                 ),
               ),
 
-            if (onViewDetail != null) ...[
+            if (onViewDetail != null || onDirections != null) ...[
               const SizedBox(height: AppSpacing.mdSmall),
-              AppButton(
-                key: const Key('place_preview_view_detail'),
-                text: 'Xem chi tiết',
-                icon: Icons.arrow_forward,
-                variant: AppButtonVariant.tonal,
-                onPressed: onViewDetail,
-              ),
+              if (onViewDetail != null && onDirections != null)
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton(
+                        key: const Key('place_preview_view_detail'),
+                        text: 'Xem chi tiết',
+                        icon: Icons.arrow_forward,
+                        variant: AppButtonVariant.tonal,
+                        onPressed: onViewDetail,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: AppButton(
+                        key: const Key('place_preview_directions'),
+                        text: 'Chỉ đường',
+                        icon: Icons.directions,
+                        variant: AppButtonVariant.primary,
+                        onPressed: onDirections,
+                      ),
+                    ),
+                  ],
+                )
+              else if (onViewDetail != null)
+                AppButton(
+                  key: const Key('place_preview_view_detail'),
+                  text: 'Xem chi tiết',
+                  icon: Icons.arrow_forward,
+                  variant: AppButtonVariant.tonal,
+                  onPressed: onViewDetail,
+                )
+              else
+                AppButton(
+                  key: const Key('place_preview_directions'),
+                  text: 'Chỉ đường',
+                  icon: Icons.directions,
+                  variant: AppButtonVariant.primary,
+                  onPressed: onDirections,
+                ),
             ],
           ],
         ),

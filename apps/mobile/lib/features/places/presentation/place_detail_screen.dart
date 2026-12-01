@@ -4,7 +4,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:latlong2/latlong.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
@@ -28,6 +27,7 @@ import '../../map/providers/map_provider.dart';
 import '../data/navigation_service.dart';
 import '../data/review_repository.dart';
 import '../providers/place_detail_provider.dart';
+import 'widgets/directions_action_sheet.dart';
 import 'widgets/place_mini_map.dart';
 import 'widgets/save_place_to_trip_sheet.dart';
 import 'widgets/youtube_freshness_section.dart';
@@ -141,31 +141,34 @@ Future<void> _openExternal(
   }
 }
 
-/// Unified "Chỉ đường": external map/navigation app with the place's
-/// coordinates; the user's real position is the origin only when known.
+/// Unified "Chỉ đường": opens the shared travel-mode & GPS-aware directions
+/// workflow to the place's coordinates.
 Future<void> _openDirections(
   BuildContext context,
   WidgetRef ref,
   PlaceModel p,
-  LatLng? origin,
 ) async {
-  if (!p.hasCoordinates) {
-    _showExternalErrorSnackBar(context, directionsOpenFailedText);
-    return;
-  }
-  final openedUri = await openDirections(
-    destLat: p.latitude!,
-    destLng: p.longitude!,
-    origin: origin,
-    opener: ref.read(externalUriOpenerProvider),
+  await openUnifiedDirectionsFlow(
+    context,
+    ref,
+    destinationName: p.name,
+    latitude: p.latitude,
+    longitude: p.longitude,
+    placeId: p.id,
+    clearBottomCtaOnSnackBar: true,
   );
-  if (openedUri == null && context.mounted) {
-    _showExternalErrorSnackBar(
-      context,
-      directionsOpenFailedText,
-      clearBottomCta: true,
-    );
+}
+
+bool _routerHasPath(List<RouteBase> routes, String targetPath) {
+  for (final r in routes) {
+    if (r is GoRoute && r.path == targetPath) {
+      return true;
+    }
+    if (_routerHasPath(r.routes, targetPath)) {
+      return true;
+    }
   }
+  return false;
 }
 
 const String placeDetailRefreshFailedText =
@@ -430,7 +433,7 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
         url,
         clearBottomCta: place.hasCoordinates,
       ),
-      onDirections: () => _openDirections(context, ref, place, user),
+      onDirections: () => _openDirections(context, ref, place),
       onEnableLocation: () => ref.read(userLocationProvider.notifier).request(),
       onAskWandy: () {
         final dest = place.destinationName;
@@ -441,7 +444,13 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
             .read(chatProvider.notifier)
             .selectPlaceForChat(place.id, placeName: place.name);
         ref.read(pendingChatPromptProvider.notifier).state = prompt;
-        context.go('/ai');
+        final router = GoRouter.maybeOf(context);
+        if (router != null &&
+            _routerHasPath(router.configuration.routes, '/wandy-chat')) {
+          context.push('/wandy-chat');
+        } else if (router != null) {
+          context.push('/ai');
+        }
       },
       onWriteReview: () {
         final authStatus = ref.read(authProvider).status;

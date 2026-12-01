@@ -171,7 +171,16 @@ export class TripsService {
             items: {
               orderBy: { orderIndex: 'asc' },
               include: {
-                place: { select: { id: true, name: true, address: true, coverImage: true } },
+                place: {
+                  select: {
+                    id: true,
+                    name: true,
+                    address: true,
+                    coverImage: true,
+                    latitude: true,
+                    longitude: true,
+                  },
+                },
               },
             },
           },

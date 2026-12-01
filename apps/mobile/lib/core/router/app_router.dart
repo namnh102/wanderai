@@ -224,6 +224,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/wandy-chat',
+        builder: (context, state) => const AiChatScreen(),
+      ),
+      GoRoute(
         path: '/profile/preferences',
         builder: (context, state) => const PreferencesScreen(),
       ),

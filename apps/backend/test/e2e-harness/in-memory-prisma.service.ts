@@ -1957,6 +1957,8 @@ export class InMemoryPrismaService implements OnModuleInit, OnModuleDestroy {
                       name: place.name,
                       address: place.address,
                       coverImage: place.coverImage,
+                      latitude: place.latitude ?? null,
+                      longitude: place.longitude ?? null,
                     }
                   : null,
               };
