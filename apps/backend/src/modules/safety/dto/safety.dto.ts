@@ -3,6 +3,7 @@ import { EmergencyStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsEmail,
   IsEnum,
   IsIn,
   IsNotEmpty,
@@ -23,7 +24,7 @@ export const ALLOWED_SAFETY_CONTACT_RELATIONS = [
 ] as const;
 
 export class CreateSafetyContactDto {
-  @ApiProperty({ description: 'Tên người liên hệ tin cậy', example: 'Nguyễn Văn A' })
+  @ApiProperty({ description: 'Tên người liên hệ tin cậy', example: 'Nguyễn Văn B' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty({ message: 'Tên người liên hệ không được để trống' })
@@ -50,6 +51,35 @@ export class CreateSafetyContactDto {
     message: 'Mối quan hệ phải thuộc: family, friend, colleague, embassy, other',
   })
   relation!: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Email tài khoản GoMate của người liên hệ để gửi yêu cầu liên kết nhận cảnh báo',
+    example: 'userb@wanderai.test',
+  })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim().toLowerCase();
+    return trimmed.length === 0 ? undefined : trimmed;
+  })
+  @IsEmail({}, { message: 'Email tài khoản liên kết không hợp lệ' })
+  @MaxLength(255, { message: 'Email tối đa 255 ký tự' })
+  linkedEmail?: string;
+}
+
+export class LinkSafetyContactDto {
+  @ApiProperty({
+    description: 'Email tài khoản GoMate của người liên hệ B',
+    example: 'userb@wanderai.test',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsEmail({}, { message: 'Email tài khoản liên kết không hợp lệ' })
+  @IsNotEmpty({ message: 'Email tài khoản liên kết không được để trống' })
+  @MaxLength(255, { message: 'Email tối đa 255 ký tự' })
+  email!: string;
 }
 
 export class CreateSafetyCheckinDto {
@@ -108,4 +138,18 @@ export class CreateEmergencyEventDto {
   @IsOptional()
   @IsBoolean({ message: 'isSandbox phải là boolean' })
   isSandbox?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Khóa idempotency từ phía client để chống tạo trùng khi gửi lại',
+    example: 'sos-req-001',
+  })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? undefined : trimmed;
+  })
+  @IsString()
+  @MaxLength(128, { message: 'clientRequestId tối đa 128 ký tự' })
+  clientRequestId?: string;
 }

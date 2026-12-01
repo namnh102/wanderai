@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,7 +14,17 @@ import '../../../../core/widgets/app_state_banner.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../location/providers/user_location_provider.dart';
 import '../../data/safety_models.dart';
+import '../../data/safety_trusted_alert_client.dart';
 import '../../providers/safety_provider.dart';
+
+String _formatShortClock(DateTime? dt) {
+  if (dt == null) return '';
+  final local = dt.toLocal();
+  final h = local.hour.toString().padLeft(2, '0');
+  final m = local.minute.toString().padLeft(2, '0');
+  final s = local.second.toString().padLeft(2, '0');
+  return '$h:$m:$s';
+}
 
 class SafetyConfirmPayload {
   final String title;
@@ -152,8 +163,66 @@ class SafetyTabView extends ConsumerStatefulWidget {
   ConsumerState<SafetyTabView> createState() => _SafetyTabViewState();
 }
 
-class _SafetyTabViewState extends ConsumerState<SafetyTabView> {
+class _SafetyTabViewState extends ConsumerState<SafetyTabView>
+    with WidgetsBindingObserver {
   bool _isDialogOpen = false;
+  Timer? _livePollTimer;
+  AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _lifecycleState =
+        WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed;
+    _scheduleLivePollIfEligible();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycleState = state;
+    if (!_isForeground) {
+      _cancelLivePoll();
+    } else {
+      if (ref.read(safetyTrustedAlertClientProvider).isEnabled) {
+        unawaited(
+          ref.read(safetyProvider.notifier).syncLiveSafetyState(silent: true),
+        );
+      }
+      _scheduleLivePollIfEligible();
+    }
+  }
+
+  bool get _isForeground =>
+      _lifecycleState == AppLifecycleState.resumed ||
+      _lifecycleState == AppLifecycleState.inactive;
+
+  void _cancelLivePoll() {
+    _livePollTimer?.cancel();
+    _livePollTimer = null;
+  }
+
+  void _scheduleLivePollIfEligible() {
+    _cancelLivePoll();
+    if (!mounted || !_isForeground) return;
+    final interval = ref.read(safetyPollIntervalProvider);
+    if (interval == null || interval <= Duration.zero) return;
+    if (!ref.read(safetyTrustedAlertClientProvider).isEnabled) return;
+
+    _livePollTimer = Timer.periodic(interval, (_) {
+      if (!mounted || !_isForeground) return;
+      unawaited(
+        ref.read(safetyProvider.notifier).syncLiveSafetyState(silent: true),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _cancelLivePoll();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   String? _formatGpsSummary(UserLocationState locState) {
     final fix = locState.fix;
@@ -260,8 +329,8 @@ class _SafetyTabViewState extends ConsumerState<SafetyTabView> {
             ? 'Xác nhận SOS (Kiểm thử)?'
             : 'Xác nhận gửi tín hiệu SOS?',
         description: safetyState.isSandboxMode
-            ? 'Ghi nhận sự kiện SOS mô phỏng và kiểm tra đồng bộ máy chủ.'
-            : 'Gửi sự kiện SOS kèm tọa độ hiện tại lên máy chủ GoMate.',
+            ? 'Ghi nhận sự kiện SOS mô phỏng và kiểm tra đồng bộ máy chủ (không gửi cảnh báo thật tới người liên hệ).'
+            : 'Gửi sự kiện SOS kèm tọa độ hiện tại lên máy chủ GoMate và thông báo tới người liên hệ tin cậy đã đồng ý.',
         confirmLabel: 'Xác nhận',
         isSandboxMode: safetyState.isSandboxMode,
         gpsSummary: _formatGpsSummary(locState),
@@ -300,8 +369,13 @@ class _SafetyTabViewState extends ConsumerState<SafetyTabView> {
   }
 
   Future<void> _openAddContactDialog() async {
-    final result =
-        await showDialog<({String name, String phone, String relation})>(
+    final result = await showDialog<
+        ({
+          String name,
+          String phone,
+          String relation,
+          String? linkedEmail,
+        })>(
       context: context,
       builder: (_) => const _AddContactDialog(),
     );
@@ -311,6 +385,22 @@ class _SafetyTabViewState extends ConsumerState<SafetyTabView> {
             name: result.name,
             phone: result.phone,
             relation: result.relation,
+            linkedEmail: result.linkedEmail,
+          );
+    }
+  }
+
+  Future<void> _openLinkContactEmailDialog(
+    PersonalSafetyContact contact,
+  ) async {
+    final email = await showDialog<String>(
+      context: context,
+      builder: (_) => _LinkContactEmailDialog(contactName: contact.name),
+    );
+    if (email != null && email.trim().isNotEmpty && mounted) {
+      await ref.read(safetyProvider.notifier).linkContactAccount(
+            contactId: contact.id,
+            email: email,
           );
     }
   }
@@ -339,405 +429,502 @@ class _SafetyTabViewState extends ConsumerState<SafetyTabView> {
   Widget build(BuildContext context) {
     final state = ref.watch(safetyProvider);
     final locState = ref.watch(userLocationProvider);
+    final latestTrackedSos = state.events
+        .where((e) => e.actionType == 'sos' && e.milestones != null)
+        .firstOrNull;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-        AppStateBanner(
-          key: const Key('safety_network_banner'),
-          tone: state.isOffline
-              ? AppStateBannerTone.warning
-              : AppStateBannerTone.info,
-          icon: state.isOffline
-              ? Icons.wifi_off_rounded
-              : Icons.cloud_done_outlined,
-          message: state.isOffline
-              ? 'Đang ngoại tuyến (mất mạng) — Danh bạ khẩn cấp tích hợp sẵn và dữ liệu an toàn đã lưu trên thiết bị vẫn hoạt động bình thường.'
-              : 'Đang trực tuyến — Sẵn sàng đồng bộ check-in và sự kiện an toàn lên máy chủ.',
-          actionLabel: 'Kiểm tra mạng',
-          onAction: () =>
-              ref.read(safetyProvider.notifier).refreshConnectivity(),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        AppCard(
-          key: const Key('safety_sandbox_card'),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.xs,
+          AppStateBanner(
+            key: const Key('safety_network_banner'),
+            tone: state.isOffline
+                ? AppStateBannerTone.warning
+                : AppStateBannerTone.info,
+            icon: state.isOffline
+                ? Icons.wifi_off_rounded
+                : Icons.cloud_done_outlined,
+            message: state.isOffline
+                ? 'Đang ngoại tuyến (mất mạng) — Danh bạ khẩn cấp tích hợp sẵn và dữ liệu an toàn đã lưu trên thiết bị vẫn hoạt động bình thường.'
+                : 'Đang trực tuyến — Sẵn sàng đồng bộ check-in và sự kiện an toàn lên máy chủ.',
+            actionLabel: 'Kiểm tra mạng',
+            onAction: () =>
+                ref.read(safetyProvider.notifier).refreshConnectivity(),
           ),
-          child: SwitchListTile(
-            key: const Key('safety_sandbox_switch'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text(
-              'Chế độ kiểm thử (Sandbox)',
+          const SizedBox(height: AppSpacing.sm),
+          if (state.incomingLinks.isNotEmpty || state.incomingAlerts.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _IncomingTrustedSection(
+                incomingLinks: state.incomingLinks,
+                incomingAlerts: state.incomingAlerts,
+                isForeground: _isForeground,
+              ),
+            ),
+          AppCard(
+            key: const Key('safety_sandbox_card'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.xs,
+            ),
+            child: SwitchListTile(
+              key: const Key('safety_sandbox_switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Chế độ kiểm thử (Sandbox)',
+                style: AppTypography.h3,
+              ),
+              subtitle: Text(
+                state.isSandboxMode
+                    ? 'Chế độ kiểm thử (Sandbox) — Không gọi số khẩn cấp thật, không báo động người liên hệ'
+                    : 'Chế độ cảnh báo thật — Gửi tín hiệu SOS tới liên hệ tin cậy đã đồng ý.',
+                style: AppTypography.bodyS,
+              ),
+              value: state.isSandboxMode,
+              onChanged: (value) =>
+                  ref.read(safetyProvider.notifier).setSandboxMode(value),
+            ),
+          ),
+          if (state.lastActionBannerMessage != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            AppStateBanner(
+              key: const Key('safety_last_action_status'),
+              tone: _bannerToneForStatus(state.lastActionStatus),
+              icon: _bannerIconForStatus(state.lastActionStatus),
+              message: state.lastActionBannerMessage!,
+            ),
+          ],
+          if (state.errorMessage != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            AppStateBanner(
+              key: const Key('safety_error_banner'),
+              tone: AppStateBannerTone.error,
+              message: state.errorMessage!,
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          AppCard(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Trung tâm SOS & Kiểm tra kết nối',
+                        style: AppTypography.h3,
+                      ),
+                    ),
+                    if (ref.watch(safetyTrustedAlertClientProvider).isEnabled)
+                      IconButton(
+                        key: const Key('safety_sync_live_button'),
+                        tooltip: 'Làm mới trạng thái cảnh báo',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.refresh_rounded, size: 20),
+                        onPressed: () => ref
+                            .read(safetyProvider.notifier)
+                            .syncLiveSafetyState(silent: false),
+                      ),
+                    if (state.isSandboxMode)
+                      const AppBadge(
+                        label: 'Sandbox',
+                        icon: Icons.science_outlined,
+                        color: AppColors.warning,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Luôn yêu cầu xác nhận trước khi thực hiện và bảo vệ chống chạm lặp nhiều lần.',
+                  style: AppTypography.bodyS
+                      .copyWith(color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                AppButton(
+                  key: const Key('safety_sos_button'),
+                  text: state.isSandboxMode
+                      ? 'Kích hoạt SOS (Chế độ kiểm thử)'
+                      : 'Gửi tín hiệu SOS khẩn cấp',
+                  icon: Icons.sos_rounded,
+                  variant: AppButtonVariant.danger,
+                  isLoading: state.isTriggerInFlight,
+                  onPressed: state.isTriggerInFlight ? null : _onTriggerSos,
+                ),
+                if (latestTrackedSos != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  _SosEventMilestoneCard(
+                    key: Key(
+                      'safety_active_milestone_card_${latestTrackedSos.serverId ?? latestTrackedSos.id}',
+                    ),
+                    entry: latestTrackedSos,
+                    isCompactTopCard: true,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          const Text('Danh bạ khẩn cấp quốc gia', style: AppTypography.h3),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Các đầu số cứu nạn chính thức của Việt Nam (tích hợp sẵn ngoại tuyến).',
+            style: AppTypography.bodyS.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (final entry in state.nationalEntries) ...[
+            _DirectoryEntryCard(
+              entry: entry,
+              onTap: () => _onTriggerDirectoryDial(entry),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          if (state.protectionEntries.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            const Text(
+              'Đường dây nóng bảo vệ xã hội',
               style: AppTypography.h3,
             ),
-            subtitle: Text(
-              state.isSandboxMode
-                  ? 'Chế độ kiểm thử (Sandbox) — Không gọi số khẩn cấp thật'
-                  : 'Chế độ gọi trực tiếp qua trình quay số của thiết bị (luôn hỏi xác nhận trước).',
-              style: AppTypography.bodyS,
-            ),
-            value: state.isSandboxMode,
-            onChanged: (value) =>
-                ref.read(safetyProvider.notifier).setSandboxMode(value),
-          ),
-        ),
-        if (state.lastActionBannerMessage != null) ...[
-          const SizedBox(height: AppSpacing.sm),
-          AppStateBanner(
-            key: const Key('safety_last_action_status'),
-            tone: _bannerToneForStatus(state.lastActionStatus),
-            icon: _bannerIconForStatus(state.lastActionStatus),
-            message: state.lastActionBannerMessage!,
-          ),
-        ],
-        if (state.errorMessage != null) ...[
-          const SizedBox(height: AppSpacing.sm),
-          AppStateBanner(
-            key: const Key('safety_error_banner'),
-            tone: AppStateBannerTone.error,
-            message: state.errorMessage!,
-          ),
-        ],
-        const SizedBox(height: AppSpacing.md),
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Trung tâm SOS & Kiểm tra kết nối',
-                      style: AppTypography.h3,
-                    ),
-                  ),
-                  if (state.isSandboxMode)
-                    const AppBadge(
-                      label: 'Sandbox',
-                      icon: Icons.science_outlined,
-                      color: AppColors.warning,
-                    ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Luôn yêu cầu xác nhận trước khi thực hiện và bảo vệ chống chạm lặp nhiều lần.',
-                style:
-                    AppTypography.bodyS.copyWith(color: AppColors.textSecondary),
+            const SizedBox(height: AppSpacing.sm),
+            for (final entry in state.protectionEntries) ...[
+              _DirectoryEntryCard(
+                entry: entry,
+                onTap: () => _onTriggerDirectoryDial(entry),
               ),
               const SizedBox(height: AppSpacing.sm),
-              AppButton(
-                key: const Key('safety_sos_button'),
-                text: state.isSandboxMode
-                    ? 'Kích hoạt SOS (Chế độ kiểm thử)'
-                    : 'Gửi tín hiệu SOS khẩn cấp',
-                icon: Icons.sos_rounded,
-                variant: AppButtonVariant.danger,
-                isLoading: state.isTriggerInFlight,
-                onPressed: state.isTriggerInFlight ? null : _onTriggerSos,
+            ],
+          ],
+          if (state.touristSupportEntries.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            const Text(
+              'Hỗ trợ du khách địa phương',
+              style: AppTypography.h3,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            for (final entry in state.touristSupportEntries) ...[
+              _DirectoryEntryCard(
+                entry: entry,
+                onTap: () => _onTriggerDirectoryDial(entry),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+          ],
+          const SizedBox(height: AppSpacing.md),
+          _ForegroundGpsCard(
+            locState: locState,
+            onRefresh: () => ref.read(userLocationProvider.notifier).request(),
+            onCopy: locState.fix == null
+                ? null
+                : () async {
+                    final fix = locState.fix!;
+                    final coords =
+                        '${fix.latitude.toStringAsFixed(6)}, ${fix.longitude.toStringAsFixed(6)}';
+                    await Clipboard.setData(ClipboardData(text: coords));
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Đã sao chép tọa độ: $coords'),
+                        ),
+                      );
+                    }
+                  },
+            onOpenSettings: () =>
+                ref.read(userLocationProvider.notifier).openAppSettings(),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Dữ liệu an toàn cá nhân',
+                  style: AppTypography.h3,
+                ),
+              ),
+              Text(
+                '${state.contacts.length}/$kMaxPersonalSafetyContacts liên hệ',
+                style: AppTypography.caption
+                    .copyWith(color: AppColors.textSecondary),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        const Text('Danh bạ khẩn cấp quốc gia', style: AppTypography.h3),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          'Các đầu số cứu nạn chính thức của Việt Nam (tích hợp sẵn ngoại tuyến).',
-          style: AppTypography.bodyS.copyWith(color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        for (final entry in state.nationalEntries) ...[
-          _DirectoryEntryCard(
-            entry: entry,
-            onTap: () => _onTriggerDirectoryDial(entry),
-          ),
           const SizedBox(height: AppSpacing.sm),
-        ],
-        if (state.protectionEntries.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          const Text(
-            'Đường dây nóng bảo vệ xã hội',
-            style: AppTypography.h3,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          for (final entry in state.protectionEntries) ...[
-            _DirectoryEntryCard(
-              entry: entry,
-              onTap: () => _onTriggerDirectoryDial(entry),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
-        ],
-        if (state.touristSupportEntries.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          const Text(
-            'Hỗ trợ du khách địa phương',
-            style: AppTypography.h3,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          for (final entry in state.touristSupportEntries) ...[
-            _DirectoryEntryCard(
-              entry: entry,
-              onTap: () => _onTriggerDirectoryDial(entry),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
-        ],
-        const SizedBox(height: AppSpacing.md),
-        _ForegroundGpsCard(
-          locState: locState,
-          onRefresh: () => ref.read(userLocationProvider.notifier).request(),
-          onCopy: locState.fix == null
-              ? null
-              : () async {
-                  final fix = locState.fix!;
-                  final coords =
-                      '${fix.latitude.toStringAsFixed(6)}, ${fix.longitude.toStringAsFixed(6)}';
-                  await Clipboard.setData(ClipboardData(text: coords));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Đã sao chép tọa độ: $coords'),
-                      ),
-                    );
-                  }
-                },
-          onOpenSettings: () =>
-              ref.read(userLocationProvider.notifier).openAppSettings(),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Dữ liệu an toàn cá nhân',
-                style: AppTypography.h3,
-              ),
-            ),
-            Text(
-              '${state.contacts.length}/$kMaxPersonalSafetyContacts liên hệ',
-              style:
-                  AppTypography.caption.copyWith(color: AppColors.textSecondary),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Row(
-          children: [
-            Expanded(
-              child: AppButton(
-                key: const Key('safety_add_contact_button'),
-                text: 'Thêm liên hệ',
-                icon: Icons.person_add_alt_1_outlined,
-                variant: AppButtonVariant.secondary,
-                onPressed: (state.isSavingData ||
-                        state.contacts.length >= kMaxPersonalSafetyContacts)
-                    ? null
-                    : _openAddContactDialog,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: AppButton(
-                key: const Key('safety_add_note_button'),
-                text: 'Thêm check-in',
-                icon: Icons.edit_note_rounded,
-                variant: AppButtonVariant.tonal,
-                onPressed: state.isSavingData ? null : _openAddNoteDialog,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        if (!state.hasPersonalData)
-          state.isOffline
-              ? AppEmptyState(
-                  key: const Key('safety_empty_offline_state'),
-                  icon: Icons.cloud_off_rounded,
-                  title: 'Chưa có dữ liệu an toàn cá nhân trên thiết bị',
-                  description:
-                      'Thiết bị đang ngoại tuyến (mất mạng) và hiện chưa có người liên hệ tin cậy hay ghi chú check-in nào được lưu. Danh bạ khẩn cấp tích hợp sẵn bên trên vẫn sẵn sàng để dùng.',
-                  actionLabel: 'Lưu liên hệ ngoại tuyến',
-                  onAction: _openAddContactDialog,
-                )
-              : AppEmptyState(
-                  key: const Key('safety_empty_online_state'),
-                  icon: Icons.shield_outlined,
-                  title: 'Chưa có dữ liệu an toàn cá nhân',
-                  description:
-                      'Thêm tối đa 3 người liên hệ tin cậy hoặc tạo ghi chú check-in an toàn để sử dụng ngay cả khi mất mạng.',
-                  actionLabel: 'Thêm người liên hệ',
-                  onAction: _openAddContactDialog,
-                )
-        else ...[
-          if (state.contacts.isNotEmpty) ...[
-            const Text('Người liên hệ tin cậy', style: AppTypography.h3),
-            const SizedBox(height: AppSpacing.xs),
-            for (final contact in state.contacts)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: AppCard(
-                  key: Key('safety_contact_card_${contact.id}'),
-                  onTap: () => _onTriggerContactDial(contact),
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.contact_phone_outlined,
-                          color: AppColors.primary),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${contact.name} · ${contact.phone}',
-                              style: AppTypography.h3,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${PersonalSafetyContact.relationLabel(contact.relation)} · ${contact.statusMessage ?? _shortStatusLabel(contact.sendStatus)}',
-                              style: AppTypography.bodyS.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        key: Key('safety_delete_contact_${contact.id}'),
-                        tooltip: 'Xóa người liên hệ',
-                        icon: const Icon(Icons.delete_outline_rounded,
-                            color: AppColors.error),
-                        onPressed: () => _onDeleteContact(contact),
-                      ),
-                    ],
-                  ),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  key: const Key('safety_add_contact_button'),
+                  text: 'Thêm liên hệ',
+                  icon: Icons.person_add_alt_1_outlined,
+                  variant: AppButtonVariant.secondary,
+                  onPressed: (state.isSavingData ||
+                          state.contacts.length >= kMaxPersonalSafetyContacts)
+                      ? null
+                      : _openAddContactDialog,
                 ),
               ),
-          ],
-          if (state.notes.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
-            const Text('Ghi chú & Check-in an toàn', style: AppTypography.h3),
-            const SizedBox(height: AppSpacing.xs),
-            for (final note in state.notes)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: AppCard(
-                  key: Key('safety_note_card_${note.id}'),
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(note.title, style: AppTypography.h3),
-                          ),
-                          AppBadge(
-                            label: _shortStatusLabel(note.sendStatus),
-                            color: _badgeColorForStatus(note.sendStatus),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(note.note, style: AppTypography.bodyM),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        note.statusMessage,
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: AppButton(
+                  key: const Key('safety_add_note_button'),
+                  text: 'Thêm check-in',
+                  icon: Icons.edit_note_rounded,
+                  variant: AppButtonVariant.tonal,
+                  onPressed: state.isSavingData ? null : _openAddNoteDialog,
                 ),
               ),
-          ],
-          if (state.events.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
-            const Text(
-              'Nhật ký thao tác khẩn cấp / kiểm thử',
-              style: AppTypography.h3,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Container(
-              key: const Key('safety_event_log'),
-              child: Column(
-                children: [
-                  for (final ev in state.events)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      child: AppCard(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (!state.hasPersonalData)
+            state.isOffline
+                ? AppEmptyState(
+                    key: const Key('safety_empty_offline_state'),
+                    icon: Icons.cloud_off_rounded,
+                    title: 'Chưa có dữ liệu an toàn cá nhân trên thiết bị',
+                    description:
+                        'Thiết bị đang ngoại tuyến (mất mạng) và hiện chưa có người liên hệ tin cậy hay ghi chú check-in nào được lưu. Danh bạ khẩn cấp tích hợp sẵn bên trên vẫn sẵn sàng để dùng.',
+                    actionLabel: 'Lưu liên hệ ngoại tuyến',
+                    onAction: _openAddContactDialog,
+                  )
+                : AppEmptyState(
+                    key: const Key('safety_empty_online_state'),
+                    icon: Icons.shield_outlined,
+                    title: 'Chưa có dữ liệu an toàn cá nhân',
+                    description:
+                        'Thêm tối đa 3 người liên hệ tin cậy hoặc tạo ghi chú check-in an toàn để sử dụng ngay cả khi mất mạng.',
+                    actionLabel: 'Thêm người liên hệ',
+                    onAction: _openAddContactDialog,
+                  )
+          else ...[
+            if (state.contacts.isNotEmpty) ...[
+              const Text('Người liên hệ tin cậy', style: AppTypography.h3),
+              const SizedBox(height: AppSpacing.xs),
+              for (final contact in state.contacts)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: AppCard(
+                    key: Key('safety_contact_card_${contact.id}'),
+                    onTap: () => _onTriggerContactDial(contact),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${ev.targetLabel} (${ev.targetNumber})',
+                            const Icon(
+                              Icons.contact_phone_outlined,
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${contact.name} · ${contact.phone}',
                                     style: AppTypography.h3,
                                   ),
-                                ),
-                                AppBadge(
-                                  label: _shortStatusLabel(ev.sendStatus),
-                                  color: _badgeColorForStatus(ev.sendStatus),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              ev.statusMessage,
-                              style: AppTypography.bodyS.copyWith(
-                                color: AppColors.textSecondary,
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${PersonalSafetyContact.relationLabel(contact.relation)} · ${contact.statusMessage ?? _shortStatusLabel(contact.sendStatus)}',
+                                    style: AppTypography.bodyS.copyWith(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                  if (contact.linkedUserEmail != null &&
+                                      contact.linkedUserEmail!.isNotEmpty)
+                                    Text(
+                                      'TK liên kết: ${contact.linkedUserEmail}',
+                                      style: AppTypography.caption.copyWith(
+                                        color: AppColors.primary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                ],
                               ),
+                            ),
+                            IconButton(
+                              key: Key('safety_delete_contact_${contact.id}'),
+                              tooltip: 'Xóa người liên hệ',
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: AppColors.error,
+                              ),
+                              onPressed: () => _onDeleteContact(contact),
                             ),
                           ],
                         ),
-                      ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            AppBadge(
+                              key: Key('safety_contact_consent_${contact.id}'),
+                              label: contact.consentStatus.labelVi,
+                              color:
+                                  _consentBadgeColor(contact.consentStatus),
+                            ),
+                            if (contact.serverId != null &&
+                                (contact.consentStatus ==
+                                        SafetyContactConsentStatus.unlinked ||
+                                    contact.consentStatus ==
+                                        SafetyContactConsentStatus.declined ||
+                                    contact.consentStatus ==
+                                        SafetyContactConsentStatus.revoked))
+                              OutlinedButton.icon(
+                                key: Key('safety_link_contact_${contact.id}'),
+                                onPressed: state.isSavingData
+                                    ? null
+                                    : () =>
+                                        _openLinkContactEmailDialog(contact),
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  minimumSize: const Size(0, 36),
+                                ),
+                                icon: const Icon(Icons.link_rounded, size: 16),
+                                label: const Text('Liên kết TK nhận cảnh báo'),
+                              ),
+                            if (contact.serverId != null &&
+                                (contact.consentStatus ==
+                                        SafetyContactConsentStatus.pending ||
+                                    contact.consentStatus ==
+                                        SafetyContactConsentStatus.accepted))
+                              OutlinedButton.icon(
+                                key: Key('safety_revoke_contact_${contact.id}'),
+                                onPressed: state.isSavingData
+                                    ? null
+                                    : () => ref
+                                        .read(safetyProvider.notifier)
+                                        .revokeContactLink(contact.id),
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  minimumSize: const Size(0, 36),
+                                  foregroundColor: AppColors.error,
+                                ),
+                                icon: const Icon(
+                                  Icons.link_off_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Thu hồi liên kết'),
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
-                ],
-              ),
-            ),
-          ],
-        ],
-        const SizedBox(height: AppSpacing.lg),
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+                  ),
+                ),
+            ],
+            if (state.notes.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              const Text('Ghi chú & Check-in an toàn', style: AppTypography.h3),
+              const SizedBox(height: AppSpacing.xs),
+              for (final note in state.notes)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: AppCard(
+                    key: Key('safety_note_card_${note.id}'),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(note.title, style: AppTypography.h3),
+                            ),
+                            AppBadge(
+                              label: _shortStatusLabel(note.sendStatus),
+                              color: _badgeColorForStatus(note.sendStatus),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(note.note, style: AppTypography.bodyM),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          note.statusMessage,
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+            if (state.events.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
               const Text(
-                'Thông tin viễn thông & Miễn trừ trách nhiệm',
+                'Nhật ký thao tác khẩn cấp / kiểm thử',
                 style: AppTypography.h3,
               ),
               const SizedBox(height: AppSpacing.xs),
-              Text(
-                state.directoryBundle.offlineTelecomNotice,
-                style: AppTypography.bodyS.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                state.directoryBundle.disclaimer,
-                style: AppTypography.caption.copyWith(
-                  color: AppColors.textSecondary,
+              Container(
+                key: const Key('safety_event_log'),
+                child: Column(
+                  children: [
+                    for (final ev in state.events)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: _SosEventMilestoneCard(
+                          key: Key('safety_event_card_${ev.serverId ?? ev.id}'),
+                          entry: ev,
+                          isCompactTopCard: false,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          AppCard(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Thông tin viễn thông & Miễn trừ trách nhiệm',
+                  style: AppTypography.h3,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  state.directoryBundle.offlineTelecomNotice,
+                  style: AppTypography.bodyS.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  state.directoryBundle.disclaimer,
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
         ],
       ),
     );
+  }
+
+  static Color _consentBadgeColor(SafetyContactConsentStatus status) {
+    switch (status) {
+      case SafetyContactConsentStatus.accepted:
+        return AppColors.success;
+      case SafetyContactConsentStatus.pending:
+        return AppColors.warning;
+      case SafetyContactConsentStatus.revoked:
+      case SafetyContactConsentStatus.declined:
+        return AppColors.error;
+      case SafetyContactConsentStatus.unlinked:
+        return AppColors.textSecondary;
+    }
   }
 
   static AppStateBannerTone _bannerToneForStatus(
@@ -797,6 +984,483 @@ class _SafetyTabViewState extends ConsumerState<SafetyTabView> {
       case SafetyNetworkSendStatus.localOnly:
         return AppColors.primary;
     }
+  }
+}
+
+class _IncomingTrustedSection extends ConsumerStatefulWidget {
+  final List<IncomingTrustedLinkRequest> incomingLinks;
+  final List<IncomingSafetyAlert> incomingAlerts;
+  final bool isForeground;
+
+  const _IncomingTrustedSection({
+    required this.incomingLinks,
+    required this.incomingAlerts,
+    required this.isForeground,
+  });
+
+  @override
+  ConsumerState<_IncomingTrustedSection> createState() =>
+      _IncomingTrustedSectionState();
+}
+
+class _IncomingTrustedSectionState
+    extends ConsumerState<_IncomingTrustedSection> {
+  @override
+  void initState() {
+    super.initState();
+    _reportDisplayedForVisibleAlerts();
+  }
+
+  @override
+  void didUpdateWidget(covariant _IncomingTrustedSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _reportDisplayedForVisibleAlerts();
+  }
+
+  void _reportDisplayedForVisibleAlerts() {
+    if (!widget.isForeground) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.isForeground) return;
+      for (final alert in widget.incomingAlerts) {
+        if (alert.isUnacknowledged) {
+          unawaited(
+            ref
+                .read(safetyProvider.notifier)
+                .markIncomingAlertDisplayed(alert.eventId),
+          );
+        }
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      key: const Key('safety_incoming_trusted_section'),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Cảnh báo SOS & Liên kết tin cậy nhận được',
+            style: AppTypography.h3,
+          ),
+          if (widget.incomingAlerts.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            for (final alert in widget.incomingAlerts)
+              Container(
+                key: Key('safety_incoming_alert_card_${alert.eventId}'),
+                margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: alert.isUnacknowledged
+                      ? AppColors.error.withValues(alpha: 0.08)
+                      : AppColors.surfaceContainer,
+                  borderRadius: AppRadius.mdRadius,
+                  border: Border.all(
+                    color: alert.isUnacknowledged
+                        ? AppColors.error
+                        : AppColors.border,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.sos_rounded,
+                          color: alert.isUnacknowledged
+                              ? AppColors.error
+                              : AppColors.success,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'SOS từ ${alert.senderDisplayName} (${alert.senderEmail})',
+                            style: AppTypography.h3.copyWith(fontSize: 14),
+                          ),
+                        ),
+                        AppBadge(
+                          label: alert.deliveryStatus.labelVi,
+                          color: alert.deliveryStatus ==
+                                  EmergencyRecipientStatus.acknowledged
+                              ? AppColors.success
+                              : AppColors.error,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'eventId: ${alert.eventId}',
+                      key: Key('safety_incoming_alert_event_id_${alert.eventId}'),
+                      style: AppTypography.caption.copyWith(
+                        fontFamily: 'monospace',
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${alert.message ?? "Cần hỗ trợ khẩn cấp"} · Tọa độ: ${alert.latitude.toStringAsFixed(5)}, ${alert.longitude.toStringAsFixed(5)}',
+                      style: AppTypography.bodyS,
+                    ),
+                    if (alert.resendCount > 0)
+                      Text(
+                        'Đã gửi lại: ${alert.resendCount} lần',
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    if (alert.isUnacknowledged) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: ElevatedButton.icon(
+                          key: Key('safety_ack_alert_${alert.eventId}'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.error,
+                            foregroundColor: AppColors.onError,
+                            minimumSize: const Size(0, 38),
+                          ),
+                          onPressed: () => ref
+                              .read(safetyProvider.notifier)
+                              .acknowledgeIncomingAlert(alert.eventId),
+                          icon:
+                              const Icon(Icons.check_circle_outline, size: 16),
+                          label: const Text('Xác nhận đã xem'),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+          if (widget.incomingLinks.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            for (final req in widget.incomingLinks)
+              Container(
+                key: Key('safety_incoming_link_card_${req.contactId}'),
+                margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: const BoxDecoration(
+                  color: AppColors.surfaceContainer,
+                  borderRadius: AppRadius.smRadius,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${req.ownerDisplayName} (${req.ownerEmail})',
+                            style: AppTypography.h3.copyWith(fontSize: 14),
+                          ),
+                        ),
+                        AppBadge(
+                          label: req.consentStatus.labelVi,
+                          color: req.consentStatus ==
+                                  SafetyContactConsentStatus.accepted
+                              ? AppColors.success
+                              : (req.consentStatus ==
+                                      SafetyContactConsentStatus.pending
+                                  ? AppColors.warning
+                                  : AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Mời bạn nhận cảnh báo an toàn (${PersonalSafetyContact.relationLabel(req.relation)})',
+                      style: AppTypography.bodyS.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (req.consentStatus == SafetyContactConsentStatus.pending)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          ElevatedButton.icon(
+                            key: Key('safety_accept_link_${req.contactId}'),
+                            style: ElevatedButton.styleFrom(
+                              minimumSize: const Size(0, 38),
+                            ),
+                            onPressed: () => ref
+                                .read(safetyProvider.notifier)
+                                .acceptIncomingLink(req.contactId),
+                            icon: const Icon(Icons.check_rounded, size: 16),
+                            label: const Text('Đồng ý nhận cảnh báo'),
+                          ),
+                          OutlinedButton(
+                            key: Key('safety_decline_link_${req.contactId}'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 38),
+                            ),
+                            onPressed: () => ref
+                                .read(safetyProvider.notifier)
+                                .declineIncomingLink(req.contactId),
+                            child: const Text('Từ chối'),
+                          ),
+                        ],
+                      )
+                    else if (req.consentStatus ==
+                        SafetyContactConsentStatus.accepted)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          key: Key('safety_b_revoke_link_${req.contactId}'),
+                          onPressed: () => ref
+                              .read(safetyProvider.notifier)
+                              .revokeContactLink(req.contactId),
+                          icon: const Icon(
+                            Icons.link_off_rounded,
+                            size: 16,
+                            color: AppColors.error,
+                          ),
+                          label: const Text(
+                            'Ngừng nhận cảnh báo',
+                            style: TextStyle(color: AppColors.error),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SosEventMilestoneCard extends ConsumerWidget {
+  final SafetyEventLogEntry entry;
+  final bool isCompactTopCard;
+
+  const _SosEventMilestoneCard({
+    super.key,
+    required this.entry,
+    required this.isCompactTopCard,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final milestones = entry.milestones;
+    final eventId = entry.serverId;
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: isCompactTopCard
+            ? AppColors.surfaceContainer
+            : AppColors.surface,
+        borderRadius: AppRadius.mdRadius,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isCompactTopCard
+                      ? (entry.isSandbox
+                          ? 'Trạng thái kiểm thử Sandbox gần nhất'
+                          : 'Tiến trình 3 mốc cảnh báo SOS')
+                      : '${entry.targetLabel} (${entry.targetNumber})',
+                  style: AppTypography.h3.copyWith(fontSize: 14.5),
+                ),
+              ),
+              AppBadge(
+                label: entry.isSandbox ? 'Đối chứng Sandbox' : 'Cảnh báo thật',
+                color: entry.isSandbox ? AppColors.warning : AppColors.error,
+              ),
+            ],
+          ),
+          if (eventId != null && eventId.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'eventId: $eventId',
+              key: Key(
+                isCompactTopCard
+                    ? 'safety_top_event_id_$eventId'
+                    : 'safety_event_id_$eventId',
+              ),
+              style: AppTypography.caption.copyWith(
+                fontFamily: 'monospace',
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            entry.statusMessage,
+            style: AppTypography.bodyS.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          if (entry.isSandbox && milestones != null) ...[
+            const SizedBox(height: 8),
+            _MilestoneRow(
+              index: 1,
+              title: 'Máy chủ ghi nhận sự kiện Sandbox',
+              reached: milestones.serverRecordedReached,
+              subtitle: milestones.serverRecordedReached
+                  ? 'ĐẠT (${_formatShortClock(milestones.serverRecordedAt)}) — Không phát cảnh báo tới B'
+                  : 'Chưa ghi nhận',
+            ),
+          ] else if (!entry.isSandbox && milestones != null) ...[
+            const SizedBox(height: 8),
+            _MilestoneRow(
+              key: eventId != null
+                  ? Key(
+                      '${isCompactTopCard ? "top_" : ""}milestone_1_$eventId',
+                    )
+                  : null,
+              index: 1,
+              title: 'Mốc 1 · Máy chủ ghi nhận sự kiện',
+              reached: milestones.serverRecordedReached,
+              subtitle: milestones.serverRecordedReached
+                  ? 'ĐẠT lúc ${_formatShortClock(milestones.serverRecordedAt)}'
+                  : 'Chưa ghi nhận',
+            ),
+            const SizedBox(height: 4),
+            _MilestoneRow(
+              key: eventId != null
+                  ? Key(
+                      '${isCompactTopCard ? "top_" : ""}milestone_2_$eventId',
+                    )
+                  : null,
+              index: 2,
+              title: 'Mốc 2 · Thiết bị B hiển thị cảnh báo',
+              reached: milestones.deviceDisplayedReached,
+              subtitle: milestones.totalRecipients == 0
+                  ? 'Chưa có liên hệ tin cậy ở trạng thái Đã đồng ý'
+                  : (milestones.deviceDisplayedReached
+                      ? 'ĐẠT lúc ${_formatShortClock(milestones.deviceDisplayedAt)} (${milestones.deviceDisplayedCount}/${milestones.totalRecipients})'
+                      : 'Chờ thiết bị B hiển thị cảnh báo...'),
+            ),
+            const SizedBox(height: 4),
+            _MilestoneRow(
+              key: eventId != null
+                  ? Key(
+                      '${isCompactTopCard ? "top_" : ""}milestone_3_$eventId',
+                    )
+                  : null,
+              index: 3,
+              title: 'Mốc 3 · B bấm xác nhận đã xem',
+              reached: milestones.acknowledgedReached,
+              subtitle: milestones.totalRecipients == 0
+                  ? 'Chưa có người nhận hợp lệ'
+                  : (milestones.acknowledgedReached
+                      ? 'ĐẠT lúc ${_formatShortClock(milestones.acknowledgedAt)} (${milestones.acknowledgedCount}/${milestones.totalRecipients})'
+                      : 'Chờ B bấm xác nhận đã xem...'),
+            ),
+            if (entry.recipients.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              for (final r in entry.recipients)
+                Text(
+                  '• ${r.recipientDisplayName} (${r.recipientEmail ?? ""}): ${r.status.labelVi}',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+            ],
+            if (eventId != null &&
+                ref.watch(safetyTrustedAlertClientProvider).isEnabled) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  if (entry.resendCount > 0)
+                    Text(
+                      'Đã gửi lại: ${entry.resendCount} lần',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  const Spacer(),
+                  OutlinedButton.icon(
+                    key: Key(
+                      isCompactTopCard
+                          ? 'safety_top_resend_$eventId'
+                          : 'safety_resend_event_$eventId',
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(0, 36),
+                    ),
+                    onPressed: () => ref
+                        .read(safetyProvider.notifier)
+                        .resendEmergencyEvent(eventId),
+                    icon: const Icon(Icons.replay_rounded, size: 15),
+                    label: const Text('Gửi lại cùng sự kiện'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MilestoneRow extends StatelessWidget {
+  final int index;
+  final String title;
+  final bool reached;
+  final String subtitle;
+
+  const _MilestoneRow({
+    super.key,
+    required this.index,
+    required this.title,
+    required this.reached,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = reached ? AppColors.success : AppColors.textSecondary;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          reached ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+          size: 18,
+          color: color,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: AppTypography.bodyS.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: reached ? AppColors.textPrimary : AppColors.textSecondary,
+                ),
+              ),
+              Text(
+                subtitle,
+                style: AppTypography.caption.copyWith(
+                  color: reached ? AppColors.success : AppColors.textSecondary,
+                  fontWeight: reached ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -1028,12 +1692,14 @@ class _AddContactDialog extends StatefulWidget {
 class _AddContactDialogState extends State<_AddContactDialog> {
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
   String _relation = 'family';
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
+    _emailCtrl.dispose();
     super.dispose();
   }
 
@@ -1062,6 +1728,14 @@ class _AddContactDialogState extends State<_AddContactDialog> {
               keyboardType: TextInputType.phone,
               labelText: 'Số điện thoại',
               hintText: 'Ví dụ: 0901234567',
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            AppTextField(
+              key: const Key('safety_contact_email_input'),
+              controller: _emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              labelText: 'Email TK GoMate để nhận cảnh báo (tùy chọn)',
+              hintText: 'Ví dụ: nguoithan@wanderai.test',
             ),
             const SizedBox(height: AppSpacing.sm),
             DropdownButtonFormField<String>(
@@ -1098,8 +1772,69 @@ class _AddContactDialogState extends State<_AddContactDialog> {
             name: _nameCtrl.text,
             phone: _phoneCtrl.text,
             relation: _relation,
+            linkedEmail:
+                _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
           )),
           child: const Text('Lưu'),
+        ),
+      ],
+    );
+  }
+}
+
+class _LinkContactEmailDialog extends StatefulWidget {
+  final String contactName;
+  const _LinkContactEmailDialog({required this.contactName});
+
+  @override
+  State<_LinkContactEmailDialog> createState() =>
+      _LinkContactEmailDialogState();
+}
+
+class _LinkContactEmailDialogState extends State<_LinkContactEmailDialog> {
+  final _emailCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('safety_link_email_dialog'),
+      title: Text(
+        'Liên kết tài khoản cho ${widget.contactName}',
+        style: AppTypography.h3,
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Người nhận sẽ thấy yêu cầu đồng ý nhận cảnh báo an toàn trên ứng dụng GoMate.',
+            style: AppTypography.bodyS.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            key: const Key('safety_link_email_input'),
+            controller: _emailCtrl,
+            keyboardType: TextInputType.emailAddress,
+            labelText: 'Email tài khoản GoMate của B',
+            hintText: 'nguoithan@wanderai.test',
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Hủy'),
+        ),
+        ElevatedButton(
+          key: const Key('safety_link_email_submit'),
+          onPressed: () => Navigator.of(context).pop(_emailCtrl.text.trim()),
+          child: const Text('Gửi yêu cầu'),
         ),
       ],
     );
