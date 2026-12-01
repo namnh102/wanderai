@@ -306,15 +306,19 @@ async function run() {
       }
     }
 
-    // 4. Apply audited Lô 1 (16 Hạ Long / Đà Nẵng POIs) verified media manifest (authoritative override)
-    const lo1ManifestPath = resolveDataFile('data/enrichment/lo1_16_poi_verified_manifest_v1.json');
-    if (fs.existsSync(lo1ManifestPath)) {
-      const lo1Manifest = JSON.parse(fs.readFileSync(lo1ManifestPath, 'utf-8'));
-      const lo1Items: Array<{
+    // 4. Apply audited Lô 1 (16 POIs) + Batch 2 (40 POIs) verified media manifests (authoritative override)
+    for (const relManifest of [
+      'data/enrichment/lo1_16_poi_verified_manifest_v1.json',
+      'data/enrichment/batch2_40_poi_verified_media_manifest_v1.json',
+    ]) {
+      const manifestPath = resolveDataFile(relManifest);
+      if (!fs.existsSync(manifestPath)) continue;
+      const manifestObj = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+      const manifestItems: Array<{
         place_id?: string;
         eligible_images?: Array<{ image_url?: string }>;
-      }> = Array.isArray(lo1Manifest?.items) ? lo1Manifest.items : [];
-      for (const item of lo1Items) {
+      }> = Array.isArray(manifestObj?.items) ? manifestObj.items : [];
+      for (const item of manifestItems) {
         const placeId = item.place_id?.trim();
         if (!placeId) continue;
         const existing = await prisma.place.findUnique({ where: { id: placeId } });

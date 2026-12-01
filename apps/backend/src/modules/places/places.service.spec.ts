@@ -430,4 +430,84 @@ describe('PlacesService.findAll diacritic-insensitive search & pagination', () =
       detail.operationalProvenance?.missingOrUnverifiedFields.map((f) => f.field),
     ).toContain('closing_time_conflict');
   });
+
+  it('Batch 2 Media Manifest: findById serves verified Trú Vũ Trà Quán photos + attributions and purges disqualified Linh Phong Bảo Tháp images to []', async () => {
+    prismaMock.place.findUnique
+      .mockResolvedValueOnce({
+        id: '8d216c19-e685-4d5e-8bc9-b6d5b396dcc2',
+        name: 'Trú Vũ Trà Quán',
+        nameEn: null,
+        description: null,
+        address: 'Trú Vũ Trà Quán, da_nang',
+        latitude: 15.9978276,
+        longitude: 107.9862426,
+        priceMin: null,
+        priceMax: null,
+        openingHours: null,
+        coverImage: null,
+        images: [],
+        rating: null,
+        reviewCount: 0,
+        deletedAt: null,
+        destination: { id: 'dest-dn', name: 'Đà Nẵng', slug: 'da-nang', province: 'Đà Nẵng' },
+        category: { id: 'cat-attr', name: 'attraction', icon: 'place', color: '#1E88E5' },
+        placeSources: [
+          {
+            id: 'src-osm-tv',
+            sourceName: 'osm',
+            sourceId: 'way/1109970012',
+            confidenceScore: 1,
+            rawData: { tags: { name: 'Trú Vũ Trà Quán' } },
+          },
+        ],
+        reviews: [],
+      })
+      .mockResolvedValueOnce({
+        id: '85e5b310-bc64-4f1f-a6d2-496af7c482f0',
+        name: 'Linh Phong Bảo Tháp',
+        nameEn: null,
+        description: null,
+        address: 'Linh Phong Bảo Tháp, da_nang',
+        latitude: 15.9980969,
+        longitude: 107.985969,
+        priceMin: null,
+        priceMax: null,
+        openingHours: null,
+        coverImage: 'https://upload.wikimedia.org/stale_lizard.jpg',
+        images: ['https://upload.wikimedia.org/stale_lizard.jpg'],
+        rating: null,
+        reviewCount: 0,
+        deletedAt: null,
+        destination: { id: 'dest-dn', name: 'Đà Nẵng', slug: 'da-nang', province: 'Đà Nẵng' },
+        category: { id: 'cat-attr', name: 'attraction', icon: 'place', color: '#1E88E5' },
+        placeSources: [
+          {
+            id: 'src-osm-lpbt',
+            sourceName: 'osm',
+            sourceId: 'node/13687068650',
+            confidenceScore: 1,
+            rawData: { tags: { name: 'Linh Phong Bảo Tháp' } },
+          },
+        ],
+        reviews: [],
+      });
+
+    const truVu = await placesService.findById('8d216c19-e685-4d5e-8bc9-b6d5b396dcc2');
+    expect(truVu.images).toHaveLength(2);
+    expect(truVu.coverImage).toBe(truVu.images[0]);
+    expect(truVu.enrichmentMeta?.imageAttributions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          artist: 'Phương Huy',
+          commonsPageUrl:
+            'https://commons.wikimedia.org/wiki/File:Tr%C3%BA_V%C5%A9_Tr%C3%A0_qu%C3%A1n_%E1%BB%9F_B%C3%A0_N%C3%A0,_th%C3%A1ng_3_n%C4%83m_2021_(1).jpg',
+        }),
+      ]),
+    );
+
+    const stupa = await placesService.findById('85e5b310-bc64-4f1f-a6d2-496af7c482f0');
+    expect(stupa.images).toEqual([]);
+    expect(stupa.coverImage).toBeNull();
+    expect(stupa.enrichmentMeta?.imageAttributions).toEqual([]);
+  });
 });
