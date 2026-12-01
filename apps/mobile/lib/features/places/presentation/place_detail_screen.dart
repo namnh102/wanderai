@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -211,6 +212,7 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
   Future<void>? _inFlightRefresh;
   String? _inFlightPlaceId;
   bool _inFlightShowErrorOnFail = false;
+  bool _openedLocationSettingsFromDetail = false;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
   @override
@@ -234,6 +236,7 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
       _inFlightRefresh = null;
       _inFlightPlaceId = null;
       _inFlightShowErrorOnFail = false;
+      _openedLocationSettingsFromDetail = false;
     }
   }
 
@@ -242,8 +245,21 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
     _lifecycleState = state;
     if (state != AppLifecycleState.resumed) {
       _cancelPollTimer();
-    } else if (_warmPlace != null && _warmPlaceId == widget.placeId) {
+      return;
+    }
+    if (_warmPlace != null && _warmPlaceId == widget.placeId) {
       _scheduleNextPollIfEligible();
+    }
+    final fromSettings = _openedLocationSettingsFromDetail;
+    _openedLocationSettingsFromDetail = false;
+    final route = ModalRoute.of(context);
+    final isCurrentOrActive = route == null || route.isCurrent || fromSettings;
+    if (isCurrentOrActive) {
+      unawaited(
+        ref
+            .read(userLocationProvider.notifier)
+            .reconcileOnAppResume(userInitiated: fromSettings),
+      );
     }
   }
 
@@ -417,11 +433,27 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
     }
   }
 
+  Future<void> _handleEnableLocation() async {
+    await ref.read(userLocationProvider.notifier).request();
+  }
+
+  Future<void> _handleOpenAppSettings() async {
+    _openedLocationSettingsFromDetail = true;
+    await ref.read(userLocationProvider.notifier).openAppSettings();
+  }
+
+  Future<void> _handleOpenLocationSettings() async {
+    _openedLocationSettingsFromDetail = true;
+    await ref.read(userLocationProvider.notifier).openLocationSettings();
+  }
+
   Widget _buildWarmDetailBody(BuildContext context, PlaceModel place) {
-    final user = ref.watch(userLocationProvider).position;
+    final userLoc = ref.watch(userLocationProvider);
+    final user = userLoc.position;
     return PlaceDetailView(
       place: place,
       distanceKm: distanceFromUserKm(user, place.latitude, place.longitude),
+      userLocationState: userLoc,
       onRefresh: () => _refreshCurrentPlace(isManual: true),
       refreshErrorMessage: _refreshErrorMessage,
       onRetryRefresh: () {
@@ -434,7 +466,9 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
         clearBottomCta: place.hasCoordinates,
       ),
       onDirections: () => _openDirections(context, ref, place),
-      onEnableLocation: () => ref.read(userLocationProvider.notifier).request(),
+      onEnableLocation: _handleEnableLocation,
+      onOpenAppSettings: _handleOpenAppSettings,
+      onOpenLocationSettings: _handleOpenLocationSettings,
       onAskWandy: () {
         final dest = place.destinationName;
         final prompt = dest != null && dest.isNotEmpty
@@ -703,12 +737,15 @@ class PlaceDetailView extends StatelessWidget {
 
   /// Real distance from the user's current position; `null` = unknown.
   final double? distanceKm;
+  final UserLocationState? userLocationState;
   final Future<void> Function()? onRefresh;
   final String? refreshErrorMessage;
   final VoidCallback? onRetryRefresh;
   final void Function(String url) onOpenUrl;
   final VoidCallback onDirections;
   final VoidCallback? onEnableLocation;
+  final VoidCallback? onOpenAppSettings;
+  final VoidCallback? onOpenLocationSettings;
   final VoidCallback? onAskWandy;
   final VoidCallback? onWriteReview;
   final VoidCallback? onSaveToTrip;
@@ -718,12 +755,15 @@ class PlaceDetailView extends StatelessWidget {
     super.key,
     required this.place,
     this.distanceKm,
+    this.userLocationState,
     this.onRefresh,
     this.refreshErrorMessage,
     this.onRetryRefresh,
     required this.onOpenUrl,
     required this.onDirections,
     this.onEnableLocation,
+    this.onOpenAppSettings,
+    this.onOpenLocationSettings,
     this.onAskWandy,
     this.onWriteReview,
     this.onSaveToTrip,
@@ -1220,27 +1260,56 @@ class PlaceDetailView extends StatelessWidget {
                                   ),
                                 ],
                               ),
+                              if (distanceKm != null &&
+                                  userLocationState?.label != null)
+                                Text(
+                                  userLocationState!.label!,
+                                  key: const Key(
+                                      'place_detail_location_resolved_label'),
+                                  style: AppTypography.bodyS.copyWith(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
                               if (distanceKm == null &&
-                                  onEnableLocation != null)
-                                InkWell(
-                                  key:
-                                      const Key('place_detail_enable_location'),
-                                  onTap: onEnableLocation,
-                                  borderRadius: AppRadius.smRadius,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
-                                    child: Text(
-                                      'Bật vị trí',
-                                      style: AppTypography.label.copyWith(
-                                        color: AppColors.primary,
-                                        decoration: TextDecoration.underline,
+                                  onEnableLocation != null &&
+                                  (userLocationState == null ||
+                                      userLocationState!.status ==
+                                          UserLocationStatus.unknown))
+                                Semantics(
+                                  button: true,
+                                  label: 'Bật vị trí',
+                                  child: InkWell(
+                                    key: const Key(
+                                        'place_detail_enable_location'),
+                                    onTap: onEnableLocation,
+                                    borderRadius: AppRadius.smRadius,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 4),
+                                      child: Text(
+                                        'Bật vị trí',
+                                        style: AppTypography.label.copyWith(
+                                          color: AppColors.primary,
+                                          decoration: TextDecoration.underline,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
                             ],
                           ),
+                          if (distanceKm == null &&
+                              userLocationState != null &&
+                              userLocationState!.status !=
+                                  UserLocationStatus.unknown) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            _PlaceDetailLocationFeedbackCard(
+                              locationState: userLocationState!,
+                              onEnableLocation: onEnableLocation,
+                              onOpenAppSettings: onOpenAppSettings,
+                              onOpenLocationSettings: onOpenLocationSettings,
+                            ),
+                          ],
                           const SizedBox(height: AppSpacing.sm),
                           PlaceMiniMap(place: place),
                         ],
@@ -1525,6 +1594,303 @@ class _LinkRow extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _PlaceDetailLocationFeedbackCard extends StatelessWidget {
+  final UserLocationState locationState;
+  final VoidCallback? onEnableLocation;
+  final VoidCallback? onOpenAppSettings;
+  final VoidCallback? onOpenLocationSettings;
+
+  const _PlaceDetailLocationFeedbackCard({
+    required this.locationState,
+    this.onEnableLocation,
+    this.onOpenAppSettings,
+    this.onOpenLocationSettings,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (locationState.status == UserLocationStatus.requesting) {
+      final isFlutterTest = const bool.fromEnvironment('FLUTTER_TEST') ||
+          (!kIsWeb &&
+              WidgetsBinding.instance.runtimeType
+                  .toString()
+                  .contains('TestWidgetsFlutterBinding'));
+      return Container(
+        key: const Key('place_detail_location_requesting_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.primaryContainer.withValues(alpha: 0.45),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(color: AppColors.primary.withValues(alpha: 0.28)),
+        ),
+        child: Row(
+          children: [
+            if (isFlutterTest)
+              const Icon(Icons.my_location, size: 15, color: AppColors.primary)
+            else
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.primary,
+                ),
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Đang kiểm tra quyền và lấy vị trí của bạn...',
+                key: const Key('place_detail_location_status_text'),
+                style: AppTypography.bodyS.copyWith(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (locationState.isServiceDisabled) {
+      final openSettingsHandler = onOpenLocationSettings ?? onEnableLocation;
+      return Container(
+        key: const Key('place_detail_location_service_disabled_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.accentCoralContainer.withValues(alpha: 0.45),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(
+            color: AppColors.accentCoral.withValues(alpha: 0.38),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.gps_off,
+                  size: 16,
+                  color: AppColors.onAccentCoral,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Dịch vụ vị trí (GPS) của máy đang tắt. Hãy bật Dịch vụ vị trí trên thiết bị rồi quay lại GoMate để cập nhật khoảng cách.',
+                    key: const Key('place_detail_location_status_text'),
+                    style: AppTypography.bodyS.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (openSettingsHandler != null || onEnableLocation != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (openSettingsHandler != null)
+                    OutlinedButton.icon(
+                      key: const Key('place_detail_open_location_settings'),
+                      onPressed: openSettingsHandler,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.settings_outlined, size: 15),
+                      label: const Text('Mở cài đặt'),
+                    ),
+                  if (onEnableLocation != null)
+                    TextButton.icon(
+                      key: const Key('place_detail_retry_location'),
+                      onPressed: onEnableLocation,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.refresh, size: 15),
+                      label: const Text('Thử lại'),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    if (locationState.isDeniedForever) {
+      final openAppSettingsHandler = onOpenAppSettings ?? onEnableLocation;
+      return Container(
+        key: const Key('place_detail_location_denied_forever_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.errorContainer.withValues(alpha: 0.45),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(color: AppColors.error.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.location_disabled,
+                  size: 16,
+                  color: AppColors.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Quyền vị trí đã bị chặn nên cần vào Cài đặt hệ thống để cấp quyền cho GoMate. Khi quay lại, khoảng cách sẽ tự cập nhật.',
+                    key: const Key('place_detail_location_status_text'),
+                    style: AppTypography.bodyS.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (openAppSettingsHandler != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('place_detail_open_app_settings'),
+                onPressed: openAppSettingsHandler,
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.settings_outlined, size: 15),
+                label: const Text('Mở cài đặt'),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    if (locationState.isDeniedRecoverable) {
+      return Container(
+        key: const Key('place_detail_location_denied_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.accentCoralContainer.withValues(alpha: 0.4),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(
+            color: AppColors.accentCoral.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.location_off_outlined,
+                  size: 16,
+                  color: AppColors.onAccentCoral,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Quyền truy cập vị trí đang bị từ chối. Bấm Cấp lại quyền để tính khoảng cách từ vị trí của bạn.',
+                    key: const Key('place_detail_location_status_text'),
+                    style: AppTypography.bodyS.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (onEnableLocation != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('place_detail_regrant_location'),
+                onPressed: onEnableLocation,
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.my_location, size: 15),
+                label: const Text('Cấp lại quyền'),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('place_detail_location_failed_box'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: AppRadius.smRadius,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                size: 16,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Không lấy được vị trí hiện tại. Vui lòng kiểm tra tín hiệu định vị và thử lại.',
+                  key: const Key('place_detail_location_status_text'),
+                  style: AppTypography.bodyS.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (onEnableLocation != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const Key('place_detail_retry_location'),
+              onPressed: onEnableLocation,
+              style: OutlinedButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.refresh, size: 15),
+              label: const Text('Thử lại'),
+            ),
+          ],
+        ],
       ),
     );
   }

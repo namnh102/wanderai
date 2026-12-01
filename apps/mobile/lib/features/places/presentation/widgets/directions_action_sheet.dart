@@ -179,14 +179,15 @@ class _DirectionsActionSheet extends ConsumerStatefulWidget {
       _DirectionsActionSheetState();
 }
 
-class _DirectionsActionSheetState
-    extends ConsumerState<_DirectionsActionSheet> {
+class _DirectionsActionSheetState extends ConsumerState<_DirectionsActionSheet>
+    with WidgetsBindingObserver {
   late DirectionsTravelMode _selectedMode;
   DirectionsCapability _capability = DirectionsCapability.routeSupported;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedMode = widget.initialMode;
     unawaited(_resolveCapability());
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -197,6 +198,23 @@ class _DirectionsActionSheetState
         unawaited(ref.read(userLocationProvider.notifier).request());
       }
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(
+        ref.read(userLocationProvider.notifier).reconcileOnAppResume(
+              userInitiated: true,
+            ),
+      );
+    }
   }
 
   Future<void> _resolveCapability() async {
@@ -512,12 +530,9 @@ class _DirectionsActionSheetState
       );
     }
 
-    final isDeniedForever = userLoc.status == UserLocationStatus.denied &&
-        userLoc.permissionState == LocationPermissionState.deniedForever;
-    final isDenied = userLoc.status == UserLocationStatus.denied &&
-        userLoc.permissionState != LocationPermissionState.deniedForever;
-    final isServiceDisabled = userLoc.status == UserLocationStatus.unavailable &&
-        userLoc.permissionState == LocationPermissionState.granted;
+    final isDeniedForever = userLoc.isDeniedForever;
+    final isDenied = userLoc.isDeniedRecoverable;
+    final isServiceDisabled = userLoc.isServiceDisabled;
 
     if (isDeniedForever) {
       return Container(

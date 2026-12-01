@@ -7,6 +7,8 @@ enum UserLocationStatus { unknown, requesting, granted, denied, unavailable }
 
 enum LocationPermissionState { granted, denied, deniedForever }
 
+enum LocationUnavailableReason { none, serviceDisabled, lookupFailed }
+
 /// Quality gate for location accuracy in meters:
 /// - good: <= 50m
 /// - approximate: 50–200m
@@ -129,6 +131,7 @@ class UserLocationState {
   final UserLocationStatus status;
   final LocationFix? fix;
   final LocationPermissionState permissionState;
+  final LocationUnavailableReason unavailableReason;
 
   UserLocationState({
     this.status = UserLocationStatus.unknown,
@@ -137,6 +140,7 @@ class UserLocationState {
     double? accuracyMeters,
     DateTime? timestamp,
     this.permissionState = LocationPermissionState.denied,
+    this.unavailableReason = LocationUnavailableReason.none,
   }) : fix = fix ??
             (position != null
                 ? LocationFix(
@@ -154,6 +158,22 @@ class UserLocationState {
   LocationAccuracyQuality? get quality => fix?.quality;
 
   bool get hasPosition => position != null;
+
+  bool get isServiceDisabled =>
+      status == UserLocationStatus.unavailable &&
+      unavailableReason == LocationUnavailableReason.serviceDisabled;
+
+  bool get isLookupFailed =>
+      status == UserLocationStatus.unavailable &&
+      unavailableReason != LocationUnavailableReason.serviceDisabled;
+
+  bool get isDeniedForever =>
+      status == UserLocationStatus.denied &&
+      permissionState == LocationPermissionState.deniedForever;
+
+  bool get isDeniedRecoverable =>
+      status == UserLocationStatus.denied &&
+      permissionState != LocationPermissionState.deniedForever;
 
   /// Honest, user-facing description of the current state including accuracy.
   String? get label {
@@ -187,6 +207,7 @@ class UserLocationNotifier extends StateNotifier<UserLocationState> {
   final LocationService _service;
   final Duration retryDelay;
   final int maxQualityRetries;
+  Future<LatLng?>? _activeRequest;
 
   UserLocationNotifier(
     this._service, {
@@ -194,6 +215,8 @@ class UserLocationNotifier extends StateNotifier<UserLocationState> {
     int? maxQualityRetries,
   })  : maxQualityRetries = maxQualityRetries ?? (kIsWeb ? 1 : 3),
         super(UserLocationState());
+
+  bool get isRequestInFlight => _activeRequest != null;
 
   /// Open system app settings (for permission recovery).
   Future<bool> openAppSettings() => _service.openAppSettings();
@@ -204,6 +227,7 @@ class UserLocationNotifier extends StateNotifier<UserLocationState> {
   /// Silent refresh: never prompts. Only fetches a fix if permission was
   /// already granted earlier.
   Future<void> refreshIfPermitted() async {
+    if (_activeRequest != null) return;
     try {
       if (await _service.checkPermission() != LocationPermissionState.granted) {
         return;
@@ -219,9 +243,104 @@ class UserLocationNotifier extends StateNotifier<UserLocationState> {
     }
   }
 
-  /// Explicit request (from the "Vị trí của tôi" action). Prompts for
+  /// Re-evaluates permission and device location services when returning to
+  /// GoMate (e.g. from System Settings) without triggering a runtime prompt.
+  /// Automatically fetches a fresh location fix when permission and services
+  /// are enabled.
+  Future<LatLng?> reconcileOnAppResume({bool userInitiated = false}) async {
+    if (!mounted) return null;
+    if (_activeRequest != null) {
+      return _activeRequest!;
+    }
+    final hadPriorAttempt =
+        userInitiated || state.status != UserLocationStatus.unknown;
+
+    try {
+      final rawPerm = await _service.checkPermission();
+      if (!mounted) return null;
+      if (_activeRequest != null) return await _activeRequest!;
+
+      final serviceEnabled = await _service.isServiceEnabled();
+      if (!mounted) return null;
+      if (_activeRequest != null) return await _activeRequest!;
+
+      if (!serviceEnabled) {
+        if (hadPriorAttempt || state.hasPosition) {
+          final effectivePerm = rawPerm == LocationPermissionState.granted
+              ? LocationPermissionState.granted
+              : (state.permissionState == LocationPermissionState.deniedForever
+                  ? LocationPermissionState.deniedForever
+                  : rawPerm);
+          state = UserLocationState(
+            status: UserLocationStatus.unavailable,
+            permissionState: effectivePerm,
+            unavailableReason: LocationUnavailableReason.serviceDisabled,
+          );
+        }
+        return null;
+      }
+
+      if (rawPerm == LocationPermissionState.granted) {
+        if (!state.hasPosition || state.status != UserLocationStatus.granted) {
+          state = UserLocationState(
+            status: UserLocationStatus.requesting,
+            fix: state.fix,
+            permissionState: LocationPermissionState.granted,
+          );
+        }
+        final fetchFuture = _fetchWithQualityGate();
+        _activeRequest = fetchFuture;
+        try {
+          return await fetchFuture;
+        } finally {
+          if (identical(_activeRequest, fetchFuture)) {
+            _activeRequest = null;
+          }
+        }
+      }
+
+      if (hadPriorAttempt || state.hasPosition) {
+        final effectivePerm =
+            state.permissionState == LocationPermissionState.deniedForever &&
+                    rawPerm == LocationPermissionState.denied
+                ? LocationPermissionState.deniedForever
+                : rawPerm;
+        state = UserLocationState(
+          status: UserLocationStatus.denied,
+          permissionState: effectivePerm,
+        );
+      }
+      return null;
+    } catch (_) {
+      if (!mounted) return null;
+      if (hadPriorAttempt) {
+        state = UserLocationState(
+          status: UserLocationStatus.unavailable,
+          permissionState: state.permissionState,
+          unavailableReason: LocationUnavailableReason.lookupFailed,
+        );
+      }
+      return null;
+    }
+  }
+
+  /// Explicit request (from "Vị trí của tôi" / "Bật vị trí"). Prompts for
   /// permission if needed. Returns the real position or `null`.
-  Future<LatLng?> request() async {
+  Future<LatLng?> request() {
+    if (!mounted) return Future.value(null);
+    if (_activeRequest != null) {
+      return _activeRequest!;
+    }
+    final future = _runExplicitRequest();
+    _activeRequest = future;
+    return future.whenComplete(() {
+      if (identical(_activeRequest, future)) {
+        _activeRequest = null;
+      }
+    });
+  }
+
+  Future<LatLng?> _runExplicitRequest() async {
     if (!mounted) return null;
     state = UserLocationState(
       status: UserLocationStatus.requesting,
@@ -231,6 +350,23 @@ class UserLocationNotifier extends StateNotifier<UserLocationState> {
     try {
       var perm = await _service.checkPermission();
       if (!mounted) return null;
+
+      final serviceEnabled = await _service.isServiceEnabled();
+      if (!mounted) return null;
+      if (!serviceEnabled) {
+        final effectivePerm = perm == LocationPermissionState.granted
+            ? LocationPermissionState.granted
+            : (state.permissionState == LocationPermissionState.deniedForever
+                ? LocationPermissionState.deniedForever
+                : perm);
+        state = UserLocationState(
+          status: UserLocationStatus.unavailable,
+          permissionState: effectivePerm,
+          unavailableReason: LocationUnavailableReason.serviceDisabled,
+        );
+        return null;
+      }
+
       if (perm == LocationPermissionState.denied) {
         perm = await _service.requestPermission();
         if (!mounted) return null;
@@ -242,21 +378,26 @@ class UserLocationNotifier extends StateNotifier<UserLocationState> {
         );
         return null;
       }
-      final serviceEnabled = await _service.isServiceEnabled();
-      if (!mounted) return null;
-      if (!serviceEnabled) {
+
+      // Re-verify service in case OS settings changed while prompt was open.
+      if (!await _service.isServiceEnabled()) {
+        if (!mounted) return null;
         state = UserLocationState(
           status: UserLocationStatus.unavailable,
           permissionState: LocationPermissionState.granted,
+          unavailableReason: LocationUnavailableReason.serviceDisabled,
         );
         return null;
       }
+      if (!mounted) return null;
+
       return await _fetchWithQualityGate();
     } catch (_) {
       if (!mounted) return null;
       state = UserLocationState(
         status: UserLocationStatus.unavailable,
-        permissionState: LocationPermissionState.denied,
+        permissionState: state.permissionState,
+        unavailableReason: LocationUnavailableReason.lookupFailed,
       );
       return null;
     }
@@ -284,6 +425,7 @@ class UserLocationNotifier extends StateNotifier<UserLocationState> {
         state = UserLocationState(
           status: UserLocationStatus.unavailable,
           permissionState: LocationPermissionState.granted,
+          unavailableReason: LocationUnavailableReason.lookupFailed,
         );
         return null;
       }
@@ -312,6 +454,7 @@ class UserLocationNotifier extends StateNotifier<UserLocationState> {
       state = UserLocationState(
         status: UserLocationStatus.unavailable,
         permissionState: LocationPermissionState.granted,
+        unavailableReason: LocationUnavailableReason.lookupFailed,
       );
       return null;
     }
@@ -320,6 +463,7 @@ class UserLocationNotifier extends StateNotifier<UserLocationState> {
       status: UserLocationStatus.granted,
       fix: bestFix,
       permissionState: LocationPermissionState.granted,
+      unavailableReason: LocationUnavailableReason.none,
     );
     return bestFix.position;
   }
