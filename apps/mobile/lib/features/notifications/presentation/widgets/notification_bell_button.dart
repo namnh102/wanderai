@@ -201,6 +201,8 @@ class _NotificationAutoSyncHostState
 
   final FocusNode _postAckFallbackFocusNode =
       FocusNode(debugLabel: 'post_sos_ack_fallback_focus');
+  final GlobalKey _shellChildSubtreeKey =
+      GlobalKey(debugLabel: 'notification_host_shell_child');
   String? _lastAnnouncedEventId;
 
   void _transferFocusAfterSosAck(BuildContext context) {
@@ -223,28 +225,53 @@ class _NotificationAutoSyncHostState
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
-    final unackedAlerts =
-        ref.watch(safetyProvider.select((s) => s.unacknowledgedAlerts));
-
-    if (unackedAlerts.isEmpty) {
-      _lastAnnouncedEventId = null;
-      return Focus(
-        focusNode: _postAckFallbackFocusNode,
-        skipTraversal: true,
+    if (!widget.enabled) {
+      return KeyedSubtree(
+        key: _shellChildSubtreeKey,
         child: widget.child,
       );
     }
 
-    final topAlert = unackedAlerts.first;
-    if (_lastAnnouncedEventId != topAlert.eventId && _isForeground) {
-      _lastAnnouncedEventId = topAlert.eventId;
+    final activeBanner = ref.watch(
+      safetyProvider.select((s) {
+        IncomingSafetyAlert? firstUnacked;
+        var unackedCount = 0;
+        for (final a in s.incomingAlerts) {
+          if (a.isUnacknowledged) {
+            firstUnacked ??= a;
+            unackedCount++;
+          }
+        }
+        if (firstUnacked == null) return null;
+        return (
+          eventId: firstUnacked.eventId,
+          senderDisplayName: firstUnacked.senderDisplayName,
+          senderEmail: firstUnacked.senderEmail,
+          message: firstUnacked.message,
+          latitude: firstUnacked.latitude,
+          longitude: firstUnacked.longitude,
+          extraCount: unackedCount - 1,
+        );
+      }),
+    );
+
+    if (activeBanner == null) {
+      _lastAnnouncedEventId = null;
+    } else if (_lastAnnouncedEventId != activeBanner.eventId && _isForeground) {
+      _lastAnnouncedEventId = activeBanner.eventId;
+      final senderLabel = activeBanner.senderDisplayName.trim().isNotEmpty
+          ? activeBanner.senderDisplayName.trim()
+          : activeBanner.senderEmail.trim();
+      final bodyLabel = (activeBanner.message?.trim().isNotEmpty ?? false)
+          ? activeBanner.message!.trim()
+          : 'Tín hiệu SOS cần hỗ trợ';
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         // ignore: deprecated_member_use
         SemanticsService.announce(
-          'Cảnh báo SOS khẩn cấp từ ${topAlert.senderDisplayName}. '
-          '${topAlert.message ?? "Tín hiệu SOS cần hỗ trợ"}.',
+          'Cảnh báo SOS khẩn cấp từ $senderLabel. '
+          'Nội dung cảnh báo: $bodyLabel. '
+          'Có nút Xác nhận đã xem ở đầu Trang chủ.',
           TextDirection.ltr,
         );
       });
@@ -254,29 +281,42 @@ class _NotificationAutoSyncHostState
       policy: OrderedTraversalPolicy(),
       child: Column(
         children: [
-          Semantics(
-            sortKey: const OrdinalSortKey(0.0, name: 'shell_sos_region'),
-            explicitChildNodes: true,
-            child: FocusTraversalOrder(
-              order: const NumericFocusOrder(0.0),
-              child: _GlobalIncomingSosBanner(
-                key: ValueKey('global_sos_banner_${topAlert.eventId}'),
-                alert: topAlert,
-                isForeground: _isForeground,
-                extraAlertCount: unackedAlerts.length - 1,
-                onAllAlertsCleared: () => _transferFocusAfterSosAck(context),
+          if (activeBanner != null)
+            Semantics(
+              sortKey: const OrdinalSortKey(0.0, name: 'shell_sos_region'),
+              explicitChildNodes: true,
+              child: FocusTraversalOrder(
+                order: const NumericFocusOrder(0.0),
+                child: _GlobalIncomingSosBanner(
+                  key: ValueKey('global_sos_banner_${activeBanner.eventId}'),
+                  eventId: activeBanner.eventId,
+                  senderDisplayName: activeBanner.senderDisplayName,
+                  senderEmail: activeBanner.senderEmail,
+                  message: activeBanner.message,
+                  latitude: activeBanner.latitude,
+                  longitude: activeBanner.longitude,
+                  isForeground: _isForeground,
+                  extraAlertCount: activeBanner.extraCount,
+                  onAllAlertsCleared: () => _transferFocusAfterSosAck(context),
+                ),
               ),
             ),
-          ),
           Expanded(
             child: Semantics(
               sortKey: const OrdinalSortKey(1.0, name: 'shell_sos_region'),
               child: FocusTraversalOrder(
                 order: const NumericFocusOrder(1.0),
-                child: Focus(
-                  focusNode: _postAckFallbackFocusNode,
-                  skipTraversal: true,
-                  child: widget.child,
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: activeBanner != null,
+                  child: Focus(
+                    focusNode: _postAckFallbackFocusNode,
+                    skipTraversal: true,
+                    child: KeyedSubtree(
+                      key: _shellChildSubtreeKey,
+                      child: widget.child,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -288,14 +328,24 @@ class _NotificationAutoSyncHostState
 }
 
 class _GlobalIncomingSosBanner extends ConsumerStatefulWidget {
-  final IncomingSafetyAlert alert;
+  final String eventId;
+  final String senderDisplayName;
+  final String senderEmail;
+  final String? message;
+  final double latitude;
+  final double longitude;
   final bool isForeground;
   final int extraAlertCount;
   final VoidCallback? onAllAlertsCleared;
 
   const _GlobalIncomingSosBanner({
     super.key,
-    required this.alert,
+    required this.eventId,
+    required this.senderDisplayName,
+    required this.senderEmail,
+    required this.message,
+    required this.latitude,
+    required this.longitude,
     required this.isForeground,
     this.extraAlertCount = 0,
     this.onAllAlertsCleared,
@@ -319,15 +369,15 @@ class _GlobalIncomingSosBannerState
   @override
   void initState() {
     super.initState();
-    _scheduleDisplayedReceiptIfVisible();
+    _scheduleDisplayedReceiptAndInitialFocus();
   }
 
   @override
   void didUpdateWidget(covariant _GlobalIncomingSosBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.alert.eventId != widget.alert.eventId ||
+    if (oldWidget.eventId != widget.eventId ||
         (!oldWidget.isForeground && widget.isForeground)) {
-      _scheduleDisplayedReceiptIfVisible();
+      _scheduleDisplayedReceiptAndInitialFocus();
     }
   }
 
@@ -339,21 +389,26 @@ class _GlobalIncomingSosBannerState
     super.dispose();
   }
 
-  void _scheduleDisplayedReceiptIfVisible() {
+  void _scheduleDisplayedReceiptAndInitialFocus() {
     if (!widget.isForeground) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.isForeground) return;
+      if (!_ackButtonFocusNode.hasFocus &&
+          !_openSafetyFocusNode.hasFocus &&
+          _alertSummaryFocusNode.canRequestFocus) {
+        _alertSummaryFocusNode.requestFocus();
+      }
       unawaited(
         ref
             .read(safetyProvider.notifier)
-            .markIncomingAlertDisplayed(widget.alert.eventId),
+            .markIncomingAlertDisplayed(widget.eventId),
       );
     });
   }
 
   Future<void> _handleAcknowledge() async {
     if (_ackInFlight) return;
-    final eventId = widget.alert.eventId;
+    final eventId = widget.eventId;
     final onCleared = widget.onAllAlertsCleared;
     setState(() => _ackInFlight = true);
     await ref.read(safetyProvider.notifier).acknowledgeIncomingAlert(eventId);
@@ -371,15 +426,23 @@ class _GlobalIncomingSosBannerState
 
   @override
   Widget build(BuildContext context) {
-    final a = widget.alert;
+    final senderName = widget.senderDisplayName.trim().isNotEmpty
+        ? widget.senderDisplayName.trim()
+        : (widget.senderEmail.trim().isNotEmpty
+            ? widget.senderEmail.trim()
+            : 'Người dùng GoMate');
+    final alertMessage = (widget.message?.trim().isNotEmpty ?? false)
+        ? widget.message!.trim()
+        : 'Tín hiệu SOS cần hỗ trợ';
     final coords =
-        '${a.latitude.toStringAsFixed(5)}, ${a.longitude.toStringAsFixed(5)}';
+        '${widget.latitude.toStringAsFixed(5)}, ${widget.longitude.toStringAsFixed(5)}';
     final extraSuffix = widget.extraAlertCount > 0
         ? '. Còn ${widget.extraAlertCount} cảnh báo chưa xác nhận khác.'
         : '';
     final spokenAlertSummary =
-        'Cảnh báo SOS khẩn cấp từ ${a.senderDisplayName}. '
-        '${a.message ?? "Tín hiệu SOS cần hỗ trợ"}. '
+        'Cảnh báo SOS khẩn cấp từ $senderName. '
+        'Người gửi: $senderName. '
+        'Nội dung cảnh báo: $alertMessage. '
         'Tọa độ $coords$extraSuffix';
 
     return Material(
@@ -388,13 +451,13 @@ class _GlobalIncomingSosBannerState
       child: SafeArea(
         bottom: false,
         child: Semantics(
-          key: Key('global_sos_banner_semantics_${a.eventId}'),
-          container: true,
+          key: Key('global_sos_banner_semantics_${widget.eventId}'),
+          container: false,
           explicitChildNodes: true,
           child: FocusTraversalGroup(
             policy: OrderedTraversalPolicy(),
             child: Container(
-              key: Key('global_incoming_sos_banner_${a.eventId}'),
+              key: Key('global_incoming_sos_banner_${widget.eventId}'),
               width: double.infinity,
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.md,
@@ -404,103 +467,116 @@ class _GlobalIncomingSosBannerState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // 1. Alert content node (first in TalkBack reading order)
-                  Semantics(
-                    key: Key('global_sos_content_semantics_${a.eventId}'),
-                    container: true,
-                    liveRegion: true,
-                    header: true,
-                    sortKey: const OrdinalSortKey(
-                      1.0,
-                      name: 'sos_banner_item',
-                    ),
-                    label: spokenAlertSummary,
-                    excludeSemantics: true,
-                    child: FocusTraversalOrder(
-                      order: const NumericFocusOrder(1.0),
+                  // 1. Alert content node (first in TalkBack reading order; Focus stays INSIDE Semantics and OUTSIDE ExcludeSemantics so isFocusable=true is preserved)
+                  FocusTraversalOrder(
+                    order: const NumericFocusOrder(1.0),
+                    child: Semantics(
+                      key: Key('global_sos_content_semantics_${widget.eventId}'),
+                      identifier: 'sos_alert_summary',
+                      container: true,
+                      liveRegion: true,
+                      header: true,
+                      sortKey: const OrdinalSortKey(
+                        1.0,
+                        name: 'sos_banner_item',
+                      ),
+                      label: spokenAlertSummary,
                       child: Focus(
                         focusNode: _alertSummaryFocusNode,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.sos_rounded,
+                        child: ExcludeSemantics(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.sos_rounded,
+                                    color: Colors.white,
+                                    size: 22,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Cảnh báo SOS khẩn cấp · Người gửi: $senderName',
+                                      key: Key(
+                                        'global_sos_sender_text_${widget.eventId}',
+                                      ),
+                                      style: AppTypography.h3.copyWith(
+                                        color: Colors.white,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                  ),
+                                  if (widget.extraAlertCount > 0)
+                                    Text(
+                                      '+${widget.extraAlertCount}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Nội dung: $alertMessage · Tọa độ: $coords',
+                                key: Key(
+                                  'global_sos_message_text_${widget.eventId}',
+                                ),
+                                style: AppTypography.bodyS.copyWith(
+                                  color: Colors.white.withValues(alpha: 0.96),
+                                  fontSize: 12,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'eventId: ${widget.eventId}',
+                                key: Key(
+                                  'global_sos_event_id_${widget.eventId}',
+                                ),
+                                style: const TextStyle(
                                   color: Colors.white,
-                                  size: 22,
+                                  fontSize: 11,
+                                  fontFamily: 'monospace',
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'CẢNH BÁO SOS KHẨN CẤP TỪ ${a.senderDisplayName.toUpperCase()}',
-                                    style: AppTypography.h3.copyWith(
-                                      color: Colors.white,
-                                      fontSize: 13.5,
-                                    ),
-                                  ),
-                                ),
-                                if (widget.extraAlertCount > 0)
-                                  Text(
-                                    '+${widget.extraAlertCount}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${a.message ?? "Tín hiệu SOS cần hỗ trợ"} · Tọa độ: $coords',
-                              style: AppTypography.bodyS.copyWith(
-                                color: Colors.white.withValues(alpha: 0.95),
-                                fontSize: 12,
                               ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'eventId: ${a.eventId}',
-                              key: Key('global_sos_event_id_${a.eventId}'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontFamily: 'monospace',
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(height: 8),
-                  // 2. Action buttons (>= 48x48dp touch targets; "Xác nhận đã xem" read second, "Mở tab An toàn" third)
+                  // 2. Action buttons (>= 48x48dp touch targets; "Xác nhận đã xem" placed first & prominent for 1-swipe TalkBack activation)
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
-                    alignment: WrapAlignment.end,
+                    alignment: WrapAlignment.start,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Semantics(
-                        sortKey: const OrdinalSortKey(
-                          2.0,
-                          name: 'sos_banner_item',
-                        ),
-                        child: FocusTraversalOrder(
-                          order: const NumericFocusOrder(2.0),
+                      FocusTraversalOrder(
+                        order: const NumericFocusOrder(2.0),
+                        child: Semantics(
+                          key: Key('global_ack_sos_semantics_${widget.eventId}'),
+                          identifier: 'sos_acknowledge_button',
+                          sortKey: const OrdinalSortKey(
+                            2.0,
+                            name: 'sos_banner_item',
+                          ),
+                          hint: 'Xác nhận đã xem cảnh báo SOS từ $senderName',
                           child: ElevatedButton.icon(
-                            key: Key('global_ack_sos_button_${a.eventId}'),
+                            key: Key('global_ack_sos_button_${widget.eventId}'),
                             focusNode: _ackButtonFocusNode,
                             onPressed: _ackInFlight ? null : _handleAcknowledge,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.white,
                               foregroundColor: AppColors.error,
-                              minimumSize: const Size(48, 48),
+                              minimumSize: const Size(164, 48),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                                 vertical: 10,
@@ -520,15 +596,18 @@ class _GlobalIncomingSosBannerState
                           ),
                         ),
                       ),
-                      Semantics(
-                        sortKey: const OrdinalSortKey(
-                          3.0,
-                          name: 'sos_banner_item',
-                        ),
-                        child: FocusTraversalOrder(
-                          order: const NumericFocusOrder(3.0),
+                      FocusTraversalOrder(
+                        order: const NumericFocusOrder(3.0),
+                        child: Semantics(
+                          identifier: 'sos_open_safety_tab_button',
+                          sortKey: const OrdinalSortKey(
+                            3.0,
+                            name: 'sos_banner_item',
+                          ),
                           child: TextButton(
-                            key: Key('global_open_safety_tab_${a.eventId}'),
+                            key: Key(
+                              'global_open_safety_tab_${widget.eventId}',
+                            ),
                             focusNode: _openSafetyFocusNode,
                             onPressed: () => context.go('/safety'),
                             style: TextButton.styleFrom(

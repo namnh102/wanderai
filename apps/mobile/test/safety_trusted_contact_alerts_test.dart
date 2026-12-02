@@ -708,10 +708,16 @@ void main() {
       final alertSemantics = tester.getSemantics(alertContentFinder);
       expect(
         alertSemantics.label,
-        contains('Cảnh báo SOS khẩn cấp từ'),
+        allOf(
+          contains('Cảnh báo SOS khẩn cấp từ Người dùng A'),
+          contains('Người gửi: Người dùng A'),
+          contains('Nội dung cảnh báo: Cần hỗ trợ y tế tại Bãi Cháy'),
+        ),
       );
       // ignore: deprecated_member_use
       expect(alertSemantics.hasFlag(SemanticsFlag.isLiveRegion), isTrue);
+      // ignore: deprecated_member_use
+      expect(alertSemantics.hasFlag(SemanticsFlag.isFocusable), isTrue);
 
       // 2. Verify "Xác nhận đã xem" button is exposed as an enabled tappable button >= 48x48dp
       final ackBtnFinder =
@@ -785,4 +791,199 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'T2 TalkBack Home reproduction & fix: dynamic first appearance on Home does not remount child, survives Android redraws + background polls, and A receives acknowledged milestone of same eventId',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final semanticsHandle = tester.ensureSemantics();
+      try {
+        final backend = _InMemoryTrustedSafetyBackend();
+        final locSvc = FakeLocationService();
+
+        final containerA = ProviderContainer(
+          overrides: [
+            authRepositoryProvider
+                .overrideWithValue(_AlwaysAuthenticatedAuthRepo()),
+            safetyScopeOverrideProvider.overrideWithValue('user:user-a'),
+            safetyInitialSandboxModeProvider.overrideWithValue(false),
+            safetyNetworkClientProvider
+                .overrideWithValue(_StubNetworkClientForA(backend)),
+            safetyTrustedAlertClientProvider
+                .overrideWithValue(_StubTrustedClient(backend, isUserB: false)),
+            locationServiceProvider.overrideWithValue(locSvc),
+          ],
+        );
+        addTearDown(containerA.dispose);
+        containerA.read(authProvider);
+        await tester.pump();
+        await containerA.read(safetyProvider.notifier).syncLiveSafetyState();
+
+        // Link & accept B so A -> B live SOS alert routes with same eventId
+        await containerA.read(safetyProvider.notifier).addContact(
+              name: 'Trần Thu B',
+              phone: '0912345678',
+              relation: 'friend',
+              linkedEmail: 'b@wanderai.test',
+            );
+
+        final containerB = ProviderContainer(
+          overrides: [
+            authRepositoryProvider
+                .overrideWithValue(_AlwaysAuthenticatedAuthRepo()),
+            safetyScopeOverrideProvider.overrideWithValue('user:user-b'),
+            safetyNetworkClientProvider
+                .overrideWithValue(_StubNetworkClientForA(backend)),
+            safetyTrustedAlertClientProvider
+                .overrideWithValue(_StubTrustedClient(backend, isUserB: true)),
+            locationServiceProvider.overrideWithValue(locSvc),
+            notificationsProvider.overrideWith(
+              (ref) => _NoopNotificationsNotifier(
+                ref.watch(notificationRepositoryProvider),
+              ),
+            ),
+          ],
+        );
+        addTearDown(containerB.dispose);
+        containerB.read(authProvider);
+        await tester.pump();
+        await containerB.read(safetyProvider.notifier).syncLiveSafetyState();
+        final linkId =
+            containerB.read(safetyProvider).incomingLinks.single.contactId;
+        await containerB.read(safetyProvider.notifier).acceptIncomingLink(linkId);
+
+        // Mount Device B Home BEFORE any SOS alert exists (0 unacknowledged alerts)
+        var homeMountCount = 0;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: containerB,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: Scaffold(
+                body: NotificationAutoSyncHost(
+                  enabled: true,
+                  child: _MountCountingHomeStub(
+                    onInit: () => homeMountCount++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(homeMountCount, 1);
+
+        // Device A triggers live SOS -> eventId recorded
+        final createdA = await containerA
+            .read(safetyProvider.notifier)
+            .triggerEmergencyAction(
+              actionType: 'sos',
+              targetNumber: '112',
+              targetLabel: 'Cứu nạn khẩn cấp tại Hạ Long',
+              latitude: 20.95092,
+              longitude: 107.08236,
+            );
+        final eventId = createdA!.serverId!;
+
+        // Device B receives alert on Home for the FIRST time
+        await containerB.read(safetyProvider.notifier).syncLiveSafetyState();
+        await tester.pumpAndSettle();
+
+        // Home child must NOT be unmounted/remounted when banner appears!
+        expect(homeMountCount, 1);
+        expect(backend.displayedCalls, contains(eventId));
+
+        void verifyTalkBackSemanticsIntact() {
+          final summarySemantics = tester.getSemantics(
+            find.byKey(Key('global_sos_content_semantics_$eventId')),
+          );
+          expect(summarySemantics.label, contains('Người gửi:'));
+          expect(summarySemantics.label, contains('Nội dung cảnh báo:'));
+          // ignore: deprecated_member_use
+          expect(summarySemantics.hasFlag(SemanticsFlag.isFocusable), isTrue);
+
+          final ackSemantics = tester.getSemantics(
+            find.byKey(Key('global_ack_sos_button_$eventId')),
+          );
+          expect(ackSemantics.label, contains('Xác nhận đã xem'));
+          // ignore: deprecated_member_use
+          expect(ackSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
+          // ignore: deprecated_member_use
+          expect(ackSemantics.hasFlag(SemanticsFlag.isEnabled), isTrue);
+          expect(
+            ackSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+            isTrue,
+          );
+        }
+
+        // Check on first appearance
+        verifyTalkBackSemanticsIntact();
+
+        // Simulate Android window/metrics redraw + repeated background poll
+        tester.view.physicalSize = const Size(1080, 2200);
+        addTearDown(tester.view.resetPhysicalSize);
+        tester.binding.handleMetricsChanged();
+        await containerB
+            .read(safetyProvider.notifier)
+            .syncLiveSafetyState(silent: true);
+        await tester.pumpAndSettle();
+
+        // Check after Android redraw
+        expect(homeMountCount, 1);
+        verifyTalkBackSemanticsIntact();
+
+        // Activate "Xác nhận đã xem" via TalkBack SemanticsAction.tap directly on Home
+        final ackNode = tester.getSemantics(
+          find.byKey(Key('global_ack_sos_button_$eventId')),
+        );
+        ackNode.owner!.performAction(ackNode.id, SemanticsAction.tap);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(Key('global_incoming_sos_banner_$eventId')),
+          findsNothing,
+        );
+        expect(homeMountCount, 1);
+
+        // Verify Device A receives exact acknowledged milestone for the SAME eventId
+        await containerA.read(safetyProvider.notifier).syncLiveSafetyState();
+        final updatedEventOnA = containerA
+            .read(safetyProvider)
+            .events
+            .singleWhere((e) => e.serverId == eventId);
+        expect(updatedEventOnA.milestones?.serverRecordedReached, isTrue);
+        expect(updatedEventOnA.milestones?.deviceDisplayedReached, isTrue);
+        expect(updatedEventOnA.milestones?.acknowledgedReached, isTrue);
+      } finally {
+        semanticsHandle.dispose();
+      }
+    },
+  );
+}
+
+class _MountCountingHomeStub extends StatefulWidget {
+  final VoidCallback onInit;
+  const _MountCountingHomeStub({required this.onInit});
+
+  @override
+  State<_MountCountingHomeStub> createState() => _MountCountingHomeStubState();
+}
+
+class _MountCountingHomeStubState extends State<_MountCountingHomeStub> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('GoMate'),
+        actions: const [NotificationBellButton()],
+      ),
+      body: const Center(child: Text('Trang chủ Khám phá')),
+    );
+  }
 }

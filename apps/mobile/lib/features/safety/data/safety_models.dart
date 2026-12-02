@@ -746,6 +746,40 @@ class IncomingSafetyAlert {
       lastResentAt: DateTime.tryParse(json['lastResentAt']?.toString() ?? ''),
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is IncomingSafetyAlert &&
+        other.deliveryId == deliveryId &&
+        other.eventId == eventId &&
+        other.senderId == senderId &&
+        other.senderEmail == senderEmail &&
+        other.senderDisplayName == senderDisplayName &&
+        other.latitude == latitude &&
+        other.longitude == longitude &&
+        other.message == message &&
+        other.deliveryStatus == deliveryStatus &&
+        other.displayedAt == displayedAt &&
+        other.acknowledgedAt == acknowledgedAt &&
+        other.resendCount == resendCount;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        deliveryId,
+        eventId,
+        senderId,
+        senderEmail,
+        senderDisplayName,
+        latitude,
+        longitude,
+        message,
+        deliveryStatus,
+        displayedAt,
+        acknowledgedAt,
+        resendCount,
+      );
 }
 
 class PersonalSafetyContact {
