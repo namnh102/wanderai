@@ -1122,13 +1122,14 @@ class _IncomingTrustedSectionState
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.error,
                             foregroundColor: AppColors.onError,
-                            minimumSize: const Size(0, 38),
+                            minimumSize: const Size(48, 48),
                           ),
                           onPressed: () => ref
                               .read(safetyProvider.notifier)
                               .acknowledgeIncomingAlert(alert.eventId),
-                          icon:
-                              const Icon(Icons.check_circle_outline, size: 16),
+                          icon: const ExcludeSemantics(
+                            child: Icon(Icons.check_circle_outline, size: 16),
+                          ),
                           label: const Text('Xác nhận đã xem'),
                         ),
                       ),

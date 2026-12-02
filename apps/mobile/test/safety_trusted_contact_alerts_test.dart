@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -627,6 +628,161 @@ void main() {
           .revokeContactLink(contactLocalId);
       await tester.pumpAndSettle();
       expect(find.text('Đã thu hồi liên kết'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'TalkBack accessibility on Home: incoming SOS banner exposes spoken summary + >=48x48dp Xác nhận đã xem button in semantics tree, ordered before Home AppBar, and transfers focus to NotificationBellButton after acknowledgment',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final semanticsHandle = tester.ensureSemantics();
+      try {
+
+      final backend = _InMemoryTrustedSafetyBackend();
+      final locSvc = FakeLocationService();
+      const eventId = 'sos-talkback-0000-4000-8000-000000000099';
+      backend.alertsForB.add(
+        IncomingSafetyAlert(
+          deliveryId: 'deliv-talkback-99',
+          eventId: eventId,
+          senderId: 'user-a',
+          senderDisplayName: 'Người dùng A',
+          senderEmail: 'a@wanderai.test',
+          latitude: 20.95120,
+          longitude: 107.08230,
+          message: 'Cần hỗ trợ y tế tại Bãi Cháy',
+          deliveryStatus: EmergencyRecipientStatus.pendingDisplay,
+          recordedAt: DateTime.utc(2026, 12, 2, 5, 0),
+        ),
+      );
+
+      final containerB = ProviderContainer(
+        overrides: [
+          authRepositoryProvider
+              .overrideWithValue(_AlwaysAuthenticatedAuthRepo()),
+          safetyScopeOverrideProvider.overrideWithValue('user:user-b'),
+          safetyNetworkClientProvider
+              .overrideWithValue(_StubNetworkClientForA(backend)),
+          safetyTrustedAlertClientProvider
+              .overrideWithValue(_StubTrustedClient(backend, isUserB: true)),
+          locationServiceProvider.overrideWithValue(locSvc),
+          notificationsProvider.overrideWith(
+            (ref) => _NoopNotificationsNotifier(
+              ref.watch(notificationRepositoryProvider),
+            ),
+          ),
+        ],
+      );
+      addTearDown(containerB.dispose);
+      containerB.read(authProvider);
+      await tester.pump();
+      await containerB.read(safetyProvider.notifier).syncLiveSafetyState();
+
+      // Mount Device B Home shell with inner Scaffold + AppBar + NotificationBellButton
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: containerB,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: NotificationAutoSyncHost(
+                enabled: true,
+                child: Scaffold(
+                  appBar: AppBar(
+                    title: const Text('GoMate'),
+                    actions: const [NotificationBellButton()],
+                  ),
+                  body: const Center(child: Text('Nội dung trang chủ Khám phá')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Verify alert content node is exposed in the accessibility tree with full Vietnamese summary
+      final alertContentFinder =
+          find.byKey(const Key('global_sos_content_semantics_$eventId'));
+      expect(alertContentFinder, findsOneWidget);
+      final alertSemantics = tester.getSemantics(alertContentFinder);
+      expect(
+        alertSemantics.label,
+        contains('Cảnh báo SOS khẩn cấp từ'),
+      );
+      // ignore: deprecated_member_use
+      expect(alertSemantics.hasFlag(SemanticsFlag.isLiveRegion), isTrue);
+
+      // 2. Verify "Xác nhận đã xem" button is exposed as an enabled tappable button >= 48x48dp
+      final ackBtnFinder =
+          find.byKey(const Key('global_ack_sos_button_$eventId'));
+      expect(ackBtnFinder, findsOneWidget);
+      final ackSize = tester.getSize(ackBtnFinder);
+      expect(ackSize.width, greaterThanOrEqualTo(48.0));
+      expect(ackSize.height, greaterThanOrEqualTo(48.0));
+
+      final ackSemantics = tester.getSemantics(ackBtnFinder);
+      expect(ackSemantics.label, contains('Xác nhận đã xem'));
+      // ignore: deprecated_member_use
+      expect(ackSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
+      // ignore: deprecated_member_use
+      expect(ackSemantics.hasFlag(SemanticsFlag.isEnabled), isTrue);
+      expect(
+        ackSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+        isTrue,
+      );
+
+      // 3. Verify TalkBack traversal order: Alert Summary -> Xác nhận đã xem -> Mở tab An toàn -> Home AppBar
+      final collectedLabels = <String>[];
+      void collectInTraversalOrder(SemanticsNode node) {
+        final data = node.getSemanticsData();
+        if (data.label.trim().isNotEmpty) {
+          collectedLabels.add(data.label.trim());
+        }
+        node.visitChildren((child) {
+          collectInTraversalOrder(child);
+          return true;
+        });
+      }
+
+      final semanticsOwner = ackSemantics.owner!;
+      collectInTraversalOrder(semanticsOwner.rootSemanticsNode!);
+
+      final summaryIdx = collectedLabels.indexWhere(
+        (l) => l.contains('Cảnh báo SOS khẩn cấp từ'),
+      );
+      final ackIdx = collectedLabels.indexWhere(
+        (l) => l.contains('Xác nhận đã xem'),
+      );
+      final openSafetyIdx = collectedLabels.indexWhere(
+        (l) => l.contains('Mở tab An toàn'),
+      );
+      final homeTitleIdx = collectedLabels.indexWhere(
+        (l) => l == 'GoMate',
+      );
+
+      expect(summaryIdx, isNonNegative);
+      expect(ackIdx, greaterThan(summaryIdx));
+      expect(openSafetyIdx, greaterThan(ackIdx));
+      expect(homeTitleIdx, greaterThan(openSafetyIdx));
+
+      // 4. Perform TalkBack semantic tap on "Xác nhận đã xem" -> banner unmounts & focus lands on NotificationBellButton!
+      semanticsOwner.performAction(
+        ackSemantics.id,
+        SemanticsAction.tap,
+      );
+      await tester.pumpAndSettle();
+
+      expect(backend.acknowledgedCalls, contains(eventId));
+      expect(
+        find.byKey(const Key('global_incoming_sos_banner_$eventId')),
+        findsNothing,
+      );
+      final bellFocusNode = containerB.read(notificationBellFocusNodeProvider);
+      expect(bellFocusNode.hasFocus, isTrue);
+      } finally {
+        semanticsHandle.dispose();
+      }
     },
   );
 }
