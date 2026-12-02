@@ -329,10 +329,12 @@ final homeProvider =
   final dio = ref.watch(apiClientProvider);
   final placeRepo = ref.watch(placeRepositoryProvider);
   final isGuest = ref.watch(guestBrowseModeProvider);
-  final authStatus = ref.watch(authProvider.select((s) => s.status));
+  final authIdentity = ref.watch(
+    authProvider.select((s) => (s.status, s.sessionEpoch, s.userId)),
+  );
   return HomeNotifier(
     dio,
     placeRepo,
-    skipProfile: isGuest && authStatus != AuthStatus.authenticated,
+    skipProfile: isGuest && authIdentity.$1 != AuthStatus.authenticated,
   );
 });

@@ -51,6 +51,19 @@ class SessionEpochController {
 final sessionEpochControllerProvider =
     Provider<SessionEpochController>((ref) => SessionEpochController());
 
+final RegExp _headerSafeTokenPattern = RegExp(r'^[\x21-\x7E]+$');
+
+/// Trims and validates that a stored token contains only HTTP-header-safe
+/// printable ASCII characters (no spaces, newlines, or corrupted control bytes).
+String? sanitizeStoredToken(String? raw) {
+  if (raw == null) return null;
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || !_headerSafeTokenPattern.hasMatch(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 bool _isPublicAuthPath(String path) {
   final normalized = path.split('?').first;
   return _publicAuthPaths.any((p) => normalized == p || normalized.endsWith(p));
@@ -80,7 +93,7 @@ class _JwtAuthInterceptor extends Interceptor {
 
   bool _isInvalidRefreshCredential(DioException err) {
     final status = err.response?.statusCode;
-    return status == 401 || status == 403;
+    return status == 400 || status == 401 || status == 403;
   }
 
   @override
@@ -116,12 +129,12 @@ class _JwtAuthInterceptor extends Interceptor {
         handler.reject(_staleSessionException(options));
         return;
       }
-      token = prefs.getString(_accessTokenKey);
+      token = sanitizeStoredToken(prefs.getString(_accessTokenKey));
     } catch (_) {
       // Widget tests without SharedPreferences mock or unavailable plugin store.
     }
 
-    if (token != null && token.isNotEmpty) {
+    if (token != null) {
       options.headers['Authorization'] = 'Bearer $token';
     }
     handler.next(options);
@@ -213,8 +226,8 @@ class _JwtAuthInterceptor extends Interceptor {
         return null;
       }
 
-      final refreshToken = prefs.getString(_refreshTokenKey);
-      if (refreshToken == null || refreshToken.trim().isEmpty) {
+      final refreshToken = sanitizeStoredToken(prefs.getString(_refreshTokenKey));
+      if (refreshToken == null) {
         await _clearTokensAndNotifyIfSameEpoch(prefs, expectedEpoch);
         completer.complete(null);
         return null;

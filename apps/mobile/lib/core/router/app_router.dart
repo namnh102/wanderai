@@ -65,9 +65,17 @@ class RouterNotifier extends ChangeNotifier {
       (previous, next) {
         // G-01: never carry one user's preferences/recommendations into the next session,
         // and never trigger session-scoped fetches during unauthenticated startup (unknown -> unauthenticated).
-        if (previous?.status != next.status &&
+        final statusChanged = previous?.status != next.status &&
             (previous?.status == AuthStatus.authenticated ||
-                next.status == AuthStatus.authenticated)) {
+                next.status == AuthStatus.authenticated);
+        final switchedAuthenticatedSession =
+            previous?.status == AuthStatus.authenticated &&
+                next.status == AuthStatus.authenticated &&
+                (previous?.sessionEpoch != next.sessionEpoch ||
+                    (previous?.userId != null &&
+                        next.userId != null &&
+                        previous?.userId != next.userId));
+        if (statusChanged || switchedAuthenticatedSession) {
           if (next.status == AuthStatus.authenticated) {
             _ref.read(guestBrowseModeProvider.notifier).state = false;
           } else {
@@ -159,16 +167,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/login',
-        builder: (context, state) => LoginScreen(
-          redirectPath:
-              sanitizeInternalRedirect(state.uri.queryParameters['redirect']),
+        pageBuilder: (context, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: LoginScreen(
+            redirectPath:
+                sanitizeInternalRedirect(state.uri.queryParameters['redirect']),
+          ),
         ),
       ),
       GoRoute(
         path: '/register',
-        builder: (context, state) => RegisterScreen(
-          redirectPath:
-              sanitizeInternalRedirect(state.uri.queryParameters['redirect']),
+        pageBuilder: (context, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: RegisterScreen(
+            redirectPath:
+                sanitizeInternalRedirect(state.uri.queryParameters['redirect']),
+          ),
         ),
       ),
       GoRoute(
@@ -237,7 +251,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
-        builder: (context, state, child) => _MainScaffold(child: child),
+        pageBuilder: (context, state, child) => NoTransitionPage(
+          key: state.pageKey,
+          child: _MainScaffold(child: child),
+        ),
         routes: [
           GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
           GoRoute(path: '/map', builder: (_, __) => const MapScreen()),
