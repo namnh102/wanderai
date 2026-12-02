@@ -1261,7 +1261,10 @@ class PlaceDetailView extends StatelessWidget {
                                 ],
                               ),
                               if (distanceKm != null &&
-                                  userLocationState?.label != null)
+                                  userLocationState?.label != null &&
+                                  userLocationState!.status !=
+                                      UserLocationStatus.requesting &&
+                                  !userLocationState!.isLastKnownPosition)
                                 Text(
                                   userLocationState!.label!,
                                   key: const Key(
@@ -1298,10 +1301,13 @@ class PlaceDetailView extends StatelessWidget {
                                 ),
                             ],
                           ),
-                          if (distanceKm == null &&
-                              userLocationState != null &&
+                          if (userLocationState != null &&
                               userLocationState!.status !=
-                                  UserLocationStatus.unknown) ...[
+                                  UserLocationStatus.unknown &&
+                              (distanceKm == null ||
+                                  userLocationState!.status ==
+                                      UserLocationStatus.requesting ||
+                                  userLocationState!.isLastKnownPosition)) ...[
                             const SizedBox(height: AppSpacing.sm),
                             _PlaceDetailLocationFeedbackCard(
                               locationState: userLocationState!,
@@ -1653,6 +1659,77 @@ class _PlaceDetailLocationFeedbackCard extends StatelessWidget {
                 ),
               ),
             ),
+          ],
+        ),
+      );
+    }
+
+    if (locationState.isLastKnownPosition) {
+      final staleLabel = locationState.label ?? 'Vị trí lần cuối';
+      return Container(
+        key: const Key('place_detail_location_last_known_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.accentCoralContainer.withValues(alpha: 0.42),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(
+            color: AppColors.accentCoral.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.history,
+                  size: 16,
+                  color: AppColors.onAccentCoral,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        staleLabel,
+                        key: const Key('place_detail_location_resolved_label'),
+                        style: AppTypography.bodyS.copyWith(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Chưa lấy được GPS mới — khoảng cách đang tạm tính từ vị trí lưu gần nhất của thiết bị.',
+                        key: const Key('place_detail_location_status_text'),
+                        style: AppTypography.bodyS.copyWith(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (onEnableLocation != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('place_detail_retry_location'),
+                onPressed: onEnableLocation,
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.refresh, size: 15),
+                label: const Text('Thử lại'),
+              ),
+            ],
           ],
         ),
       );

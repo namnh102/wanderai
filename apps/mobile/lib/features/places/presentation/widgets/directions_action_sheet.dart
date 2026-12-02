@@ -501,6 +501,68 @@ class _DirectionsActionSheetState extends ConsumerState<_DirectionsActionSheet>
     }
 
     if (userLoc.hasPosition) {
+      if (userLoc.isLastKnownPosition) {
+        final staleOriginLabel = userLoc.label ?? 'Vị trí lần cuối';
+        return Container(
+          key: const Key('directions_gps_last_known_banner'),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: AppColors.accentCoralContainer.withValues(alpha: 0.4),
+            borderRadius: AppRadius.smRadius,
+            border: Border.all(
+              color: AppColors.accentCoral.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.history,
+                    size: 16,
+                    color: AppColors.onAccentCoral,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Điểm xuất phát: $staleOriginLabel',
+                      style: AppTypography.bodyS.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  key: const Key('directions_retry_gps_button'),
+                  onPressed: () {
+                    unawaited(ref.read(userLocationProvider.notifier).request());
+                  },
+                  style: OutlinedButton.styleFrom(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    minimumSize: const Size(0, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.refresh, size: 14),
+                  label: const Text(
+                    'Thử lại',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
       return Container(
         key: const Key('directions_gps_granted_row'),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
