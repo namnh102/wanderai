@@ -18,6 +18,7 @@ import '../data/cached_offline_tile_provider.dart';
 import '../data/offline_tile_downloader.dart';
 import '../data/place_model.dart';
 import '../providers/map_provider.dart';
+import '../../places/presentation/widgets/directions_action_sheet.dart';
 import 'widgets/place_preview_sheet.dart';
 import 'widgets/map_category_bar.dart';
 import 'widgets/map_search_bar.dart';
@@ -1228,6 +1229,17 @@ class _MapScreenState extends ConsumerState<MapScreen>
                 // push (not go): MapScreen and its state stay alive beneath the detail.
                 onViewDetail: () =>
                     context.push('/places/${state.selectedPlace!.id}'),
+                onDirections: () {
+                  final selected = state.selectedPlace!;
+                  openUnifiedDirectionsFlow(
+                    context,
+                    ref,
+                    destinationName: selected.name,
+                    latitude: selected.latitude,
+                    longitude: selected.longitude,
+                    placeId: selected.id,
+                  );
+                },
               ),
             ),
         ],
