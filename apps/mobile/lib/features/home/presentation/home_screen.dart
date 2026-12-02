@@ -85,6 +85,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _openWandyWithPrompt(String prompt) {
+    ref.read(wandyReturnLocationProvider.notifier).state = '/';
     ref.read(pendingChatPromptProvider.notifier).state = prompt;
     context.go('/ai');
   }
@@ -284,7 +285,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
                       _WandyHeroCard(
-                        onTapCard: () => context.go('/ai'),
+                        onTapCard: () {
+                          ref.read(wandyReturnLocationProvider.notifier).state =
+                              '/';
+                          context.go('/ai');
+                        },
                         onTapPrompt: _openWandyWithPrompt,
                       ),
                       const SizedBox(height: AppSpacing.mdSmall),
@@ -443,19 +448,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               final hasPhoto = p.coverImage != null &&
                                   p.coverImage!.startsWith('http');
                               final hasRating = p.rating != null;
-                              final selectionCue = hasRating
-                                  ? '${p.rating!.toStringAsFixed(1)} (${p.reviewCount})'
-                                  : (p.isVerified
-                                      ? 'Đã xác minh nguồn'
-                                      : 'Xem chi tiết');
-                              final IconData? cueIcon = hasRating
-                                  ? Icons.star_rounded
-                                  : (p.isVerified
-                                      ? Icons.verified_rounded
-                                      : null);
-                              final Color cueIconColor = hasRating
+                              final hasHoursConflict = p.hasDualHoursConflict;
+                              final selectionCue = hasHoursConflict
+                                  ? 'Lưu ý 2 mốc giờ'
+                                  : (hasRating
+                                      ? '${p.rating!.toStringAsFixed(1)} (${p.reviewCount})'
+                                      : (!hasPhoto && !p.hasVerifiedPrice
+                                          ? 'Định danh OSM · Thiếu ảnh & giá'
+                                          : (p.hasVerifiedPrice
+                                              ? 'Đã xác minh giá'
+                                              : (p.isVerified
+                                                  ? 'Định danh vị trí OSM'
+                                                  : 'Xem chi tiết'))));
+                              final IconData? cueIcon = hasHoursConflict
+                                  ? Icons.schedule_rounded
+                                  : (hasRating
+                                      ? Icons.star_rounded
+                                      : (p.isVerified
+                                          ? (p.hasVerifiedPrice
+                                              ? Icons.verified_rounded
+                                              : Icons.where_to_vote_outlined)
+                                          : null));
+                              final Color cueIconColor = hasHoursConflict
                                   ? AppColors.warning
-                                  : AppColors.primary;
+                                  : (hasRating
+                                      ? AppColors.warning
+                                      : AppColors.primary);
                               return SizedBox(
                                 width: 236,
                                 child: AppCard(

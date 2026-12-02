@@ -37,6 +37,7 @@ class _HomeSearchSheet extends ConsumerStatefulWidget {
 
 class _HomeSearchSheetState extends ConsumerState<_HomeSearchSheet> {
   final TextEditingController _controller = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   Timer? _debounce;
   bool _loading = false;
   String? _error;
@@ -46,6 +47,7 @@ class _HomeSearchSheetState extends ConsumerState<_HomeSearchSheet> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _scrollController.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -140,8 +142,9 @@ class _HomeSearchSheetState extends ConsumerState<_HomeSearchSheet> {
                 children: [
                   Expanded(
                     child: AppSearchBar(
+                      key: const Key('home_search_sheet_input'),
                       controller: _controller,
-                      autofocus: true,
+                      autofocus: _submittedQuery.isEmpty,
                       hintText: 'Nhập tên bảo tàng, quán cà phê, biển...',
                       onChanged: _onChanged,
                       onSubmitted: _search,
@@ -153,6 +156,7 @@ class _HomeSearchSheetState extends ConsumerState<_HomeSearchSheet> {
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   IconButton(
+                    key: const Key('home_search_sheet_close_button'),
                     tooltip: 'Đóng',
                     icon: const Icon(Icons.close_rounded),
                     onPressed: () => Navigator.of(context).pop(),
@@ -232,6 +236,8 @@ class _HomeSearchSheetState extends ConsumerState<_HomeSearchSheet> {
       );
     }
     return ListView.separated(
+      key: const PageStorageKey<String>('home_search_results_list'),
+      controller: _scrollController,
       padding: const EdgeInsets.all(AppSpacing.md),
       itemCount: _results.length + 1,
       separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
@@ -246,10 +252,11 @@ class _HomeSearchSheetState extends ConsumerState<_HomeSearchSheet> {
         }
         final place = _results[idx];
         return HomeVerifiedPlaceTile(
+          key: Key('home_search_result_${place.id}'),
           place: place,
           userPosition: userPos,
           onTap: () {
-            Navigator.of(context).pop();
+            FocusScope.of(context).unfocus();
             context.push('/places/${place.id}');
           },
         );

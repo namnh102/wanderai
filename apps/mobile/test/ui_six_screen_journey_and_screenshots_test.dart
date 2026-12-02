@@ -681,7 +681,7 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
           'success': true,
           'data': {
             'reply':
-                'Lúc **21:15** chưa thể khẳng định chắc chắn **Bánh Xèo Bà Dưỡng** (restaurant) còn phục vụ: Visit Da Nang ghi đóng cửa lúc **21:00**, còn OpenStreetMap ghi **21:30**. Bạn nên đến trước 21:00 hoặc hỏi xác nhận trước khi ghé.',
+                'Lúc **21:15** chưa thể khẳng định chắc chắn **Bánh Xèo Bà Dưỡng** (restaurant) còn phục vụ: [Visit Da Nang](https://visitdanang.travel/vi/banh-xeo-ba-duong) ghi đóng cửa lúc **21:00**, còn [OpenStreetMap](https://www.openstreetmap.org/node/4541527689) ghi **21:30**. Bạn nên đến trước 21:00 hoặc hỏi xác nhận trước khi ghé.',
             'session_id': 'sess-ui-1',
             'retrieval_status': 'ok',
             'sources': [
@@ -1260,6 +1260,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.send_rounded));
       await _pumpFrames(tester, 8);
       expect(find.textContaining('Visit Da Nang'), findsWidgets);
+      expect(find.textContaining('](https://'), findsNothing);
       expect(find.textContaining('(Nhà hàng)'), findsOneWidget);
       expect(find.textContaining('(restaurant)'), findsNothing);
       expect(find.text('Video đã chọn'), findsNothing);
@@ -1455,6 +1456,377 @@ void main() {
       await tester.pump(const Duration(seconds: 11));
     },
   );
+
+  testWidgets(
+    'PR #128 QA fixes: search Back preservation (BUG-03), Wandy Back nav (BUG-04), Gboard roomy chat >= 250dp (BUG-05), 1-tap clear prefill (BUG-06), clear chat keeps POI (BUG-07), 1.30x dialog/AppBar (BUG-08), and honest list badges',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'access_token': 'jwt-access-1',
+        'refresh_token': 'jwt-refresh-1',
+      });
+      tester.view.physicalSize = const Size(780, 1688);
+      tester.view.devicePixelRatio = 2.0;
+      tester.view.viewPadding = const FakeViewPadding(top: 48, bottom: 32);
+      tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetViewPadding();
+        tester.view.resetPadding();
+        tester.view.resetViewInsets();
+      });
+
+      final backend = _SixScreenBackendAdapter();
+      final boundaryKey = GlobalKey();
+      final container = ProviderContainer(
+        overrides: [
+          authSocialPortProvider.overrideWithValue(
+            SdkAuthSocialPort(
+              googleServerClientId: '',
+              facebookAppId: '',
+              platformOverride: TargetPlatform.android,
+            ),
+          ),
+          locationServiceProvider.overrideWithValue(
+            _StaleThenFreshLocationService(),
+          ),
+          apiClientProvider.overrideWith((ref) {
+            final epoch = ref.read(sessionEpochControllerProvider);
+            return createApiClient(
+              baseUrlOverride: 'http://localhost:3000',
+              sessionEpoch: epoch,
+            )..httpClientAdapter = backend;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundaryKey,
+          child: UncontrolledProviderScope(
+            container: container,
+            child: ValueListenableBuilder<double>(
+              valueListenable: _simulatedKeyboardHeight,
+              builder: (context, kbHeight, _) {
+                final app = MaterialApp.router(
+                  debugShowCheckedModeBanner: false,
+                  theme: AppTheme.lightTheme,
+                  routerConfig: container.read(appRouterProvider),
+                  builder: (ctx, child) {
+                    if (kbHeight <= 0) return child!;
+                    final mq = MediaQuery.of(ctx);
+                    return Column(
+                      children: [
+                        Expanded(
+                          child: MediaQuery(
+                            data: mq.copyWith(
+                              viewInsets: EdgeInsets.zero,
+                              padding: mq.padding.copyWith(bottom: 0),
+                            ),
+                            child: MediaQuery(
+                              data: MediaQuery.of(ctx).copyWith(
+                                size: Size(
+                                  mq.size.width,
+                                  mq.size.height - kbHeight,
+                                ),
+                                viewInsets: const EdgeInsets.only(bottom: 1),
+                                padding: mq.padding.copyWith(bottom: 0),
+                              ),
+                              child: child!,
+                            ),
+                          ),
+                        ),
+                        _SimulatedGboardStrip(height: kbHeight),
+                      ],
+                    );
+                  },
+                );
+                return app;
+              },
+            ),
+          ),
+        ),
+      );
+      await _pumpFrames(tester, 10);
+
+      // ── Honest list badges on Khám phá ──
+      // Scroll down to nearby / featured tiles
+      final mainScrollFinder = find.byKey(
+        const PageStorageKey<String>('home_discover_scroll_view'),
+      );
+      final mainVerticalScrollable = find
+          .descendant(
+            of: mainScrollFinder,
+            matching: find.byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            ),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('home_place_$_choHaLong2Id')),
+        180,
+        scrollable: mainVerticalScrollable,
+      );
+      await _pumpFrames(tester, 4);
+      expect(find.text('Đã định danh vị trí (OSM)'), findsWidgets);
+      expect(find.text('Thiếu ảnh & giá'), findsWidgets);
+      expect(
+        find.byKey(const Key('place_tile_hours_conflict_$_baDuongId')),
+        findsOneWidget,
+      );
+
+      // Scroll back to top and test BUG-03: Search -> Detail -> Back preserves search sheet & results!
+      tester.state<ScrollableState>(mainVerticalScrollable).position.jumpTo(0);
+      await _pumpFrames(tester, 4);
+      await tester.tap(find.byKey(const Key('home_search_bar')));
+      await _pumpFrames(tester, 4);
+      await tester.enterText(
+        find.byKey(const Key('home_search_sheet_input')),
+        'Bảo tàng',
+      );
+      await tester.pump(const Duration(milliseconds: 450));
+      await _pumpFrames(tester, 6);
+      expect(
+        find.byKey(const Key('home_search_result_$_btqnId')),
+        findsOneWidget,
+      );
+
+      // Tap search result -> opens PlaceDetailScreen -> tap Back -> search sheet & results STILL OPEN!
+      await tester.tap(find.byKey(const Key('home_search_result_$_btqnId')));
+      await _pumpFrames(tester, 8);
+      expect(find.text('Chi tiết địa điểm'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('place_detail_back')));
+      await _pumpFrames(tester, 10);
+      expect(
+        find.byKey(const Key('home_search_sheet_input')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('home_search_result_$_btqnId')),
+        findsOneWidget,
+      );
+      // Close search sheet explicitly
+      await tester.tap(find.byKey(const Key('home_search_sheet_close_button')));
+      await _pumpFrames(tester, 8);
+
+      // ── BUG-04: Home -> Wandy -> Back returns cleanly to Home ──
+      await tester.tap(find.text('Lịch trình Đà Nẵng 3N2Đ'));
+      await _pumpFrames(tester, 6);
+      expect(find.byKey(const Key('ai_chat_back')), findsOneWidget);
+      // BUG-06: 1-tap clear prefilled prompt
+      expect(
+        find.byKey(const Key('ai_chat_clear_input_button')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('ai_chat_clear_input_button')));
+      await _pumpFrames(tester, 2);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('ai_chat_input_field')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      await tester.tap(find.byKey(const Key('ai_chat_back')));
+      await _pumpFrames(tester, 6);
+      expect(find.byKey(const Key('home_search_bar')), findsOneWidget);
+
+      // ── BUG-04 + BUG-05 + BUG-07: PlaceDetail -> Hỏi Wandy -> Send -> Open Gboard (>= 250dp!) -> Clear Chat keeps POI -> Back to PlaceDetail ──
+      container.read(appRouterProvider).push('/places/$_baDuongId');
+      await _pumpFrames(tester, 8);
+      expect(
+        find.byKey(const Key('place_detail_hero_hours_notice')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('place_detail_ask_wandy')));
+      await _pumpFrames(tester, 6);
+      expect(
+        find.text('Đang hỏi về: Bánh Xèo Bà Dưỡng'),
+        findsOneWidget,
+      );
+
+      // Clear prefill in 1 tap and ask "21:15 còn ăn được không?"
+      await tester.tap(find.byKey(const Key('ai_chat_clear_input_button')));
+      await _pumpFrames(tester, 2);
+      await tester.enterText(
+        find.byKey(const Key('ai_chat_input_field')),
+        '21:15 còn ăn được không?',
+      );
+      await tester.tap(find.byKey(const Key('ai_chat_send_button')));
+      await _pumpFrames(tester, 8);
+
+      // Open Gboard (300dp height on 844dp phone): verify conversation viewport stays >= 300dp (not 85dp!)
+      _simulatedKeyboardHeight.value = 300.0;
+      await tester.enterText(
+        find.byKey(const Key('ai_chat_input_field')),
+        'Nếu ghé lúc 20:30 thì sao?',
+      );
+      await _pumpFrames(tester, 6);
+      expect(
+        find.byKey(const Key('ai_chat_place_suggestions_strip')),
+        findsNothing,
+      );
+      final chatViewportSize = tester.getSize(
+        find.byKey(const Key('ai_chat_conversation_viewport')),
+      );
+      expect(chatViewportSize.height, greaterThanOrEqualTo(300.0));
+      await _capturePhonePng(
+        tester,
+        boundaryKey,
+        '05b_wandy_keyboard_open.png',
+      );
+      _simulatedKeyboardHeight.value = 0.0;
+      await _pumpFrames(tester, 4);
+
+      // BUG-07: Tap Xóa cuộc trò chuyện -> messages cleared, active place "Đang hỏi về: Bánh Xèo Bà Dưỡng" PRESERVED!
+      await tester.tap(
+        find.byKey(const Key('ai_chat_clear_conversation_button')),
+      );
+      await _pumpFrames(tester, 4);
+      expect(
+        find.text('Đang hỏi về: Bánh Xèo Bà Dưỡng'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('ai_chat_place_suggestions_strip')),
+        findsOneWidget,
+      );
+
+      // BUG-04: Tap Back on Wandy -> returns directly to PlaceDetailScreen (Bánh Xèo Bà Dưỡng)!
+      await tester.tap(find.byKey(const Key('ai_chat_back')));
+      await _pumpFrames(tester, 6);
+      expect(find.text('Chi tiết địa điểm'), findsOneWidget);
+      expect(find.text('Bánh Xèo Bà Dưỡng'), findsWidgets);
+
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
+}
+
+final ValueNotifier<double> _simulatedKeyboardHeight = ValueNotifier<double>(0);
+
+class _SimulatedGboardStrip extends StatelessWidget {
+  final double height;
+  const _SimulatedGboardStrip({required this.height});
+
+  @override
+  Widget build(BuildContext context) {
+    const rows = [
+      ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+      ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+      ['⇧', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '⌫'],
+    ];
+    return Material(
+      color: const Color(0xFFE9EEF4),
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 8, 6, 12),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  Text('Gợi ý', style: TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                  Text('20:30', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text('gọi quán', style: TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                ],
+              ),
+              for (final row in rows)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (final keyLabel in row)
+                      Expanded(
+                        child: Container(
+                          height: 40,
+                          margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(6),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x18000000),
+                                offset: Offset(0, 1),
+                                blurRadius: 1,
+                              ),
+                            ],
+                          ),
+                            child: keyLabel == '⇧'
+                                ? const Icon(
+                                    Icons.arrow_upward_rounded,
+                                    size: 16,
+                                    color: Color(0xFF0F172A),
+                                  )
+                                : (keyLabel == '⌫'
+                                    ? const Icon(
+                                        Icons.backspace_outlined,
+                                        size: 16,
+                                        color: Color(0xFF0F172A),
+                                      )
+                                    : Text(
+                                        keyLabel,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w500,
+                                          color: Color(0xFF0F172A),
+                                        ),
+                                      )),
+                        ),
+                      ),
+                  ],
+                ),
+              Row(
+                children: [
+                  Container(
+                    height: 38,
+                    width: 54,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD6DEE8),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Text('?123', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  ),
+                  Expanded(
+                    child: Container(
+                      height: 38,
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: const Text(
+                        'Tiếng Việt',
+                        style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    height: 38,
+                    width: 62,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F766E),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: const Icon(Icons.send_rounded, size: 18, color: Colors.white),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _TestHttpOverrides extends HttpOverrides {

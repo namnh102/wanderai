@@ -165,8 +165,17 @@ class PlacePreviewSheet extends StatelessWidget {
                       : AppColors.primary,
                 ),
 
-                // Verified badge
-                if (place.isVerified) AppBadge.verified(),
+                // Verified badge + explicit scope
+                if (place.isVerified) ...[
+                  AppBadge.verified(),
+                  _InfoChip(
+                    icon: Icons.where_to_vote_outlined,
+                    label: place.hasVerifiedPrice
+                        ? 'Vị trí & giá vé'
+                        : 'Định danh vị trí OSM',
+                    color: AppColors.textSecondary,
+                  ),
+                ],
 
                 // Destination
                 if (place.destinationName != null)
@@ -177,6 +186,57 @@ class PlacePreviewSheet extends StatelessWidget {
                   ),
               ],
             ),
+
+            if (place.dualHoursDecisionNotice != null) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Container(
+                key: const Key('place_preview_hours_conflict_notice'),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.warningContainer.withValues(alpha: 0.72),
+                  borderRadius: AppRadius.smRadius,
+                  border: Border.all(
+                    color: AppColors.warning.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.schedule_rounded,
+                        size: 14,
+                        color: AppColors.warning,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        place.dualHoursDecisionNotice!,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.warning,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (!place.hasVerifiedPhoto && !place.hasVerifiedPrice) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Đã định danh vị trí trên OpenStreetMap; hiện còn thiếu ảnh và thông tin giá.',
+                key: const Key('place_preview_missing_media_price_notice'),
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
 
             // Address — same factual semantics as Place Detail (never composed from name/city)
             const SizedBox(height: AppSpacing.sm),

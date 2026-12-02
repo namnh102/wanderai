@@ -143,9 +143,70 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (place.isVerified) AppBadge.verified(),
+                    if (place.isVerified)
+                      AppBadge(
+                        key: Key('place_tile_verified_scope_${place.id}'),
+                        label: place.listVerificationBadgeLabel,
+                        icon: place.hasVerifiedPrice
+                            ? Icons.verified_rounded
+                            : Icons.where_to_vote_outlined,
+                        color: AppColors.primary,
+                        backgroundColor: AppColors.primaryContainer,
+                      ),
+                    if (!hasPhoto && !place.hasVerifiedPrice)
+                      AppBadge(
+                        key: Key('place_tile_missing_media_price_${place.id}'),
+                        label: 'Thiếu ảnh & giá',
+                        icon: Icons.info_outline_rounded,
+                        color: AppColors.textSecondary,
+                        backgroundColor: AppColors.surfaceContainer,
+                      ),
                   ],
                 ),
+                if (place.dualHoursDecisionNotice != null) ...[
+                  const SizedBox(height: 5),
+                  Container(
+                    key: Key('place_tile_hours_conflict_${place.id}'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          AppColors.warningContainer.withValues(alpha: 0.72),
+                      borderRadius: AppRadius.smRadius,
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.schedule_rounded,
+                            size: 13,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            place.dualHoursDecisionNotice!,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.warning,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 5),
                 Text(
                   place.addressDisplay,

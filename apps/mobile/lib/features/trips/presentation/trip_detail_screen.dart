@@ -1372,15 +1372,22 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 4,
         title: Text(
           trip.title,
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
+          style: AppTypography.h3.copyWith(
+            fontSize: 15,
+            height: 1.22,
+          ),
         ),
         actions: [
           IconButton(
             key: const Key('trip_detail_open_groups_button'),
-            icon: const Icon(Icons.groups_outlined),
+            icon: const Icon(Icons.groups_outlined, size: 21),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
             tooltip: 'Nhóm đồng hành',
             onPressed: () => context.push(
               isOwner ? '/groups?tripId=${trip.id}' : '/groups',
@@ -1389,7 +1396,9 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           if (isOwner) ...[
             IconButton(
               key: const Key('trip_detail_edit_button'),
-              icon: const Icon(Icons.edit_outlined),
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
               tooltip: 'Chỉnh sửa',
               onPressed: () {
                 Navigator.push(
@@ -1402,14 +1411,18 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             ),
             IconButton(
               key: const Key('trip_detail_delete_button'),
-              icon: const Icon(Icons.delete_outline),
+              icon: const Icon(Icons.delete_outline, size: 20),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
               tooltip: 'Xóa chuyến đi',
               onPressed: _handleDelete,
             ),
           ],
         ],
       ),
-      body: CustomScrollView(
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(
@@ -1936,6 +1949,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -2662,10 +2676,18 @@ class _AiPlanPromptDialogState extends State<_AiPlanPromptDialog> {
               'Wandy sẽ sử dụng thông tin chuyến đi (điểm đến, ngày, ngân sách, sở thích) để lên lịch trình tối ưu nhất.',
             ),
             const SizedBox(height: 12),
+            Text(
+              'Yêu cầu thêm (tùy chọn)',
+              style: AppTypography.label.copyWith(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
             AppTextField(
               key: const Key('trip_ai_plan_prompt_input'),
               controller: _noteController,
-              labelText: 'Yêu cầu thêm (tùy chọn)',
+              maxLines: 2,
               hintText: 'VD: Ưu tiên quán ăn ngon, chụp ảnh...',
             ),
           ],

@@ -133,6 +133,71 @@ class PlaceModel {
 
   bool get hasCoordinates => latitude != null && longitude != null;
 
+  /// True when at least one verified HTTP(S) photo URL is attached.
+  bool get hasVerifiedPhoto =>
+      (coverImage != null && coverImage!.startsWith('http')) ||
+      images.any((u) => u.startsWith('http'));
+
+  /// True when operational provenance carries an official verified or route-shared ticket price.
+  bool get hasVerifiedPrice =>
+      operationalProvenance?.ticketPriceStatus == 'verified' ||
+      operationalProvenance?.ticketPriceStatus == 'route_shared';
+
+  /// True when either openingHours or operationalProvenance.openingHoursSummary is present.
+  bool get hasKnownOpeningHours =>
+      (openingHours != null && openingHours!.trim().isNotEmpty) ||
+      (operationalProvenance?.openingHoursSummary != null &&
+          operationalProvenance!.openingHoursSummary!.trim().isNotEmpty);
+
+  /// True when two sources report conflicting closing/opening times (e.g. Bánh Xèo Bà Dưỡng:
+  /// Visit Da Nang 21:00 vs OpenStreetMap 21:30), detectable on both list and detail payloads.
+  bool get hasDualHoursConflict {
+    final prov = operationalProvenance;
+    if (prov != null) {
+      if (prov.missingOrUnverifiedFields
+          .any((f) => f.field.toLowerCase().contains('conflict'))) {
+        return true;
+      }
+      final note = (prov.openingHoursNote ?? '').toLowerCase();
+      if (note.contains('hai nguồn') || note.contains('khác nhau')) {
+        return true;
+      }
+      final summary = prov.openingHoursSummary ?? '';
+      if (summary.contains('·') &&
+          summary.contains('(') &&
+          RegExp(r'\d{1,2}:\d{2}').allMatches(summary).length >= 4) {
+        return true;
+      }
+      return false;
+    }
+    final rawHours = openingHours ?? '';
+    return rawHours.contains('·') &&
+        rawHours.contains('(') &&
+        RegExp(r'\d{1,2}:\d{2}').allMatches(rawHours).length >= 4;
+  }
+
+  /// Explicit badge label on list cards explaining what "verified" actually covers.
+  String get listVerificationBadgeLabel {
+    if (!isVerified) return '';
+    if (hasVerifiedPrice) return 'Đã xác minh vị trí & giá';
+    return 'Đã định danh vị trí (OSM)';
+  }
+
+  /// Concise decision-time notice for dual/conflicting closing hours on list & preview cards.
+  String? get dualHoursDecisionNotice {
+    if (!hasDualHoursConflict) return null;
+    final raw =
+        operationalProvenance?.openingHoursSummary ?? openingHours ?? '';
+    final times = RegExp(r'\b\d{1,2}:\d{2}\b')
+        .allMatches(raw)
+        .map((m) => m.group(0)!)
+        .toList();
+    if (times.length >= 4 && times[1] != times[3]) {
+      return 'Lưu ý giờ: 2 nguồn ghi đóng cửa ${times[1]} hoặc ${times[3]} · Nên ghé sớm / hỏi trước';
+    }
+    return 'Lưu ý giờ: Hai nguồn ghi giờ đóng cửa khác nhau · Nên xác nhận trước khi ghé muộn';
+  }
+
   /// Exact text shown when the API has no factual (OSM-backed) address.
   static const addressUnavailableText = 'Chưa có thông tin địa chỉ.';
 

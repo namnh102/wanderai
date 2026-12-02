@@ -10,6 +10,7 @@ import '../../features/auth/presentation/reset_password_screen.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/ai_chat/presentation/ai_chat_screen.dart';
+import '../../features/ai_chat/providers/chat_provider.dart';
 import '../../features/trips/presentation/trip_list_screen.dart';
 import '../../features/trips/presentation/trip_form_screen.dart';
 import '../../features/trips/presentation/trip_detail_screen.dart';
@@ -291,36 +292,43 @@ class _MainScaffold extends ConsumerWidget {
     }
 
     final currentIndex = _tabs.indexOf(path).clamp(0, 4);
+    final isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
       body: NotificationAutoSyncHost(
         enabled: authStatus == AuthStatus.authenticated,
         child: child,
       ),
-      bottomNavigationBar: Container(
-        color: Theme.of(context).colorScheme.surface,
-        child: SafeArea(
-          top: false,
-          child: ResponsiveWrapper(
-            maxWidth: 720.0,
-            fillHeight: false,
-            child: NavigationBar(
-              selectedIndex: currentIndex,
-              onDestinationSelected: (index) {
-                final targetTab = _tabs[index];
-                if (authStatus != AuthStatus.authenticated &&
-                    targetTab != '/' &&
-                    targetTab != '/map' &&
-                    targetTab != '/safety') {
-                  ref.read(postLoginRedirectProvider.notifier).state =
-                      targetTab;
-                  context.go(
-                    '/login?redirect=${Uri.encodeComponent(targetTab)}',
-                  );
-                  return;
-                }
-                context.go(targetTab);
-              },
+      bottomNavigationBar: isKeyboardOpen
+          ? null
+          : Container(
+              color: Theme.of(context).colorScheme.surface,
+              child: SafeArea(
+                top: false,
+                child: ResponsiveWrapper(
+                  maxWidth: 720.0,
+                  fillHeight: false,
+                  child: NavigationBar(
+                    selectedIndex: currentIndex,
+                    onDestinationSelected: (index) {
+                      final targetTab = _tabs[index];
+                      if (authStatus != AuthStatus.authenticated &&
+                          targetTab != '/' &&
+                          targetTab != '/map' &&
+                          targetTab != '/safety') {
+                        ref.read(postLoginRedirectProvider.notifier).state =
+                            targetTab;
+                        context.go(
+                          '/login?redirect=${Uri.encodeComponent(targetTab)}',
+                        );
+                        return;
+                      }
+                      if (targetTab == '/ai' && path != '/ai') {
+                        ref.read(wandyReturnLocationProvider.notifier).state =
+                            path;
+                      }
+                      context.go(targetTab);
+                    },
               destinations: const [
                 NavigationDestination(
                   icon: Icon(Icons.explore_outlined),

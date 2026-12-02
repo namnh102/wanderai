@@ -14,6 +14,7 @@ class AppButton extends StatelessWidget {
   final IconData? icon;
   final bool isLoading;
   final bool isFullWidth;
+  final bool isCompact;
   final AppButtonVariant variant;
 
   const AppButton({
@@ -23,6 +24,7 @@ class AppButton extends StatelessWidget {
     this.icon,
     this.isLoading = false,
     this.isFullWidth = true,
+    this.isCompact = false,
     this.variant = AppButtonVariant.primary,
   });
 
@@ -107,11 +109,11 @@ class AppButton extends StatelessWidget {
         onTap: enabled ? onPressed : null,
         borderRadius: AppRadius.mdRadius,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
+          constraints: BoxConstraints(minHeight: isCompact ? 42 : 48),
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: 10,
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? AppSpacing.mdSmall : AppSpacing.md,
+              vertical: isCompact ? 7 : 10,
             ),
             child: Align(
               alignment: Alignment.center,

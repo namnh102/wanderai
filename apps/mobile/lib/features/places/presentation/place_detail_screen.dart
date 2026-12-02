@@ -750,7 +750,7 @@ class PlaceDetailView extends StatelessWidget {
         place.openingHours != null &&
         normalizeHoursDash(prov!.openingHoursSummary!) !=
             normalizeHoursDash(place.openingHours!);
-    final isHoursConflict = prov?.openingHoursStatus == 'partial_conflict';
+    final isHoursConflict = place.hasDualHoursConflict;
     final hasContact = place.website != null || place.phone != null;
     final uniqueReviews = _deduplicateReviews(place.reviews);
     final isWideDetail = MediaQuery.sizeOf(context).width >= 680;
@@ -766,7 +766,7 @@ class PlaceDetailView extends StatelessWidget {
         AppSpacing.screenHorizontal,
         AppSpacing.screenHorizontal,
         AppSpacing.screenHorizontal,
-        AppSpacing.xl,
+        AppSpacing.xxl,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -824,7 +824,19 @@ class PlaceDetailView extends StatelessWidget {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                          if (place.isVerified) AppBadge.verified(),
+                          if (place.isVerified) ...[
+                            AppBadge.verified(),
+                            Text(
+                              place.hasVerifiedPrice
+                                  ? 'Vị trí & bảng giá chính thức'
+                                  : 'Định danh vị trí (OSM)',
+                              key: const Key('place_detail_verified_scope'),
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -870,6 +882,72 @@ class PlaceDetailView extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
+                ],
+                if (place.dualHoursDecisionNotice != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    key: const Key('place_detail_hero_hours_notice'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          AppColors.warningContainer.withValues(alpha: 0.85),
+                      borderRadius: AppRadius.smRadius,
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.schedule_rounded,
+                            size: 15,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            place.dualHoursDecisionNotice!,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.warning,
+                              fontWeight: FontWeight.w700,
+                              height: 1.32,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (!place.hasVerifiedPhoto &&
+                    !place.hasVerifiedPrice) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    key: const Key('place_detail_hero_missing_data_notice'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface.withValues(alpha: 0.88),
+                      borderRadius: AppRadius.smRadius,
+                      border: Border.all(color: AppColors.softBorder),
+                    ),
+                    child: Text(
+                      'Địa điểm đã được định danh trên OpenStreetMap; hiện còn thiếu ảnh và thông tin giá.',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ],
               ],
@@ -1347,7 +1425,7 @@ class PlaceDetailView extends StatelessWidget {
                 : scrollContent,
           ),
 
-          // ── Primary CTA ──
+          // ── Primary CTA (compact footer so content keeps >= 72% reading height on narrow phones) ──
           if (place.hasCoordinates ||
               onAskWandy != null ||
               onSaveToTrip != null)
@@ -1355,9 +1433,9 @@ class PlaceDetailView extends StatelessWidget {
               width: double.infinity,
               padding: EdgeInsets.fromLTRB(
                 AppSpacing.md,
-                AppSpacing.sm,
+                6,
                 AppSpacing.md,
-                AppSpacing.sm + MediaQuery.of(context).padding.bottom,
+                6 + MediaQuery.of(context).padding.bottom,
               ),
               decoration: const BoxDecoration(
                 color: AppColors.surface,
@@ -1366,13 +1444,13 @@ class PlaceDetailView extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (place.hasCoordinates) ...[
+                  if (place.hasCoordinates && onSaveToTrip == null) ...[
                     const Text(
                       navigationHintText,
                       key: Key('place_detail_nav_hint'),
                       style: AppTypography.caption,
                     ),
-                    const SizedBox(height: AppSpacing.xs),
+                    const SizedBox(height: 4),
                   ],
                   if (onSaveToTrip != null) ...[
                     SizedBox(
@@ -1381,11 +1459,12 @@ class PlaceDetailView extends StatelessWidget {
                         key: const Key('place_detail_save_to_trip'),
                         text: 'Lưu vào chuyến đi',
                         icon: Icons.bookmark_add_outlined,
+                        isCompact: true,
                         onPressed: onSaveToTrip,
                       ),
                     ),
                     if (place.hasCoordinates || onAskWandy != null)
-                      const SizedBox(height: AppSpacing.xs),
+                      const SizedBox(height: 6),
                   ],
                   if (place.hasCoordinates || onAskWandy != null)
                     LayoutBuilder(
@@ -1394,7 +1473,7 @@ class PlaceDetailView extends StatelessWidget {
                             MediaQuery.textScalerOf(context).scale(1);
                         final stackActions = place.hasCoordinates &&
                             onAskWandy != null &&
-                            (constraints.maxWidth < 340 || textScale > 1.2);
+                            (constraints.maxWidth < 290 || textScale > 1.55);
                         final wandyButton = onAskWandy == null
                             ? null
                             : AppButton(
@@ -1402,6 +1481,7 @@ class PlaceDetailView extends StatelessWidget {
                                 text: 'Hỏi Wandy',
                                 icon: Icons.auto_awesome_outlined,
                                 variant: AppButtonVariant.secondary,
+                                isCompact: true,
                                 onPressed: onAskWandy,
                               );
                         final directionsButton = place.hasCoordinates
@@ -1412,6 +1492,7 @@ class PlaceDetailView extends StatelessWidget {
                                 variant: onSaveToTrip != null
                                     ? AppButtonVariant.secondary
                                     : AppButtonVariant.primary,
+                                isCompact: true,
                                 onPressed: onDirections,
                               )
                             : null;
@@ -1574,7 +1655,12 @@ class PlaceDetailView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (prov!.ticketPriceStatus == 'verified') ...[
-                  AppBadge.verified(),
+                  const AppBadge(
+                    label: 'Bảng giá chính thức',
+                    icon: Icons.verified_rounded,
+                    color: AppColors.primary,
+                    backgroundColor: AppColors.primaryContainer,
+                  ),
                   const SizedBox(height: 6),
                 ],
                 Text(

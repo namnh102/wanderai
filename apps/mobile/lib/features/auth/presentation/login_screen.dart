@@ -32,6 +32,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _inlineError;
   String? _passwordFieldHintError;
   AppStateBannerTone _inlineTone = AppStateBannerTone.error;
+  int _attemptSeq = 0;
 
   @override
   void dispose() {
@@ -57,6 +58,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   void _abortInflightAuth() {
+    _attemptSeq++;
     ref.read(authProvider.notifier).cancelPendingAuth();
     setState(() {
       _loading = false;
@@ -70,6 +72,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (_isBusy) return;
     setState(() => _passwordFieldHintError = null);
     if (!_formKey.currentState!.validate()) return;
+    final attemptId = ++_attemptSeq;
     setState(() {
       _loading = true;
       _inlineError = null;
@@ -84,7 +87,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           _passCtrl.text,
         );
 
-    if (!mounted) return;
+    if (!mounted || attemptId != _attemptSeq) return;
     setState(() {
       _loading = false;
       if (!ok) {
@@ -106,6 +109,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _socialLogin(SocialAuthProvider provider) async {
     if (_isBusy) return;
+    final attemptId = ++_attemptSeq;
     setState(() {
       _socialLoading = provider;
       _inlineError = null;
@@ -120,7 +124,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ? await ref.read(authProvider.notifier).signInWithGoogle()
         : await ref.read(authProvider.notifier).signInWithFacebook();
 
-    if (!mounted) return;
+    if (!mounted || attemptId != _attemptSeq) return;
     setState(() {
       _socialLoading = null;
       if (result.isError) {
@@ -134,6 +138,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   void _cancelLogin(String redirectPath) {
+    _attemptSeq++;
+    ref.read(authProvider.notifier).cancelPendingAuth();
     ref.read(authProvider.notifier).clearError();
     ref.read(postLoginRedirectProvider.notifier).state = null;
     ref.read(guestBrowseModeProvider.notifier).state = true;
@@ -205,38 +211,37 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Center(
-                            child: Container(
-                              width: compactHeader ? 44 : 56,
-                              height: compactHeader ? 44 : 56,
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    AppColors.primary,
-                                    AppColors.primaryDeep,
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
+                          if (!compactHeader) ...[
+                            Center(
+                              child: Container(
+                                width: 56,
+                                height: 56,
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      AppColors.primary,
+                                      AppColors.primaryDeep,
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  borderRadius:
+                                      BorderRadius.all(Radius.circular(16)),
                                 ),
-                                borderRadius:
-                                    BorderRadius.all(Radius.circular(16)),
-                              ),
-                              child: Icon(
-                                Icons.explore_rounded,
-                                size: compactHeader ? 24 : 30,
-                                color: Colors.white,
+                                child: const Icon(
+                                  Icons.explore_rounded,
+                                  size: 30,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
-                          ),
-                          SizedBox(
-                            height:
-                                compactHeader ? AppSpacing.xs : AppSpacing.sm,
-                          ),
+                            const SizedBox(height: AppSpacing.sm),
+                          ],
                           Text(
                             'GoMate',
                             textAlign: TextAlign.center,
                             style: AppTypography.h1.copyWith(
-                              fontSize: compactHeader ? 21 : 26,
+                              fontSize: compactHeader ? 19 : 26,
                               fontWeight: FontWeight.w800,
                               color: cs.primary,
                             ),
@@ -275,7 +280,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ],
                           SizedBox(
                             height:
-                                compactHeader ? AppSpacing.md : AppSpacing.lg,
+                                compactHeader ? AppSpacing.sm : AppSpacing.lg,
                           ),
                           AppTextField(
                             key: const Key('login_email_input'),
