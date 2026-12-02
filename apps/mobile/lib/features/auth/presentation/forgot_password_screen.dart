@@ -32,6 +32,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   }
 
   Future<void> _submit() async {
+    if (_loading) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
@@ -95,6 +96,12 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                       key: const Key('forgot_result_banner'),
                       message: _bannerMessage!,
                       tone: _bannerTone,
+                      actionLabel: _bannerTone == AppStateBannerTone.warning
+                          ? 'Thử lại'
+                          : null,
+                      onAction: _bannerTone == AppStateBannerTone.warning
+                          ? _submit
+                          : null,
                     ),
                   ],
                   const SizedBox(height: AppSpacing.lg),

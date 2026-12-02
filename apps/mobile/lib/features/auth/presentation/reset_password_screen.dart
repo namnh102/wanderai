@@ -30,10 +30,23 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   bool _validating = false;
   bool _tokenInvalid = false;
   bool _validationTransientError = false;
+  bool _submitTransientError = false;
   bool _submitting = false;
   bool _resetDone = false;
   String? _bannerMessage;
   AppStateBannerTone _bannerTone = AppStateBannerTone.info;
+
+  static String _extractRawResetToken(String input) {
+    final trimmed = input.trim();
+    if (trimmed.contains('token=')) {
+      final parsed = Uri.tryParse(trimmed);
+      final qToken = parsed?.queryParameters['token']?.trim();
+      if (qToken != null && qToken.isNotEmpty) {
+        return qToken;
+      }
+    }
+    return trimmed;
+  }
 
   bool get _hasInitialToken =>
       widget.initialToken != null && widget.initialToken!.trim().isNotEmpty;
@@ -104,14 +117,17 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _submitting = true;
+      _submitTransientError = false;
       _bannerMessage = null;
     });
 
+    final normalizedToken = _extractRawResetToken(_tokenCtrl.text);
     final res = await ref.read(authProvider.notifier).resetPassword(
-          token: _tokenCtrl.text.trim(),
+          token: normalizedToken,
           newPassword: _passCtrl.text,
         );
     if (!mounted) return;
@@ -120,6 +136,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
       _submitting = false;
       if (res.isSuccess) {
         _resetDone = true;
+        _submitTransientError = false;
         _bannerTone = AppStateBannerTone.info;
         _bannerMessage = res.message ??
             'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.';
@@ -129,6 +146,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
             res.errorCode == 'RESET_TOKEN_INVALID') {
           _tokenInvalid = true;
         }
+        _submitTransientError = res.isNetworkError;
         _bannerTone = res.isNetworkError
             ? AppStateBannerTone.warning
             : AppStateBannerTone.error;
@@ -179,14 +197,17 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                             key: const Key('reset_status_banner'),
                             message: _bannerMessage!,
                             tone: _bannerTone,
-                            actionLabel: _validationTransientError
+                            actionLabel: _validationTransientError ||
+                                    _submitTransientError
                                 ? 'Thử lại'
                                 : (_tokenInvalid ? 'Gửi lại liên kết' : null),
                             onAction: _validationTransientError
                                 ? () => _validateToken(_tokenCtrl.text)
-                                : (_tokenInvalid
-                                    ? () => context.go('/forgot-password')
-                                    : null),
+                                : (_submitTransientError
+                                    ? _submit
+                                    : (_tokenInvalid
+                                        ? () => context.go('/forgot-password')
+                                        : null)),
                           ),
                         ],
                         if (_validationTransientError) ...[

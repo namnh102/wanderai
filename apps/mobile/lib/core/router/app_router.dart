@@ -10,6 +10,7 @@ import '../../features/auth/presentation/reset_password_screen.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/ai_chat/presentation/ai_chat_screen.dart';
+import '../../features/ai_chat/providers/chat_provider.dart';
 import '../../features/trips/presentation/trip_list_screen.dart';
 import '../../features/trips/presentation/trip_form_screen.dart';
 import '../../features/trips/presentation/trip_detail_screen.dart';
@@ -65,9 +66,17 @@ class RouterNotifier extends ChangeNotifier {
       (previous, next) {
         // G-01: never carry one user's preferences/recommendations into the next session,
         // and never trigger session-scoped fetches during unauthenticated startup (unknown -> unauthenticated).
-        if (previous?.status != next.status &&
+        final statusChanged = previous?.status != next.status &&
             (previous?.status == AuthStatus.authenticated ||
-                next.status == AuthStatus.authenticated)) {
+                next.status == AuthStatus.authenticated);
+        final switchedAuthenticatedSession =
+            previous?.status == AuthStatus.authenticated &&
+                next.status == AuthStatus.authenticated &&
+                (previous?.sessionEpoch != next.sessionEpoch ||
+                    (previous?.userId != null &&
+                        next.userId != null &&
+                        previous?.userId != next.userId));
+        if (statusChanged || switchedAuthenticatedSession) {
           if (next.status == AuthStatus.authenticated) {
             _ref.read(guestBrowseModeProvider.notifier).state = false;
           } else {
@@ -159,16 +168,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/login',
-        builder: (context, state) => LoginScreen(
-          redirectPath:
-              sanitizeInternalRedirect(state.uri.queryParameters['redirect']),
+        pageBuilder: (context, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: LoginScreen(
+            redirectPath:
+                sanitizeInternalRedirect(state.uri.queryParameters['redirect']),
+          ),
         ),
       ),
       GoRoute(
         path: '/register',
-        builder: (context, state) => RegisterScreen(
-          redirectPath:
-              sanitizeInternalRedirect(state.uri.queryParameters['redirect']),
+        pageBuilder: (context, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: RegisterScreen(
+            redirectPath:
+                sanitizeInternalRedirect(state.uri.queryParameters['redirect']),
+          ),
         ),
       ),
       GoRoute(
@@ -224,6 +239,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/wandy-chat',
+        builder: (context, state) => const AiChatScreen(),
+      ),
+      GoRoute(
         path: '/profile/preferences',
         builder: (context, state) => const PreferencesScreen(),
       ),
@@ -233,7 +252,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
-        builder: (context, state, child) => _MainScaffold(child: child),
+        pageBuilder: (context, state, child) => NoTransitionPage(
+          key: state.pageKey,
+          child: _MainScaffold(child: child),
+        ),
         routes: [
           GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
           GoRoute(path: '/map', builder: (_, __) => const MapScreen()),
@@ -270,36 +292,43 @@ class _MainScaffold extends ConsumerWidget {
     }
 
     final currentIndex = _tabs.indexOf(path).clamp(0, 4);
+    final isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
       body: NotificationAutoSyncHost(
         enabled: authStatus == AuthStatus.authenticated,
         child: child,
       ),
-      bottomNavigationBar: Container(
-        color: Theme.of(context).colorScheme.surface,
-        child: SafeArea(
-          top: false,
-          child: ResponsiveWrapper(
-            maxWidth: 720.0,
-            fillHeight: false,
-            child: NavigationBar(
-              selectedIndex: currentIndex,
-              onDestinationSelected: (index) {
-                final targetTab = _tabs[index];
-                if (authStatus != AuthStatus.authenticated &&
-                    targetTab != '/' &&
-                    targetTab != '/map' &&
-                    targetTab != '/safety') {
-                  ref.read(postLoginRedirectProvider.notifier).state =
-                      targetTab;
-                  context.go(
-                    '/login?redirect=${Uri.encodeComponent(targetTab)}',
-                  );
-                  return;
-                }
-                context.go(targetTab);
-              },
+      bottomNavigationBar: isKeyboardOpen
+          ? null
+          : Container(
+              color: Theme.of(context).colorScheme.surface,
+              child: SafeArea(
+                top: false,
+                child: ResponsiveWrapper(
+                  maxWidth: 720.0,
+                  fillHeight: false,
+                  child: NavigationBar(
+                    selectedIndex: currentIndex,
+                    onDestinationSelected: (index) {
+                      final targetTab = _tabs[index];
+                      if (authStatus != AuthStatus.authenticated &&
+                          targetTab != '/' &&
+                          targetTab != '/map' &&
+                          targetTab != '/safety') {
+                        ref.read(postLoginRedirectProvider.notifier).state =
+                            targetTab;
+                        context.go(
+                          '/login?redirect=${Uri.encodeComponent(targetTab)}',
+                        );
+                        return;
+                      }
+                      if (targetTab == '/ai' && path != '/ai') {
+                        ref.read(wandyReturnLocationProvider.notifier).state =
+                            path;
+                      }
+                      context.go(targetTab);
+                    },
               destinations: const [
                 NavigationDestination(
                   icon: Icon(Icons.explore_outlined),

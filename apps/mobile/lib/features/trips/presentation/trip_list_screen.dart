@@ -3,15 +3,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_error_state.dart';
 import '../../../core/widgets/app_loading.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../notifications/presentation/widgets/notification_bell_button.dart';
 import '../data/trip_models.dart';
 import '../providers/trip_provider.dart';
 
 class TripListScreen extends ConsumerWidget {
   const TripListScreen({super.key});
+
+  Future<void> _reloadTrips(WidgetRef ref) async {
+    final authState = ref.read(authProvider);
+    if (authState.isOfflineUnverified) {
+      final ok = await ref.read(authProvider.notifier).retrySessionRestore();
+      if (!ok && ref.read(authProvider).status != AuthStatus.authenticated) {
+        return;
+      }
+    }
+    await ref.read(tripListProvider.notifier).loadTrips();
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,7 +53,7 @@ class TripListScreen extends ConsumerWidget {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () => ref.read(tripListProvider.notifier).loadTrips(),
+        onRefresh: () => _reloadTrips(ref),
         child: _buildContent(context, ref, state, cs),
       ),
     );
@@ -62,7 +75,7 @@ class TripListScreen extends ConsumerWidget {
             ? 'Không có kết nối mạng'
             : 'Không thể tải dữ liệu',
         message: state.errorMessage!,
-        onRetry: () => ref.read(tripListProvider.notifier).loadTrips(),
+        onRetry: () => _reloadTrips(ref),
       );
     }
 
@@ -87,7 +100,12 @@ class TripListScreen extends ConsumerWidget {
 
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.xxl + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: state.trips.length,
       itemBuilder: (context, index) {
         final trip = state.trips[index];
@@ -151,36 +169,62 @@ class TripListScreen extends ConsumerWidget {
                 ),
               ],
               const SizedBox(height: 10),
-              Row(
+              Wrap(
+                spacing: 14,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (trip.startDate != null) ...[
-                    Icon(Icons.calendar_today_outlined,
-                        size: 14, color: cs.onSurfaceVariant),
-                    const SizedBox(width: 4),
-                    Text(
-                      _formatDateRange(trip.startDate, trip.endDate),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurfaceVariant,
-                      ),
+                  if (trip.startDate != null)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 14,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _formatDateRange(trip.startDate, trip.endDate),
+                          style: AppTypography.caption,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 14),
-                  ],
-                  if (trip.totalBudget != null) ...[
-                    Icon(Icons.payments_outlined,
-                        size: 14, color: cs.onSurfaceVariant),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${_formatCurrency(trip.totalBudget!)} ${trip.currency}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
-                      ),
+                  if (trip.totalBudget != null)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.payments_outlined,
+                          size: 14,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          formatVndCurrencyAmount(
+                            trip.totalBudget!,
+                            trip.currency,
+                          ),
+                          style: AppTypography.caption.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
                 ],
               ),
+              if (trip.costSummaryText != null &&
+                  trip.costSummaryText!.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  trip.costSummaryText!.trim(),
+                  key: Key('trip_card_cost_summary_${trip.id}'),
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -234,12 +278,5 @@ class TripListScreen extends ConsumerWidget {
     if (end == null) return sStr;
     final eStr = '${end.day}/${end.month}/${end.year}';
     return '$sStr - $eStr';
-  }
-
-  String _formatCurrency(int amount) {
-    return amount.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]}.',
-        );
   }
 }

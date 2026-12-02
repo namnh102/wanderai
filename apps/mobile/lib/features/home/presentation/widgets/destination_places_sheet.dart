@@ -278,7 +278,7 @@ class _DestinationPlacesSheetState
                                 place: place,
                                 userPosition: userPos,
                                 onTap: () {
-                                  Navigator.of(context).pop();
+                                  FocusScope.of(context).unfocus();
                                   context.push('/places/${place.id}');
                                 },
                               );

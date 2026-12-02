@@ -14,6 +14,7 @@ class AppButton extends StatelessWidget {
   final IconData? icon;
   final bool isLoading;
   final bool isFullWidth;
+  final bool isCompact;
   final AppButtonVariant variant;
 
   const AppButton({
@@ -23,6 +24,7 @@ class AppButton extends StatelessWidget {
     this.icon,
     this.isLoading = false,
     this.isFullWidth = true,
+    this.isCompact = false,
     this.variant = AppButtonVariant.primary,
   });
 
@@ -106,11 +108,19 @@ class AppButton extends StatelessWidget {
       child: InkWell(
         onTap: enabled ? onPressed : null,
         borderRadius: AppRadius.mdRadius,
-        child: Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-          alignment: Alignment.center,
-          child: content,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: isCompact ? 42 : 48),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? AppSpacing.mdSmall : AppSpacing.md,
+              vertical: isCompact ? 7 : 10,
+            ),
+            child: Align(
+              alignment: Alignment.center,
+              widthFactor: isFullWidth ? null : 1.0,
+              child: content,
+            ),
+          ),
         ),
       ),
     );

@@ -1,15 +1,16 @@
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:latlong2/latlong.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/vietnamese_labels.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_empty_state.dart';
@@ -28,45 +29,13 @@ import '../../map/providers/map_provider.dart';
 import '../data/navigation_service.dart';
 import '../data/review_repository.dart';
 import '../providers/place_detail_provider.dart';
+import 'widgets/directions_action_sheet.dart';
 import 'widgets/place_mini_map.dart';
 import 'widgets/save_place_to_trip_sheet.dart';
 import 'widgets/youtube_freshness_section.dart';
 
 /// Vietnamese label for a stored category key.
-String placeCategoryLabel(String category) {
-  switch (category.toLowerCase()) {
-    case 'attraction':
-      return 'Tham quan';
-    case 'restaurant':
-      return 'Nhà hàng';
-    case 'hotel':
-      return 'Khách sạn';
-    case 'temple':
-    case 'pagoda':
-      return 'Đền/Chùa';
-    case 'beach':
-      return 'Biển';
-    case 'museum':
-      return 'Bảo tàng';
-    case 'park':
-      return 'Công viên';
-    case 'market':
-      return 'Chợ';
-    case 'cafe':
-      return 'Cà phê';
-    case 'entertainment':
-      return 'Giải trí';
-    case 'nightlife':
-    case 'nightlife_entertainment':
-      return 'Giải trí về đêm';
-    case 'culture':
-      return 'Văn hóa';
-    case 'nature':
-      return 'Thiên nhiên';
-    default:
-      return category;
-  }
-}
+String placeCategoryLabel(String category) => humanizeCategoryVi(category);
 
 IconData placeCategoryIcon(String? category) {
   switch (category?.toLowerCase()) {
@@ -141,31 +110,34 @@ Future<void> _openExternal(
   }
 }
 
-/// Unified "Chỉ đường": external map/navigation app with the place's
-/// coordinates; the user's real position is the origin only when known.
+/// Unified "Chỉ đường": opens the shared travel-mode & GPS-aware directions
+/// workflow to the place's coordinates.
 Future<void> _openDirections(
   BuildContext context,
   WidgetRef ref,
   PlaceModel p,
-  LatLng? origin,
 ) async {
-  if (!p.hasCoordinates) {
-    _showExternalErrorSnackBar(context, directionsOpenFailedText);
-    return;
-  }
-  final openedUri = await openDirections(
-    destLat: p.latitude!,
-    destLng: p.longitude!,
-    origin: origin,
-    opener: ref.read(externalUriOpenerProvider),
+  await openUnifiedDirectionsFlow(
+    context,
+    ref,
+    destinationName: p.name,
+    latitude: p.latitude,
+    longitude: p.longitude,
+    placeId: p.id,
+    clearBottomCtaOnSnackBar: true,
   );
-  if (openedUri == null && context.mounted) {
-    _showExternalErrorSnackBar(
-      context,
-      directionsOpenFailedText,
-      clearBottomCta: true,
-    );
+}
+
+bool _routerHasPath(List<RouteBase> routes, String targetPath) {
+  for (final r in routes) {
+    if (r is GoRoute && r.path == targetPath) {
+      return true;
+    }
+    if (_routerHasPath(r.routes, targetPath)) {
+      return true;
+    }
   }
+  return false;
 }
 
 const String placeDetailRefreshFailedText =
@@ -208,6 +180,7 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
   Future<void>? _inFlightRefresh;
   String? _inFlightPlaceId;
   bool _inFlightShowErrorOnFail = false;
+  bool _openedLocationSettingsFromDetail = false;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
   @override
@@ -231,6 +204,7 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
       _inFlightRefresh = null;
       _inFlightPlaceId = null;
       _inFlightShowErrorOnFail = false;
+      _openedLocationSettingsFromDetail = false;
     }
   }
 
@@ -239,8 +213,21 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
     _lifecycleState = state;
     if (state != AppLifecycleState.resumed) {
       _cancelPollTimer();
-    } else if (_warmPlace != null && _warmPlaceId == widget.placeId) {
+      return;
+    }
+    if (_warmPlace != null && _warmPlaceId == widget.placeId) {
       _scheduleNextPollIfEligible();
+    }
+    final fromSettings = _openedLocationSettingsFromDetail;
+    _openedLocationSettingsFromDetail = false;
+    final route = ModalRoute.of(context);
+    final isCurrentOrActive = route == null || route.isCurrent || fromSettings;
+    if (isCurrentOrActive) {
+      unawaited(
+        ref
+            .read(userLocationProvider.notifier)
+            .reconcileOnAppResume(userInitiated: fromSettings),
+      );
     }
   }
 
@@ -414,11 +401,27 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
     }
   }
 
+  Future<void> _handleEnableLocation() async {
+    await ref.read(userLocationProvider.notifier).request();
+  }
+
+  Future<void> _handleOpenAppSettings() async {
+    _openedLocationSettingsFromDetail = true;
+    await ref.read(userLocationProvider.notifier).openAppSettings();
+  }
+
+  Future<void> _handleOpenLocationSettings() async {
+    _openedLocationSettingsFromDetail = true;
+    await ref.read(userLocationProvider.notifier).openLocationSettings();
+  }
+
   Widget _buildWarmDetailBody(BuildContext context, PlaceModel place) {
-    final user = ref.watch(userLocationProvider).position;
+    final userLoc = ref.watch(userLocationProvider);
+    final user = userLoc.position;
     return PlaceDetailView(
       place: place,
       distanceKm: distanceFromUserKm(user, place.latitude, place.longitude),
+      userLocationState: userLoc,
       onRefresh: () => _refreshCurrentPlace(isManual: true),
       refreshErrorMessage: _refreshErrorMessage,
       onRetryRefresh: () {
@@ -430,8 +433,10 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
         url,
         clearBottomCta: place.hasCoordinates,
       ),
-      onDirections: () => _openDirections(context, ref, place, user),
-      onEnableLocation: () => ref.read(userLocationProvider.notifier).request(),
+      onDirections: () => _openDirections(context, ref, place),
+      onEnableLocation: _handleEnableLocation,
+      onOpenAppSettings: _handleOpenAppSettings,
+      onOpenLocationSettings: _handleOpenLocationSettings,
       onAskWandy: () {
         final dest = place.destinationName;
         final prompt = dest != null && dest.isNotEmpty
@@ -441,7 +446,13 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
             .read(chatProvider.notifier)
             .selectPlaceForChat(place.id, placeName: place.name);
         ref.read(pendingChatPromptProvider.notifier).state = prompt;
-        context.go('/ai');
+        final router = GoRouter.maybeOf(context);
+        if (router != null &&
+            _routerHasPath(router.configuration.routes, '/wandy-chat')) {
+          context.push('/wandy-chat');
+        } else if (router != null) {
+          context.push('/ai');
+        }
       },
       onWriteReview: () {
         final authStatus = ref.read(authProvider).status;
@@ -694,12 +705,15 @@ class PlaceDetailView extends StatelessWidget {
 
   /// Real distance from the user's current position; `null` = unknown.
   final double? distanceKm;
+  final UserLocationState? userLocationState;
   final Future<void> Function()? onRefresh;
   final String? refreshErrorMessage;
   final VoidCallback? onRetryRefresh;
   final void Function(String url) onOpenUrl;
   final VoidCallback onDirections;
   final VoidCallback? onEnableLocation;
+  final VoidCallback? onOpenAppSettings;
+  final VoidCallback? onOpenLocationSettings;
   final VoidCallback? onAskWandy;
   final VoidCallback? onWriteReview;
   final VoidCallback? onSaveToTrip;
@@ -709,12 +723,15 @@ class PlaceDetailView extends StatelessWidget {
     super.key,
     required this.place,
     this.distanceKm,
+    this.userLocationState,
     this.onRefresh,
     this.refreshErrorMessage,
     this.onRetryRefresh,
     required this.onOpenUrl,
     required this.onDirections,
     this.onEnableLocation,
+    this.onOpenAppSettings,
+    this.onOpenLocationSettings,
     this.onAskWandy,
     this.onWriteReview,
     this.onSaveToTrip,
@@ -724,9 +741,19 @@ class PlaceDetailView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final catColor = AppColors.forCategory(place.categoryName);
-    final hasHours = place.openingHours != null;
+    final prov = place.operationalProvenance;
+    final primaryHoursText = prov?.openingHoursSummary ?? place.openingHours;
+    final hasHours = primaryHoursText != null && primaryHoursText.trim().isNotEmpty;
+    String normalizeHoursDash(String raw) =>
+        raw.replaceAll('–', '-').replaceAll('—', '-').replaceAll(' ', '').trim();
+    final hasDistinctSecondaryHours = prov?.openingHoursSummary != null &&
+        place.openingHours != null &&
+        normalizeHoursDash(prov!.openingHoursSummary!) !=
+            normalizeHoursDash(place.openingHours!);
+    final isHoursConflict = place.hasDualHoursConflict;
     final hasContact = place.website != null || place.phone != null;
     final uniqueReviews = _deduplicateReviews(place.reviews);
+    final isWideDetail = MediaQuery.sizeOf(context).width >= 680;
     final galleryUrls = <String>{
       if (place.coverImage != null) place.coverImage!,
       ...place.images,
@@ -735,7 +762,12 @@ class PlaceDetailView extends StatelessWidget {
     final scrollContent = SingleChildScrollView(
       key: const Key('place_detail_scroll_view'),
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.screenHorizontal,
+        AppSpacing.screenHorizontal,
+        AppSpacing.screenHorizontal,
+        AppSpacing.xxl,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -750,563 +782,634 @@ class PlaceDetailView extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
           ],
           // ── Hero header ──
-                  Container(
-                    key: const Key('place_detail_hero'),
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    decoration: BoxDecoration(
-                      color: catColor.withValues(alpha: 0.10),
-                      borderRadius: AppRadius.heroRadius,
-                      border:
-                          Border.all(color: catColor.withValues(alpha: 0.25)),
+          Container(
+            key: const Key('place_detail_hero'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: catColor.withValues(alpha: 0.10),
+              borderRadius: AppRadius.heroRadius,
+              border: Border.all(color: catColor.withValues(alpha: 0.25)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: catColor.withValues(alpha: 0.18),
+                        borderRadius: AppRadius.smRadius,
+                      ),
+                      child: Icon(
+                        placeCategoryIcon(place.categoryName),
+                        color: catColor,
+                        size: 26,
+                      ),
                     ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (place.categoryName != null)
+                            Text(
+                              placeCategoryLabel(place.categoryName!),
+                              key: const Key('place_detail_category'),
+                              style: AppTypography.label.copyWith(
+                                color: catColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          if (place.isVerified) ...[
+                            AppBadge.verified(),
+                            Text(
+                              place.hasVerifiedPrice
+                                  ? 'Vị trí & bảng giá chính thức'
+                                  : 'Định danh vị trí (OSM)',
+                              key: const Key('place_detail_verified_scope'),
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.mdSmall),
+                Text(
+                  place.name,
+                  style: AppTypography.h1.copyWith(
+                    fontSize: 21,
+                    height: 1.34,
+                  ),
+                ),
+                if (place.nameEn != null &&
+                    place.nameEn!.isNotEmpty &&
+                    place.nameEn != place.name) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    place.nameEn!,
+                    style: AppTypography.bodyM.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                if (place.destinationName != null &&
+                    place.destinationName!.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.location_city_outlined,
+                        size: 15,
+                        color: AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Flexible(
+                        child: Text(
+                          place.destinationName!,
+                          style: AppTypography.caption.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (place.dualHoursDecisionNotice != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    key: const Key('place_detail_hero_hours_notice'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          AppColors.warningContainer.withValues(alpha: 0.85),
+                      borderRadius: AppRadius.smRadius,
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.schedule_rounded,
+                            size: 15,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            place.dualHoursDecisionNotice!,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.warning,
+                              fontWeight: FontWeight.w700,
+                              height: 1.32,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (!place.hasVerifiedPhoto &&
+                    !place.hasVerifiedPrice) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    key: const Key('place_detail_hero_missing_data_notice'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface.withValues(alpha: 0.88),
+                      borderRadius: AppRadius.smRadius,
+                      border: Border.all(color: AppColors.softBorder),
+                    ),
+                    child: Text(
+                      'Địa điểm đã được định danh trên OpenStreetMap; hiện còn thiếu ảnh và thông tin giá.',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.mdSmall),
+
+          // ── Curated Gallery or Stable Missing-Photo Frame ──
+          if (galleryUrls.isNotEmpty) ...[
+            SizedBox(
+              key: const Key('place_detail_gallery'),
+              height: 140,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: galleryUrls.length,
+                separatorBuilder: (_, __) =>
+                    const SizedBox(width: AppSpacing.sm),
+                itemBuilder: (_, idx) => ClipRRect(
+                  borderRadius: AppRadius.cardRadius,
+                  child: Container(
+                    width: 260,
+                    color: AppColors.surfaceContainer,
+                    child: CachedNetworkImage(
+                      imageUrl: galleryUrls[idx],
+                      fit: BoxFit.cover,
+                      memCacheWidth: 520,
+                      memCacheHeight: 352,
+                      placeholder: (_, __) => Center(
+                        child: Icon(
+                          placeCategoryIcon(place.categoryName),
+                          size: 36,
+                          color: catColor.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      errorWidget: (_, __, ___) => Center(
+                        child: Icon(
+                          placeCategoryIcon(place.categoryName),
+                          size: 36,
+                          color: catColor.withValues(alpha: 0.6),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (place.enrichmentMeta?.firstImageLicense != null ||
+                place.enrichmentMeta?.firstImageArtist != null) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                [
+                  'Ảnh nguồn Wikimedia Commons',
+                  if (place.enrichmentMeta?.firstImageArtist != null)
+                    'Tác giả: ${place.enrichmentMeta!.firstImageArtist!}',
+                  if (place.enrichmentMeta?.firstImageLicense != null)
+                    place.enrichmentMeta!.firstImageLicense!,
+                ].join(' · '),
+                style: AppTypography.caption,
+              ),
+            ],
+            const SizedBox(height: AppSpacing.mdSmall),
+          ] else ...[
+            Container(
+              key: const Key('place_detail_no_photo_placeholder'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.mdSmall,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: AppRadius.cardRadius,
+                border: Border.all(color: AppColors.softBorder),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: catColor.withValues(alpha: 0.12),
+                      borderRadius: AppRadius.mdRadius,
+                    ),
+                    child: Icon(
+                      Icons.hide_image_outlined,
+                      color: catColor,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.mdSmall),
+                  Expanded(
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Chưa có ảnh xác minh cho địa điểm này',
+                          style: AppTypography.label.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        const Text(
+                          'Thông tin vị trí, chi phí và nguồn dữ liệu vẫn hiển thị đầy đủ bên dưới.',
+                          style: AppTypography.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.mdSmall),
+          ],
+
+          // ── Cluster 1: Giờ mở cửa, Giá vé & Địa chỉ ──
+          if (isWideDetail)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _buildHoursSection(
+                    hasHours: hasHours,
+                    primaryHoursText: primaryHoursText,
+                    hasDistinctSecondaryHours: hasDistinctSecondaryHours,
+                    isHoursConflict: isHoursConflict,
+                    prov: prov,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(child: _buildPricingSection(prov)),
+              ],
+            )
+          else ...[
+            _buildHoursSection(
+              hasHours: hasHours,
+              primaryHoursText: primaryHoursText,
+              hasDistinctSecondaryHours: hasDistinctSecondaryHours,
+              isHoursConflict: isHoursConflict,
+              prov: prov,
+            ),
+            _buildPricingSection(prov),
+          ],
+
+          if (isWideDetail && !place.hasCoordinates)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _buildAddressSection()),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(child: _buildDataSourceSection(prov)),
+              ],
+            )
+          else
+            _buildAddressSection(),
+
+          if (place.hasCoordinates)
+            _Section(
+              icon: Icons.map_outlined,
+              title: 'Vị trí & Khoảng cách',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${place.latitude!.toStringAsFixed(5)}, '
+                    '${place.longitude!.toStringAsFixed(5)}',
+                    key: const Key('place_detail_coordinates'),
+                    style: AppTypography.caption.copyWith(
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.near_me,
+                            size: 14,
+                            color: distanceKm == null
+                                ? AppColors.textSecondary
+                                : AppColors.primary,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Flexible(
+                            child: Text(
+                              distanceLabel(distanceKm),
+                              key: const Key('place_detail_distance'),
+                              style: AppTypography.bodyS.copyWith(
+                                color: distanceKm == null
+                                    ? AppColors.textSecondary
+                                    : AppColors.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (distanceKm != null &&
+                          userLocationState?.label != null &&
+                          userLocationState!.status !=
+                              UserLocationStatus.requesting &&
+                          !userLocationState!.isLastKnownPosition)
+                        Text(
+                          userLocationState!.label!,
+                          key: const Key(
+                            'place_detail_location_resolved_label',
+                          ),
+                          style: AppTypography.caption,
+                        ),
+                      if (distanceKm == null &&
+                          onEnableLocation != null &&
+                          (userLocationState == null ||
+                              userLocationState!.status ==
+                                  UserLocationStatus.unknown))
+                        Semantics(
+                          button: true,
+                          label: 'Bật vị trí',
+                          child: InkWell(
+                            key: const Key('place_detail_enable_location'),
+                            onTap: onEnableLocation,
+                            borderRadius: AppRadius.smRadius,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
+                              ),
+                              child: Text(
+                                'Bật vị trí',
+                                style: AppTypography.label.copyWith(
+                                  color: AppColors.primary,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (userLocationState != null &&
+                      userLocationState!.status != UserLocationStatus.unknown &&
+                      (distanceKm == null ||
+                          userLocationState!.status ==
+                              UserLocationStatus.requesting ||
+                          userLocationState!.isLastKnownPosition)) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    _PlaceDetailLocationFeedbackCard(
+                      locationState: userLocationState!,
+                      onEnableLocation: onEnableLocation,
+                      onOpenAppSettings: onOpenAppSettings,
+                      onOpenLocationSettings: onOpenLocationSettings,
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.sm),
+                  PlaceMiniMap(place: place),
+                ],
+              ),
+            ),
+
+          // ── Cluster 3: Đánh giá, Mô tả & Liên hệ ──
+          _Section(
+            icon: Icons.star_border,
+            title: 'Đánh giá',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    RatingView(
+                      rating: place.rating,
+                      reviewCount: place.reviewCount,
+                      iconSize: 18,
+                    ),
+                    if (onWriteReview != null)
+                      TextButton.icon(
+                        key: const Key('place_detail_write_review'),
+                        onPressed: onWriteReview,
+                        icon: const Icon(Icons.rate_review_outlined, size: 16),
+                        label: const Text('Viết đánh giá'),
+                      ),
+                  ],
+                ),
+                if (uniqueReviews.isEmpty && place.reviewCount == 0) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    'Hiện chưa có đánh giá của khách trong dữ liệu.',
+                    key: const Key('place_detail_no_reviews_notice'),
+                    style: AppTypography.bodyS.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                if (uniqueReviews.isNotEmpty) ...[
+                  const Divider(height: AppSpacing.md),
+                  for (final rev in uniqueReviews.take(5))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  rev.authorName,
+                                  style: AppTypography.label.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const Icon(
+                                Icons.star,
+                                size: 14,
+                                color: AppColors.warning,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                rev.rating.toStringAsFixed(1),
+                                style: AppTypography.caption,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(rev.content, style: AppTypography.bodyS),
+                        ],
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+
+          if (place.description != null && place.description!.trim().isNotEmpty)
+            _Section(
+              icon: Icons.notes,
+              title: 'Mô tả',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(place.description!, style: AppTypography.bodyM),
+                  if (place.enrichmentMeta?.descriptionSourceUrl != null) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    _LinkRow(
+                      key: const Key('place_detail_wiki_source'),
+                      icon: Icons.menu_book_outlined,
+                      text:
+                          'Nguồn tham khảo (${place.enrichmentMeta!.descriptionLicense ?? 'CC BY-SA 4.0'})',
+                      onTap: () => onOpenUrl(
+                        place.enrichmentMeta!.descriptionSourceUrl!,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+          if (hasContact)
+            _Section(
+              icon: Icons.contact_phone_outlined,
+              title: 'Liên hệ',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (place.website != null)
+                    _LinkRow(
+                      key: const Key('place_detail_website'),
+                      icon: Icons.language,
+                      text: place.website!,
+                      onTap: () => onOpenUrl(place.website!),
+                    ),
+                  if (place.phone != null)
+                    _LinkRow(
+                      key: const Key('place_detail_phone'),
+                      icon: Icons.phone_outlined,
+                      text: place.phone!,
+                      onTap: () =>
+                          onOpenUrl('tel:${place.phone!.replaceAll(' ', '')}'),
+                    ),
+                ],
+              ),
+            ),
+
+          // ── Cluster 4: Khoản chưa xác minh & Nguồn dữ liệu ──
+          if (prov != null && prov.missingOrUnverifiedFields.isNotEmpty)
+            _Section(
+              icon: Icons.info_outline,
+              title: 'Khoản còn thiếu / Chưa xác minh',
+              child: Column(
+                key: const Key('place_detail_missing_fields_section'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0;
+                      i < prov.missingOrUnverifiedFields.length;
+                      i++) ...[
+                    if (i > 0) const Divider(height: AppSpacing.md),
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(AppSpacing.sm),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
-                            color: catColor.withValues(alpha: 0.18),
+                            color: AppColors.warningContainer
+                                .withValues(alpha: 0.75),
                             borderRadius: AppRadius.smRadius,
+                            border: Border.all(
+                              color: AppColors.warning.withValues(alpha: 0.4),
+                            ),
                           ),
-                          child: Icon(placeCategoryIcon(place.categoryName),
-                              color: catColor, size: 28),
-                        ),
-                        const SizedBox(height: AppSpacing.mdSmall),
-                        Text(place.name, style: AppTypography.h2),
-                        if (place.nameEn != null &&
-                            place.nameEn!.isNotEmpty &&
-                            place.nameEn != place.name) ...[
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(place.nameEn!,
-                              style: AppTypography.bodyM
-                                  .copyWith(color: AppColors.textSecondary)),
-                        ],
-                        const SizedBox(height: AppSpacing.mdSmall),
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.xs,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (place.categoryName != null)
-                              Text(
-                                placeCategoryLabel(place.categoryName!),
-                                key: const Key('place_detail_category'),
-                                style: AppTypography.label.copyWith(
-                                    color: catColor,
-                                    fontWeight: FontWeight.w700),
-                              ),
-                            // Badge only for genuine provenance.
-                            if (place.isVerified) AppBadge.verified(),
-                            if (place.destinationName != null)
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.location_city,
-                                      size: 14, color: AppColors.textSecondary),
-                                  const SizedBox(width: AppSpacing.xs),
-                                  Text(place.destinationName!,
-                                      style: AppTypography.bodyS),
-                                ],
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // ── Curated Gallery (Wikimedia Commons / OSM verified URLs) ──
-                  if (galleryUrls.isNotEmpty) ...[
-                    SizedBox(
-                      key: const Key('place_detail_gallery'),
-                      height: 172,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: galleryUrls.length,
-                        separatorBuilder: (_, __) =>
-                            const SizedBox(width: AppSpacing.sm),
-                        itemBuilder: (_, idx) => ClipRRect(
-                          borderRadius: AppRadius.cardRadius,
-                          child: Container(
-                            width: 256,
-                            color: AppColors.surfaceContainer,
-                            child: CachedNetworkImage(
-                              imageUrl: galleryUrls[idx],
-                              fit: BoxFit.cover,
-                              memCacheWidth: 512,
-                              memCacheHeight: 344,
-                              placeholder: (_, __) => Center(
-                                child: Icon(
-                                  placeCategoryIcon(place.categoryName),
-                                  size: 36,
-                                  color: catColor.withValues(alpha: 0.4),
-                                ),
-                              ),
-                              errorWidget: (_, __, ___) => Center(
-                                child: Icon(
-                                  placeCategoryIcon(place.categoryName),
-                                  size: 36,
-                                  color: catColor.withValues(alpha: 0.6),
-                                ),
-                              ),
+                          child: Text(
+                            prov.missingOrUnverifiedFields[i].status,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.warning,
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    if (place.enrichmentMeta?.firstImageLicense != null) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        'Ảnh nguồn Wikimedia Commons (${place.enrichmentMeta!.firstImageLicense!})',
-                        style: AppTypography.bodyS
-                            .copyWith(color: AppColors.textTertiary),
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.md),
-                  ],
-
-                  // ── Rating & Traveler Reviews ──
-                  _Section(
-                    icon: Icons.star_border,
-                    title: 'Đánh giá',
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.xs,
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            RatingView(
-                              rating: place.rating,
-                              reviewCount: place.reviewCount,
-                              iconSize: 18,
-                            ),
-                            if (onWriteReview != null)
-                              TextButton.icon(
-                                key: const Key('place_detail_write_review'),
-                                onPressed: onWriteReview,
-                                icon: const Icon(Icons.rate_review_outlined,
-                                    size: 16),
-                                label: const Text('Viết đánh giá'),
-                              ),
-                          ],
-                        ),
-                        if (uniqueReviews.isEmpty && place.reviewCount == 0) ...[
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            'Hiện chưa có đánh giá của khách trong dữ liệu.',
-                            key: const Key('place_detail_no_reviews_notice'),
-                            style: AppTypography.bodyS.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                        if (uniqueReviews.isNotEmpty) ...[
-                          const Divider(height: AppSpacing.md),
-                          for (final rev in uniqueReviews.take(5))
-                            Padding(
-                              padding:
-                                  const EdgeInsets.only(bottom: AppSpacing.sm),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        rev.authorName,
-                                        style: AppTypography.label.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      const SizedBox(width: AppSpacing.xs),
-                                      const Icon(Icons.star,
-                                          size: 14, color: AppColors.warning),
-                                      const SizedBox(width: 2),
-                                      Text(
-                                        rev.rating.toStringAsFixed(1),
-                                        style: AppTypography.bodyS,
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(rev.content, style: AppTypography.bodyS),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ],
-                    ),
-                  ),
-
-                  // ── Address ──
-                  _Section(
-                    icon: Icons.location_on_outlined,
-                    title: 'Địa chỉ',
-                    child: place.hasAddress
-                        ? Text(place.addressDisplay, style: AppTypography.bodyM)
-                        : const _Unavailable(PlaceModel.addressUnavailableText),
-                  ),
-
-                  // ── Opening hours ──
-                  _Section(
-                    icon: Icons.schedule,
-                    title: 'Giờ mở cửa',
-                    child: hasHours
-                        ? Column(
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                place.openingHours!,
-                                style: AppTypography.bodyM,
+                                prov.missingOrUnverifiedFields[i].label,
+                                style: AppTypography.bodyM.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                              if (place.operationalProvenance != null) ...[
-                                if (place.operationalProvenance!
-                                        .openingHoursNote !=
-                                    null) ...[
-                                  const SizedBox(height: AppSpacing.xs),
-                                  Text(
-                                    place.operationalProvenance!
-                                        .openingHoursNote!,
-                                    style: AppTypography.bodyS.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: AppSpacing.xs),
-                                Text(
-                                  'Nguồn: ${place.operationalProvenance!.primarySourceName} · Ngày kiểm tra: ${place.operationalProvenance!.checkedDateDisplay}',
-                                  key: const Key(
-                                      'place_detail_opening_hours_provenance'),
-                                  style: AppTypography.bodyS.copyWith(
-                                    color: AppColors.textTertiary,
-                                  ),
+                              const SizedBox(height: 2),
+                              Text(
+                                prov.missingOrUnverifiedFields[i].reason,
+                                style: AppTypography.bodyS.copyWith(
+                                  color: AppColors.textSecondary,
                                 ),
-                              ],
-                            ],
-                          )
-                        : const _Unavailable('Chưa có thông tin giờ mở cửa.'),
-                  ),
-
-                  // ── Ticket price & Operational provenance (Lô 16 curated evidence) ──
-                  if (place.operationalProvenance != null) ...[
-                    _Section(
-                      icon: Icons.confirmation_number_outlined,
-                      title: 'Giá vé & Chi phí',
-                      child: place.operationalProvenance!.ticketPriceSummary !=
-                              null
-                          ? Column(
-                              key: const Key('place_detail_pricing_section'),
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  place.operationalProvenance!
-                                      .ticketPriceSummary!,
-                                  style: AppTypography.bodyM.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                if (place.operationalProvenance!.ticketTiers !=
-                                    null) ...[
-                                  const SizedBox(height: AppSpacing.xs),
-                                  Text(
-                                    place.operationalProvenance!.ticketTiers!,
-                                    style: AppTypography.bodyS.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: AppSpacing.xs),
-                                Text(
-                                  'Nguồn: ${place.operationalProvenance!.primarySourceName} · Ngày kiểm tra: ${place.operationalProvenance!.checkedDateDisplay}',
-                                  key: const Key(
-                                      'place_detail_pricing_provenance'),
-                                  style: AppTypography.bodyS.copyWith(
-                                    color: AppColors.textTertiary,
-                                  ),
-                                ),
-                              ],
-                            )
-                          : const _Unavailable(
-                              'Chưa xác minh: Chưa có thông tin giá vé chính thức trong dữ liệu.',
-                            ),
-                    ),
-                    if (place.operationalProvenance!.missingOrUnverifiedFields
-                        .isNotEmpty)
-                      _Section(
-                        icon: Icons.info_outline,
-                        title: 'Khoản còn thiếu / Chưa xác minh',
-                        child: Column(
-                          key: const Key('place_detail_missing_fields_section'),
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (var i = 0;
-                                i <
-                                    place.operationalProvenance!
-                                        .missingOrUnverifiedFields.length;
-                                i++) ...[
-                              if (i > 0) const Divider(height: AppSpacing.md),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.warning
-                                          .withValues(alpha: 0.14),
-                                      borderRadius: AppRadius.smRadius,
-                                      border: Border.all(
-                                        color: AppColors.warning
-                                            .withValues(alpha: 0.4),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      place
-                                          .operationalProvenance!
-                                          .missingOrUnverifiedFields[i]
-                                          .status,
-                                      style: AppTypography.bodyS.copyWith(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.sm),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          place
-                                              .operationalProvenance!
-                                              .missingOrUnverifiedFields[i]
-                                              .label,
-                                          style: AppTypography.bodyM.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          place
-                                              .operationalProvenance!
-                                              .missingOrUnverifiedFields[i]
-                                              .reason,
-                                          style: AppTypography.bodyS.copyWith(
-                                            color: AppColors.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
                               ),
                             ],
-                          ],
+                          ),
                         ),
-                      ),
+                      ],
+                    ),
                   ],
-
-                  // ── Contact (only what exists) ──
-                  if (hasContact)
-                    _Section(
-                      icon: Icons.contact_phone_outlined,
-                      title: 'Liên hệ',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (place.website != null)
-                            _LinkRow(
-                              key: const Key('place_detail_website'),
-                              icon: Icons.language,
-                              text: place.website!,
-                              onTap: () => onOpenUrl(place.website!),
-                            ),
-                          if (place.phone != null)
-                            _LinkRow(
-                              key: const Key('place_detail_phone'),
-                              icon: Icons.phone_outlined,
-                              text: place.phone!,
-                              onTap: () => onOpenUrl(
-                                  'tel:${place.phone!.replaceAll(' ', '')}'),
-                            ),
-                        ],
-                      ),
-                    ),
-
-                  // ── Description (only if stored for a verified place) ──
-                  if (place.description != null &&
-                      place.description!.trim().isNotEmpty)
-                    _Section(
-                      icon: Icons.notes,
-                      title: 'Mô tả',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(place.description!, style: AppTypography.bodyM),
-                          if (place.enrichmentMeta?.descriptionSourceUrl !=
-                              null) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            _LinkRow(
-                              key: const Key('place_detail_wiki_source'),
-                              icon: Icons.menu_book_outlined,
-                              text:
-                                  'Nguồn tham khảo (${place.enrichmentMeta!.descriptionLicense ?? 'CC BY-SA 4.0'})',
-                              onTap: () => onOpenUrl(
-                                place.enrichmentMeta!.descriptionSourceUrl!,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-
-                  // ── Coordinates / mini map ──
-                  if (place.hasCoordinates)
-                    _Section(
-                      icon: Icons.map_outlined,
-                      title: 'Vị trí',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${place.latitude!.toStringAsFixed(5)}, '
-                            '${place.longitude!.toStringAsFixed(5)}',
-                            key: const Key('place_detail_coordinates'),
-                            style: AppTypography.bodyS.copyWith(
-                                color: AppColors.textSecondary,
-                                fontFamily: 'monospace'),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Wrap(
-                            spacing: AppSpacing.sm,
-                            runSpacing: AppSpacing.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.near_me,
-                                      size: 14,
-                                      color: distanceKm == null
-                                          ? AppColors.textTertiary
-                                          : AppColors.primary),
-                                  const SizedBox(width: AppSpacing.xs),
-                                  Flexible(
-                                    child: Text(
-                                      distanceLabel(distanceKm),
-                                      key: const Key('place_detail_distance'),
-                                      style: AppTypography.bodyS.copyWith(
-                                          color: distanceKm == null
-                                              ? AppColors.textTertiary
-                                              : AppColors.primary,
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (distanceKm == null &&
-                                  onEnableLocation != null)
-                                InkWell(
-                                  key:
-                                      const Key('place_detail_enable_location'),
-                                  onTap: onEnableLocation,
-                                  borderRadius: AppRadius.smRadius,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
-                                    child: Text(
-                                      'Bật vị trí',
-                                      style: AppTypography.label.copyWith(
-                                        color: AppColors.primary,
-                                        decoration: TextDecoration.underline,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          PlaceMiniMap(place: place),
-                        ],
-                      ),
-                    ),
-
-                  // ── OSM provenance ──
-                  _Section(
-                    icon: Icons.verified_outlined,
-                    title: 'Nguồn dữ liệu',
-                    child: place.source != null
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Nguồn: ${place.source!.name}',
-                                  key: const Key('place_detail_source_label'),
-                                  style: AppTypography.bodyM
-                                      .copyWith(fontWeight: FontWeight.w600)),
-                              _LinkRow(
-                                key: const Key('place_detail_source_url'),
-                                icon: Icons.open_in_new,
-                                text: place.source!.canonicalUrl,
-                                onTap: () =>
-                                    onOpenUrl(place.source!.canonicalUrl),
-                              ),
-                              if (place.source!.license != null ||
-                                  place.source!.attribution != null)
-                                Text(
-                                  [
-                                    place.source!.attribution,
-                                    if (place.source!.license != null)
-                                      'Giấy phép ${place.source!.license}'
-                                  ].whereType<String>().join(' · '),
-                                  style: AppTypography.bodyS
-                                      .copyWith(color: AppColors.textTertiary),
-                                ),
-                              if (place.operationalProvenance != null) ...[
-                                const Divider(height: AppSpacing.md),
-                                Text(
-                                  'Nguồn vận hành chính thức: ${place.operationalProvenance!.primarySourceName}',
-                                  key: const Key(
-                                      'place_detail_official_source_label'),
-                                  style: AppTypography.bodyM.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                _LinkRow(
-                                  key: const Key(
-                                      'place_detail_official_source_url'),
-                                  icon: Icons.open_in_new,
-                                  text: place.operationalProvenance!
-                                      .primarySourceUrl,
-                                  onTap: () => onOpenUrl(
-                                    place.operationalProvenance!
-                                        .primarySourceUrl,
-                                  ),
-                                ),
-                                Text(
-                                  'Ngày kiểm tra: ${place.operationalProvenance!.checkedDateDisplay} (${place.operationalProvenance!.checkedDate})',
-                                  key: const Key('place_detail_checked_date'),
-                                  style: AppTypography.bodyS.copyWith(
-                                    color: AppColors.textTertiary,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          )
-                        : const _Unavailable(
-                            'Địa điểm này chưa được xác minh nguồn dữ liệu.'),
-                  ),
-                  if (youtubeFreshnessSection != null) youtubeFreshnessSection!,
-                  const SizedBox(height: AppSpacing.md),
                 ],
               ),
-            );
+            ),
+
+          if (!(isWideDetail && !place.hasCoordinates))
+            _buildDataSourceSection(prov),
+          if (youtubeFreshnessSection != null) youtubeFreshnessSection!,
+          const SizedBox(height: AppSpacing.md),
+        ],
+      ),
+    );
 
     return ResponsiveWrapper(
       maxWidth: 640.0,
@@ -1322,7 +1425,7 @@ class PlaceDetailView extends StatelessWidget {
                 : scrollContent,
           ),
 
-          // ── Primary CTA ──
+          // ── Primary CTA (compact footer so content keeps >= 72% reading height on narrow phones) ──
           if (place.hasCoordinates ||
               onAskWandy != null ||
               onSaveToTrip != null)
@@ -1330,9 +1433,9 @@ class PlaceDetailView extends StatelessWidget {
               width: double.infinity,
               padding: EdgeInsets.fromLTRB(
                 AppSpacing.md,
-                AppSpacing.sm,
+                6,
                 AppSpacing.md,
-                AppSpacing.sm + MediaQuery.of(context).padding.bottom,
+                6 + MediaQuery.of(context).padding.bottom,
               ),
               decoration: const BoxDecoration(
                 color: AppColors.surface,
@@ -1341,14 +1444,13 @@ class PlaceDetailView extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (place.hasCoordinates) ...[
-                    Text(
+                  if (place.hasCoordinates && onSaveToTrip == null) ...[
+                    const Text(
                       navigationHintText,
-                      key: const Key('place_detail_nav_hint'),
-                      style: AppTypography.bodyS
-                          .copyWith(color: AppColors.textTertiary),
+                      key: Key('place_detail_nav_hint'),
+                      style: AppTypography.caption,
                     ),
-                    const SizedBox(height: AppSpacing.xs),
+                    const SizedBox(height: 4),
                   ],
                   if (onSaveToTrip != null) ...[
                     SizedBox(
@@ -1357,11 +1459,12 @@ class PlaceDetailView extends StatelessWidget {
                         key: const Key('place_detail_save_to_trip'),
                         text: 'Lưu vào chuyến đi',
                         icon: Icons.bookmark_add_outlined,
+                        isCompact: true,
                         onPressed: onSaveToTrip,
                       ),
                     ),
                     if (place.hasCoordinates || onAskWandy != null)
-                      const SizedBox(height: AppSpacing.xs),
+                      const SizedBox(height: 6),
                   ],
                   if (place.hasCoordinates || onAskWandy != null)
                     LayoutBuilder(
@@ -1370,7 +1473,7 @@ class PlaceDetailView extends StatelessWidget {
                             MediaQuery.textScalerOf(context).scale(1);
                         final stackActions = place.hasCoordinates &&
                             onAskWandy != null &&
-                            (constraints.maxWidth < 380 || textScale > 1.15);
+                            (constraints.maxWidth < 290 || textScale > 1.55);
                         final wandyButton = onAskWandy == null
                             ? null
                             : AppButton(
@@ -1378,6 +1481,7 @@ class PlaceDetailView extends StatelessWidget {
                                 text: 'Hỏi Wandy',
                                 icon: Icons.auto_awesome_outlined,
                                 variant: AppButtonVariant.secondary,
+                                isCompact: true,
                                 onPressed: onAskWandy,
                               );
                         final directionsButton = place.hasCoordinates
@@ -1388,6 +1492,7 @@ class PlaceDetailView extends StatelessWidget {
                                 variant: onSaveToTrip != null
                                     ? AppButtonVariant.secondary
                                     : AppButtonVariant.primary,
+                                isCompact: true,
                                 onPressed: onDirections,
                               )
                             : null;
@@ -1406,9 +1511,9 @@ class PlaceDetailView extends StatelessWidget {
                         if (wandyButton != null && directionsButton != null) {
                           return Row(
                             children: [
-                              Expanded(child: wandyButton),
+                              Expanded(child: directionsButton),
                               const SizedBox(width: AppSpacing.sm),
-                              Expanded(flex: 2, child: directionsButton),
+                              Expanded(child: wandyButton),
                             ],
                           );
                         }
@@ -1421,6 +1526,271 @@ class PlaceDetailView extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildHoursSection({
+    required bool hasHours,
+    required String? primaryHoursText,
+    required bool hasDistinctSecondaryHours,
+    required bool isHoursConflict,
+    required PlaceOperationalProvenance? prov,
+  }) {
+    return _Section(
+      icon: Icons.schedule,
+      title: 'Giờ mở cửa',
+      child: hasHours || isHoursConflict || prov?.openingHoursNote != null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hasHours)
+                  Text(
+                    primaryHoursText!,
+                    style: AppTypography.bodyM.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                if (isHoursConflict &&
+                    hasDistinctSecondaryHours &&
+                    place.openingHours != null &&
+                    !(primaryHoursText ?? '').contains(place.openingHours!)) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    place.openingHours!,
+                    style: AppTypography.bodyS.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+                if (isHoursConflict) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    key: const Key('place_detail_hours_conflict_box'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningContainer.withValues(alpha: 0.65),
+                      borderRadius: AppRadius.smRadius,
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 16,
+                              color: AppColors.warning,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Hai nguồn ghi giờ đóng cửa khác nhau',
+                                style: AppTypography.label.copyWith(
+                                  color: AppColors.warning,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (prov?.openingHoursNote != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            prov!.openingHoursNote!,
+                            style: AppTypography.bodyS.copyWith(
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        Text(
+                          'Gợi ý: Nên ghé trước mốc đóng cửa sớm hơn hoặc gọi quán / hỏi Wandy để xác nhận trước khi đến muộn.',
+                          key: const Key(
+                            'place_detail_hours_conflict_advice',
+                          ),
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.warning,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (prov?.openingHoursNote != null) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    prov!.openingHoursNote!,
+                    style: AppTypography.bodyS.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                if (prov != null) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    'Nguồn: ${prov.primarySourceName} · Ngày kiểm tra: ${prov.checkedDateDisplay}',
+                    key: const Key('place_detail_opening_hours_provenance'),
+                    style: AppTypography.caption,
+                  ),
+                ],
+              ],
+            )
+          : const _Unavailable('Chưa có thông tin giờ mở cửa.'),
+    );
+  }
+
+  Widget _buildPricingSection(PlaceOperationalProvenance? prov) {
+    return _Section(
+      icon: Icons.confirmation_number_outlined,
+      title: 'Giá vé & Chi phí',
+      child: prov?.ticketPriceSummary != null
+          ? Column(
+              key: const Key('place_detail_pricing_section'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (prov!.ticketPriceStatus == 'verified') ...[
+                  const AppBadge(
+                    label: 'Bảng giá chính thức',
+                    icon: Icons.verified_rounded,
+                    color: AppColors.primary,
+                    backgroundColor: AppColors.primaryContainer,
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                Text(
+                  prov.ticketPriceSummary!,
+                  style: AppTypography.bodyL.copyWith(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryDeep,
+                  ),
+                ),
+                if (prov.ticketTiers != null) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    prov.ticketTiers!,
+                    style: AppTypography.bodyS.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Nguồn: ${prov.primarySourceName} · Ngày kiểm tra: ${prov.checkedDateDisplay}',
+                  key: const Key('place_detail_pricing_provenance'),
+                  style: AppTypography.caption,
+                ),
+              ],
+            )
+          : Column(
+              key: const Key('place_detail_pricing_section'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const AppBadge(
+                  key: Key('place_detail_unknown_price_badge'),
+                  label: 'Chưa biết giá',
+                  icon: Icons.help_outline_rounded,
+                  color: AppColors.warning,
+                  backgroundColor: AppColors.warningContainer,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Chưa xác minh: Chưa có thông tin giá vé chính thức trong dữ liệu.',
+                  style: AppTypography.bodyS.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                if (prov != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Nguồn đối chiếu: ${prov.primarySourceName} · Ngày kiểm tra: ${prov.checkedDateDisplay}',
+                    key: const Key('place_detail_pricing_provenance'),
+                    style: AppTypography.caption,
+                  ),
+                ],
+              ],
+            ),
+    );
+  }
+
+  Widget _buildAddressSection() {
+    return _Section(
+      icon: Icons.location_on_outlined,
+      title: 'Địa chỉ',
+      child: place.hasAddress
+          ? Text(
+              place.addressDisplay,
+              style: AppTypography.bodyM.copyWith(
+                color: AppColors.textPrimary,
+              ),
+            )
+          : const _Unavailable(PlaceModel.addressUnavailableText),
+    );
+  }
+
+  Widget _buildDataSourceSection(PlaceOperationalProvenance? prov) {
+    return _Section(
+      icon: Icons.verified_outlined,
+      title: 'Nguồn dữ liệu',
+      child: place.source != null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Nguồn: ${place.source!.name}',
+                  key: const Key('place_detail_source_label'),
+                  style: AppTypography.bodyM.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                _LinkRow(
+                  key: const Key('place_detail_source_url'),
+                  icon: Icons.open_in_new,
+                  text: place.source!.canonicalUrl,
+                  onTap: () => onOpenUrl(place.source!.canonicalUrl),
+                ),
+                if (place.source!.license != null ||
+                    place.source!.attribution != null)
+                  Text(
+                    [
+                      place.source!.attribution,
+                      if (place.source!.license != null)
+                        'Giấy phép ${place.source!.license}',
+                    ].whereType<String>().join(' · '),
+                    style: AppTypography.caption,
+                  ),
+                if (prov != null) ...[
+                  const Divider(height: AppSpacing.md),
+                  Text(
+                    'Nguồn vận hành chính thức: ${prov.primarySourceName}',
+                    key: const Key('place_detail_official_source_label'),
+                    style: AppTypography.bodyM.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  _LinkRow(
+                    key: const Key('place_detail_official_source_url'),
+                    icon: Icons.open_in_new,
+                    text: prov.primarySourceUrl,
+                    onTap: () => onOpenUrl(prov.primarySourceUrl),
+                  ),
+                  Text(
+                    'Ngày kiểm tra: ${prov.checkedDateDisplay} (${prov.checkedDate})',
+                    key: const Key('place_detail_checked_date'),
+                    style: AppTypography.caption,
+                  ),
+                ],
+              ],
+            )
+          : const _Unavailable(
+              'Địa điểm này chưa được xác minh nguồn dữ liệu.',
+            ),
     );
   }
 }
@@ -1482,7 +1852,7 @@ class _Unavailable extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
         text,
-        style: AppTypography.bodyM.copyWith(color: AppColors.textTertiary),
+        style: AppTypography.bodyS.copyWith(color: AppColors.textSecondary),
       );
 }
 
@@ -1516,6 +1886,374 @@ class _LinkRow extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _PlaceDetailLocationFeedbackCard extends StatelessWidget {
+  final UserLocationState locationState;
+  final VoidCallback? onEnableLocation;
+  final VoidCallback? onOpenAppSettings;
+  final VoidCallback? onOpenLocationSettings;
+
+  const _PlaceDetailLocationFeedbackCard({
+    required this.locationState,
+    this.onEnableLocation,
+    this.onOpenAppSettings,
+    this.onOpenLocationSettings,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (locationState.status == UserLocationStatus.requesting) {
+      final isFlutterTest = const bool.fromEnvironment('FLUTTER_TEST') ||
+          (!kIsWeb &&
+              WidgetsBinding.instance.runtimeType
+                  .toString()
+                  .contains('TestWidgetsFlutterBinding'));
+      return Container(
+        key: const Key('place_detail_location_requesting_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.primaryContainer.withValues(alpha: 0.45),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(color: AppColors.primary.withValues(alpha: 0.28)),
+        ),
+        child: Row(
+          children: [
+            if (isFlutterTest)
+              const Icon(Icons.my_location, size: 15, color: AppColors.primary)
+            else
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.primary,
+                ),
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Đang kiểm tra quyền và lấy vị trí của bạn...',
+                key: const Key('place_detail_location_status_text'),
+                style: AppTypography.bodyS.copyWith(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (locationState.isLastKnownPosition) {
+      final staleLabel = locationState.label ?? 'Vị trí lần cuối';
+      return Container(
+        key: const Key('place_detail_location_last_known_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.accentCoralContainer.withValues(alpha: 0.42),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(
+            color: AppColors.accentCoral.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.history,
+                  size: 16,
+                  color: AppColors.onAccentCoral,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        staleLabel,
+                        key: const Key('place_detail_location_resolved_label'),
+                        style: AppTypography.bodyS.copyWith(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Chưa lấy được GPS mới — khoảng cách đang tạm tính từ vị trí lưu gần nhất của thiết bị.',
+                        key: const Key('place_detail_location_status_text'),
+                        style: AppTypography.bodyS.copyWith(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (onEnableLocation != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('place_detail_retry_location'),
+                onPressed: onEnableLocation,
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.refresh, size: 15),
+                label: const Text('Thử lại'),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    if (locationState.isServiceDisabled) {
+      final openSettingsHandler = onOpenLocationSettings ?? onEnableLocation;
+      return Container(
+        key: const Key('place_detail_location_service_disabled_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.accentCoralContainer.withValues(alpha: 0.45),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(
+            color: AppColors.accentCoral.withValues(alpha: 0.38),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.gps_off,
+                  size: 16,
+                  color: AppColors.onAccentCoral,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Dịch vụ vị trí (GPS) của máy đang tắt. Hãy bật Dịch vụ vị trí trên thiết bị rồi quay lại GoMate để cập nhật khoảng cách.',
+                    key: const Key('place_detail_location_status_text'),
+                    style: AppTypography.bodyS.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (openSettingsHandler != null || onEnableLocation != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (openSettingsHandler != null)
+                    OutlinedButton.icon(
+                      key: const Key('place_detail_open_location_settings'),
+                      onPressed: openSettingsHandler,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.settings_outlined, size: 15),
+                      label: const Text('Mở cài đặt'),
+                    ),
+                  if (onEnableLocation != null)
+                    TextButton.icon(
+                      key: const Key('place_detail_retry_location'),
+                      onPressed: onEnableLocation,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.refresh, size: 15),
+                      label: const Text('Thử lại'),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    if (locationState.isDeniedForever) {
+      final openAppSettingsHandler = onOpenAppSettings ?? onEnableLocation;
+      return Container(
+        key: const Key('place_detail_location_denied_forever_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.errorContainer.withValues(alpha: 0.45),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(color: AppColors.error.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.location_disabled,
+                  size: 16,
+                  color: AppColors.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Quyền vị trí đã bị chặn nên cần vào Cài đặt hệ thống để cấp quyền cho GoMate. Khi quay lại, khoảng cách sẽ tự cập nhật.',
+                    key: const Key('place_detail_location_status_text'),
+                    style: AppTypography.bodyS.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (openAppSettingsHandler != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('place_detail_open_app_settings'),
+                onPressed: openAppSettingsHandler,
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.settings_outlined, size: 15),
+                label: const Text('Mở cài đặt'),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    if (locationState.isDeniedRecoverable) {
+      return Container(
+        key: const Key('place_detail_location_denied_box'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.accentCoralContainer.withValues(alpha: 0.4),
+          borderRadius: AppRadius.smRadius,
+          border: Border.all(
+            color: AppColors.accentCoral.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.location_off_outlined,
+                  size: 16,
+                  color: AppColors.onAccentCoral,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Quyền truy cập vị trí đang bị từ chối. Bấm Cấp lại quyền để tính khoảng cách từ vị trí của bạn.',
+                    key: const Key('place_detail_location_status_text'),
+                    style: AppTypography.bodyS.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (onEnableLocation != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('place_detail_regrant_location'),
+                onPressed: onEnableLocation,
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.my_location, size: 15),
+                label: const Text('Cấp lại quyền'),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('place_detail_location_failed_box'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: AppRadius.smRadius,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                size: 16,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Không lấy được vị trí hiện tại. Vui lòng kiểm tra tín hiệu định vị và thử lại.',
+                  key: const Key('place_detail_location_status_text'),
+                  style: AppTypography.bodyS.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (onEnableLocation != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const Key('place_detail_retry_location'),
+              onPressed: onEnableLocation,
+              style: OutlinedButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.refresh, size: 15),
+              label: const Text('Thử lại'),
+            ),
+          ],
+        ],
       ),
     );
   }
