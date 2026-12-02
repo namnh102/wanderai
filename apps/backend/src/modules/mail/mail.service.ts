@@ -1,10 +1,15 @@
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   MAIL_TRANSPORT,
   MailTransport,
   SendMailResult,
 } from './transports/mail-transport.interface';
+import { NoopLogMailTransport } from './transports/noop-log-mail.transport';
 
 export interface SendPasswordResetEmailInput {
   to: string;
@@ -32,6 +37,38 @@ export class MailService {
     } catch {
       const separator = baseUrl.includes('?') ? '&' : '?';
       return `${baseUrl}${separator}token=${encodeURIComponent(rawToken)}`;
+    }
+  }
+
+  isStrictDeliveryEnabled(): boolean {
+    const raw =
+      this.configService.get<string>('MAIL_STRICT_DELIVERY')?.trim() ||
+      process.env.MAIL_STRICT_DELIVERY?.trim() ||
+      '';
+    return ['1', 'true', 'yes', 'on'].includes(raw.toLowerCase());
+  }
+
+  async verifyStagingMailReadyIfStrict(): Promise<void> {
+    if (!this.isStrictDeliveryEnabled()) {
+      return;
+    }
+    if (this.mailTransport instanceof NoopLogMailTransport) {
+      throw new ServiceUnavailableException({
+        message:
+          'Dịch vụ gửi email đặt lại mật khẩu chưa được cấu hình SMTP trên staging.',
+        errorCode: 'MAIL_NOT_CONFIGURED',
+      });
+    }
+    if (typeof this.mailTransport.verifyConnection === 'function') {
+      try {
+        await this.mailTransport.verifyConnection();
+      } catch {
+        throw new ServiceUnavailableException({
+          message:
+            'Không thể kết nối máy chủ gửi email đặt lại mật khẩu. Vui lòng thử lại sau.',
+          errorCode: 'MAIL_DELIVERY_FAILED',
+        });
+      }
     }
   }
 

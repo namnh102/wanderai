@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -9,12 +8,14 @@ import '../../../../core/utils/vietnamese_labels.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/rating_view.dart';
+import '../../../../core/widgets/verified_place_photo_box.dart';
 import '../../../location/domain/geo_distance.dart';
 import '../../../map/data/place_model.dart';
 import '../../../places/presentation/place_detail_screen.dart';
 
 /// Compact factual place card for Home / Discover.
-/// Enforces DUX-02 rating honesty and factual address/distance visibility.
+/// Enforces DUX-02 rating honesty, distinct photo loading/error/missing states,
+/// photo attribution, and live distance recalculation.
 class HomeVerifiedPlaceTile extends StatelessWidget {
   final PlaceModel place;
   final LatLng? userPosition;
@@ -32,61 +33,48 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
     final catColor = AppColors.forCategory(place.categoryName);
     final catLabel = humanizeCategoryVi(place.categoryName);
     final computedDist =
-        place.distanceKm ?? distanceFromUserKm(userPosition, place.latitude, place.longitude);
-    final hasPhoto =
-        place.coverImage != null && place.coverImage!.startsWith('http');
+        distanceFromUserKm(userPosition, place.latitude, place.longitude) ??
+            place.distanceKm;
+    final photoUrl = place.primaryVerifiedPhotoUrl;
+    final hasPhoto = photoUrl != null;
+    final attribution = place.imageAttributionLine;
 
     return AppCard(
       onTap: onTap,
-      padding: const EdgeInsets.all(AppSpacing.mdSmall),
+      padding: EdgeInsets.symmetric(
+        horizontal: AppSpacing.mdSmall,
+        vertical: hasPhoto ? AppSpacing.mdSmall : AppSpacing.sm + 2,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ClipRRect(
-            borderRadius: AppRadius.mdRadius,
-            child: Container(
-              width: 64,
-              height: 64,
+          if (hasPhoto)
+            VerifiedPlacePhotoBox(
+              key: Key('place_tile_photo_${place.id}'),
+              imageUrl: photoUrl,
+              keyPrefix: 'place_tile_${place.id}',
+              width: 72,
+              height: 72,
+              borderRadius: AppRadius.mdRadius,
+              accentColor: catColor,
+              compactStatusText: true,
+            )
+          else
+            Container(
+              key: Key('place_tile_compact_no_photo_${place.id}'),
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    catColor.withValues(alpha: 0.18),
-                    catColor.withValues(alpha: 0.08),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+                color: catColor.withValues(alpha: 0.12),
+                borderRadius: AppRadius.smRadius,
               ),
-              child: hasPhoto
-                  ? CachedNetworkImage(
-                      imageUrl: place.coverImage!,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 192,
-                      memCacheHeight: 192,
-                      placeholder: (_, __) => Center(
-                        child: Icon(
-                          placeCategoryIcon(place.categoryName),
-                          color: catColor,
-                          size: 26,
-                        ),
-                      ),
-                      errorWidget: (_, __, ___) => Center(
-                        child: Icon(
-                          placeCategoryIcon(place.categoryName),
-                          color: catColor,
-                          size: 26,
-                        ),
-                      ),
-                    )
-                  : Center(
-                      child: Icon(
-                        placeCategoryIcon(place.categoryName),
-                        color: catColor,
-                        size: 26,
-                      ),
-                    ),
+              alignment: Alignment.center,
+              child: Icon(
+                placeCategoryIcon(place.categoryName),
+                color: catColor,
+                size: 22,
+              ),
             ),
-          ),
           const SizedBox(width: AppSpacing.mdSmall),
           Expanded(
             child: Column(
@@ -100,7 +88,7 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
                         place.name,
                         style: AppTypography.h3.copyWith(
                           fontSize: 15,
-                          height: 1.34,
+                          height: 1.32,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -109,6 +97,7 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
                     if (computedDist != null) ...[
                       const SizedBox(width: AppSpacing.xs),
                       Container(
+                        key: Key('place_tile_distance_${place.id}'),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
                           vertical: 3,
@@ -160,9 +149,30 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
                         icon: Icons.info_outline_rounded,
                         color: AppColors.textSecondary,
                         backgroundColor: AppColors.surfaceContainer,
+                      )
+                    else if (!hasPhoto)
+                      AppBadge(
+                        key: Key('place_tile_missing_photo_${place.id}'),
+                        label: 'Chưa có ảnh',
+                        icon: Icons.hide_image_outlined,
+                        color: AppColors.textSecondary,
+                        backgroundColor: AppColors.surfaceContainer,
                       ),
                   ],
                 ),
+                if (attribution != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    attribution,
+                    key: Key('place_tile_photo_attribution_${place.id}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 10.5,
+                      color: AppColors.textTertiary,
+                    ),
+                  ),
+                ],
                 if (place.dualHoursDecisionNotice != null) ...[
                   const SizedBox(height: 5),
                   Container(
@@ -207,7 +217,7 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
                     ),
                   ),
                 ],
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Text(
                   place.addressDisplay,
                   style: AppTypography.caption.copyWith(
@@ -216,7 +226,7 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 RatingView(
                   rating: place.rating,
                   reviewCount: place.reviewCount,

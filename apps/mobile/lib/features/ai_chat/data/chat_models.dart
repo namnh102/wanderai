@@ -125,6 +125,7 @@ class WandyPlanningContext {
   static WandyPlanningContext? extractFromPrompt(
     String rawPrompt, {
     String assistantReply = '',
+    bool requirePlanVerb = true,
   }) {
     final trimmed = rawPrompt.trim();
     if (trimmed.isEmpty) return null;
@@ -136,10 +137,10 @@ class WandyPlanningContext {
     final replyHasSchedule = assistantReply.isNotEmpty &&
         RegExp(r'lịch\s*trình', caseSensitive: false)
             .hasMatch(assistantReply) &&
-        RegExp(r'\b\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}\b')
+        RegExp(r'\b\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}:\d{2}\b')
             .hasMatch(assistantReply);
 
-    if (!planIntent.hasMatch(lower) && !replyHasSchedule) {
+    if (requirePlanVerb && !planIntent.hasMatch(lower) && !replyHasSchedule) {
       return null;
     }
 
@@ -211,9 +212,12 @@ class WandyPlanningContext {
     String? timeStart;
     String? timeEnd;
     final mTime = RegExp(
-      r'từ\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\s*(?:đến|tới|-)\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?',
+      r'từ\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\s*(?:đến|tới|[-–—])\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?',
       caseSensitive: false,
-    ).firstMatch(lower);
+    ).firstMatch(lower) ??
+        RegExp(
+          r'\b(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})\b',
+        ).firstMatch(lower);
     if (mTime != null) {
       final sh = int.tryParse(mTime.group(1)!) ?? -1;
       final sm = int.tryParse(mTime.group(2) ?? '0') ?? 0;

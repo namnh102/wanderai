@@ -281,20 +281,35 @@ class UserLocationState {
       status == UserLocationStatus.denied &&
       permissionState != LocationPermissionState.deniedForever;
 
-  /// Formats an honest Vietnamese age label for a cached device fix.
-  static String formatLastKnownLabel(
+  /// Formats only the age portion (e.g. `10 phút trước`) for a cached device fix.
+  static String formatLastKnownAgeOnly(
     DateTime fixTimestamp, {
     DateTime? now,
   }) {
     final ref = now ?? DateTime.now();
     final diff = ref.difference(fixTimestamp);
     if (diff.isNegative || diff.inSeconds < 60) {
-      return 'Vị trí lần cuối · vừa xong';
+      return 'vừa xong';
     }
     if (diff.inMinutes < 60) {
-      return 'Vị trí lần cuối · ${diff.inMinutes} phút trước';
+      return '${diff.inMinutes} phút trước';
     }
-    return 'Vị trí lần cuối · ${diff.inHours} giờ trước';
+    return '${diff.inHours} giờ trước';
+  }
+
+  /// Age text of the cached fix when [isLastKnownPosition] is true.
+  String? get lastKnownAgeText {
+    if (!isLastKnownPosition || fix == null) return null;
+    return formatLastKnownAgeOnly(fix!.timestamp, now: referenceTime);
+  }
+
+  /// Formats an honest Vietnamese age label for a cached device fix.
+  static String formatLastKnownLabel(
+    DateTime fixTimestamp, {
+    DateTime? now,
+  }) {
+    final age = formatLastKnownAgeOnly(fixTimestamp, now: now);
+    return 'Vị trí lần cuối · $age';
   }
 
   /// Honest, user-facing description of the current state including accuracy

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -20,6 +19,7 @@ import '../../../core/widgets/app_state_banner.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/rating_view.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
+import '../../../core/widgets/verified_place_photo_box.dart';
 import '../../ai_chat/providers/chat_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../location/domain/geo_distance.dart';
@@ -827,9 +827,7 @@ class PlaceDetailView extends StatelessWidget {
                           if (place.isVerified) ...[
                             AppBadge.verified(),
                             Text(
-                              place.hasVerifiedPrice
-                                  ? 'Vị trí & bảng giá chính thức'
-                                  : 'Định danh vị trí (OSM)',
+                              place.listVerificationBadgeLabel,
                               key: const Key('place_detail_verified_scope'),
                               style: AppTypography.caption.copyWith(
                                 color: AppColors.textSecondary,
@@ -884,113 +882,28 @@ class PlaceDetailView extends StatelessWidget {
                     ],
                   ),
                 ],
-                if (place.dualHoursDecisionNotice != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  Container(
-                    key: const Key('place_detail_hero_hours_notice'),
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color:
-                          AppColors.warningContainer.withValues(alpha: 0.85),
-                      borderRadius: AppRadius.smRadius,
-                      border: Border.all(
-                        color: AppColors.warning.withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 1),
-                          child: Icon(
-                            Icons.schedule_rounded,
-                            size: 15,
-                            color: AppColors.warning,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            place.dualHoursDecisionNotice!,
-                            style: AppTypography.caption.copyWith(
-                              color: AppColors.warning,
-                              fontWeight: FontWeight.w700,
-                              height: 1.32,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ] else if (!place.hasVerifiedPhoto &&
-                    !place.hasVerifiedPrice) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  Container(
-                    key: const Key('place_detail_hero_missing_data_notice'),
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface.withValues(alpha: 0.88),
-                      borderRadius: AppRadius.smRadius,
-                      border: Border.all(color: AppColors.softBorder),
-                    ),
-                    child: Text(
-                      'Địa điểm đã được định danh trên OpenStreetMap; hiện còn thiếu ảnh và thông tin giá.',
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
           const SizedBox(height: AppSpacing.mdSmall),
 
-          // ── Curated Gallery or Stable Missing-Photo Frame ──
+          // ── Curated Gallery or Compact Missing-Photo Strip ──
           if (galleryUrls.isNotEmpty) ...[
             SizedBox(
               key: const Key('place_detail_gallery'),
-              height: 140,
+              height: 152,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: galleryUrls.length,
                 separatorBuilder: (_, __) =>
                     const SizedBox(width: AppSpacing.sm),
-                itemBuilder: (_, idx) => ClipRRect(
+                itemBuilder: (_, idx) => VerifiedPlacePhotoBox(
+                  imageUrl: galleryUrls[idx],
+                  keyPrefix: 'place_detail_${place.id}_$idx',
+                  width: galleryUrls.length == 1 ? 328 : 264,
+                  height: 152,
                   borderRadius: AppRadius.cardRadius,
-                  child: Container(
-                    width: 260,
-                    color: AppColors.surfaceContainer,
-                    child: CachedNetworkImage(
-                      imageUrl: galleryUrls[idx],
-                      fit: BoxFit.cover,
-                      memCacheWidth: 520,
-                      memCacheHeight: 352,
-                      placeholder: (_, __) => Center(
-                        child: Icon(
-                          placeCategoryIcon(place.categoryName),
-                          size: 36,
-                          color: catColor.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      errorWidget: (_, __, ___) => Center(
-                        child: Icon(
-                          placeCategoryIcon(place.categoryName),
-                          size: 36,
-                          color: catColor.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    ),
-                  ),
+                  accentColor: catColor,
                 ),
               ),
             ),
@@ -1005,6 +918,7 @@ class PlaceDetailView extends StatelessWidget {
                   if (place.enrichmentMeta?.firstImageLicense != null)
                     place.enrichmentMeta!.firstImageLicense!,
                 ].join(' · '),
+                key: const Key('place_detail_photo_attribution'),
                 style: AppTypography.caption,
               ),
             ],
@@ -1014,46 +928,31 @@ class PlaceDetailView extends StatelessWidget {
               key: const Key('place_detail_no_photo_placeholder'),
               width: double.infinity,
               padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.mdSmall,
+                horizontal: AppSpacing.mdSmall,
+                vertical: 8,
               ),
               decoration: BoxDecoration(
                 color: AppColors.surface,
-                borderRadius: AppRadius.cardRadius,
+                borderRadius: AppRadius.smRadius,
                 border: Border.all(color: AppColors.softBorder),
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: catColor.withValues(alpha: 0.12),
-                      borderRadius: AppRadius.mdRadius,
-                    ),
-                    child: Icon(
-                      Icons.hide_image_outlined,
-                      color: catColor,
-                      size: 22,
-                    ),
+                  Icon(
+                    Icons.hide_image_outlined,
+                    color: catColor,
+                    size: 18,
                   ),
-                  const SizedBox(width: AppSpacing.mdSmall),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Chưa có ảnh xác minh cho địa điểm này',
-                          style: AppTypography.label.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'Thông tin vị trí, chi phí và nguồn dữ liệu vẫn hiển thị đầy đủ bên dưới.',
-                          style: AppTypography.caption,
-                        ),
-                      ],
+                    child: Text(
+                      !place.hasVerifiedPrice
+                          ? 'Chưa có ảnh xác minh · Đã xác minh vị trí, hiện còn thiếu ảnh và giá.'
+                          : 'Chưa có ảnh xác minh cho địa điểm này.',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ],
@@ -1338,69 +1237,82 @@ class PlaceDetailView extends StatelessWidget {
             ),
 
           // ── Cluster 4: Khoản chưa xác minh & Nguồn dữ liệu ──
-          if (prov != null && prov.missingOrUnverifiedFields.isNotEmpty)
-            _Section(
-              icon: Icons.info_outline,
-              title: 'Khoản còn thiếu / Chưa xác minh',
-              child: Column(
-                key: const Key('place_detail_missing_fields_section'),
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var i = 0;
-                      i < prov.missingOrUnverifiedFields.length;
-                      i++) ...[
-                    if (i > 0) const Divider(height: AppSpacing.md),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.warningContainer
-                                .withValues(alpha: 0.75),
-                            borderRadius: AppRadius.smRadius,
-                            border: Border.all(
-                              color: AppColors.warning.withValues(alpha: 0.4),
-                            ),
-                          ),
-                          child: Text(
-                            prov.missingOrUnverifiedFields[i].status,
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.warning,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                prov.missingOrUnverifiedFields[i].label,
-                                style: AppTypography.bodyM.copyWith(
-                                  fontWeight: FontWeight.w600,
+          if (prov != null)
+            Builder(
+              builder: (context) {
+                final visibleMissingFields = prov.missingOrUnverifiedFields
+                    .where(
+                      (f) =>
+                          !(isHoursConflict &&
+                              f.field.toLowerCase().contains('conflict')),
+                    )
+                    .toList();
+                if (visibleMissingFields.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                return _Section(
+                  icon: Icons.info_outline,
+                  title: 'Khoản còn thiếu / Chưa xác minh',
+                  child: Column(
+                    key: const Key('place_detail_missing_fields_section'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var i = 0; i < visibleMissingFields.length; i++) ...[
+                        if (i > 0) const Divider(height: AppSpacing.md),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.warningContainer
+                                    .withValues(alpha: 0.75),
+                                borderRadius: AppRadius.smRadius,
+                                border: Border.all(
+                                  color:
+                                      AppColors.warning.withValues(alpha: 0.4),
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                prov.missingOrUnverifiedFields[i].reason,
-                                style: AppTypography.bodyS.copyWith(
-                                  color: AppColors.textSecondary,
+                              child: Text(
+                                visibleMissingFields[i].status,
+                                style: AppTypography.caption.copyWith(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.warning,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    visibleMissingFields[i].label,
+                                    style: AppTypography.bodyM.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    visibleMissingFields[i].reason,
+                                    style: AppTypography.bodyS.copyWith(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ),
-                  ],
-                ],
-              ),
+                    ],
+                  ),
+                );
+              },
             ),
 
           if (!(isWideDetail && !place.hasCoordinates))
@@ -1566,61 +1478,136 @@ class PlaceDetailView extends StatelessWidget {
                 ],
                 if (isHoursConflict) ...[
                   const SizedBox(height: AppSpacing.sm),
-                  Container(
-                    key: const Key('place_detail_hours_conflict_box'),
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.warningContainer.withValues(alpha: 0.65),
-                      borderRadius: AppRadius.smRadius,
-                      border: Border.all(
-                        color: AppColors.warning.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                  Builder(
+                    builder: (context) {
+                      final sourceUrls = <String>[];
+                      void addUrl(String? raw) {
+                        final clean = raw?.trim();
+                        if (clean != null &&
+                            clean.startsWith('http') &&
+                            !sourceUrls.contains(clean)) {
+                          sourceUrls.add(clean);
+                        }
+                      }
+
+                      addUrl(prov?.primarySourceUrl);
+                      if (prov != null) {
+                        for (final u in prov.corroboratingUrls) {
+                          addUrl(u);
+                        }
+                      }
+                      addUrl(place.source?.canonicalUrl);
+
+                      String labelForSourceUrl(String url, int index) {
+                        final host = Uri.tryParse(url)?.host ?? '';
+                        if (host.contains('visitdanang')) {
+                          return 'Mở Visit Da Nang';
+                        }
+                        if (host.contains('openstreetmap')) {
+                          return 'Mở OpenStreetMap';
+                        }
+                        return 'Mở nguồn ${index + 1}';
+                      }
+
+                      return Container(
+                        key: const Key('place_detail_hours_conflict_box'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color:
+                              AppColors.warningContainer.withValues(alpha: 0.72),
+                          borderRadius: AppRadius.smRadius,
+                          border: Border.all(
+                            color: AppColors.warning.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(
-                              Icons.warning_amber_rounded,
-                              size: 16,
-                              color: AppColors.warning,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Hai nguồn ghi giờ đóng cửa khác nhau',
-                                style: AppTypography.label.copyWith(
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.warning_amber_rounded,
+                                  size: 16,
                                   color: AppColors.warning,
-                                  fontWeight: FontWeight.w700,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Hai nguồn ghi giờ đóng cửa khác nhau',
+                                    style: AppTypography.label.copyWith(
+                                      color: AppColors.warning,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (prov?.openingHoursNote != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                prov!.openingHoursNote!,
+                                style: AppTypography.bodyS.copyWith(
+                                  color: AppColors.textPrimary,
                                 ),
                               ),
+                            ],
+                            const SizedBox(height: 6),
+                            Text(
+                              'Gợi ý: Nên ghé trước mốc đóng cửa sớm hơn hoặc gọi quán / hỏi Wandy để xác nhận trước khi đến muộn.',
+                              key: const Key(
+                                'place_detail_hours_conflict_advice',
+                              ),
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.warning,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
+                            if (sourceUrls.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  for (var i = 0; i < sourceUrls.length; i++)
+                                    OutlinedButton.icon(
+                                      key: Key('place_detail_conflict_source_$i'),
+                                      onPressed: () => onOpenUrl(sourceUrls[i]),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        minimumSize: const Size(0, 32),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        backgroundColor: AppColors.surface,
+                                        side: BorderSide(
+                                          color: AppColors.warning
+                                              .withValues(alpha: 0.55),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.open_in_new,
+                                        size: 13,
+                                        color: AppColors.primary,
+                                      ),
+                                      label: Text(
+                                        labelForSourceUrl(sourceUrls[i], i),
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
-                        if (prov?.openingHoursNote != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            prov!.openingHoursNote!,
-                            style: AppTypography.bodyS.copyWith(
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 6),
-                        Text(
-                          'Gợi ý: Nên ghé trước mốc đóng cửa sớm hơn hoặc gọi quán / hỏi Wandy để xác nhận trước khi đến muộn.',
-                          key: const Key(
-                            'place_detail_hours_conflict_advice',
-                          ),
-                          style: AppTypography.caption.copyWith(
-                            color: AppColors.warning,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ] else if (prov?.openingHoursNote != null) ...[
                   const SizedBox(height: AppSpacing.xs),

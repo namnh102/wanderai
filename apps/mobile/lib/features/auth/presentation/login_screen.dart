@@ -192,10 +192,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  compactHeader ? AppSpacing.md : AppSpacing.lg,
-                  AppSpacing.lg,
-                  AppSpacing.lg,
+                  isKeyboardOpen ? AppSpacing.md : AppSpacing.lg,
+                  isKeyboardOpen ? AppSpacing.xs : (compactHeader ? AppSpacing.md : AppSpacing.lg),
+                  isKeyboardOpen ? AppSpacing.md : AppSpacing.lg,
+                  isKeyboardOpen ? AppSpacing.sm : AppSpacing.lg,
                 ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -294,6 +294,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             hintText: 'ban@vidu.vn',
                             prefixIcon: const Icon(Icons.email_outlined),
                             onChanged: (_) {
+                              ref.read(authProvider.notifier).clearError();
                               if (_inlineError != null ||
                                   _passwordFieldHintError != null) {
                                 setState(() {
@@ -308,7 +309,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     ? 'Email không hợp lệ'
                                     : null,
                           ),
-                          const SizedBox(height: AppSpacing.md),
+                          SizedBox(
+                            height:
+                                isKeyboardOpen ? AppSpacing.sm : AppSpacing.md,
+                          ),
                           AppTextField(
                             key: const Key('login_password_input'),
                             controller: _passCtrl,
@@ -322,8 +326,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             errorText: _passwordFieldHintError,
                             prefixIcon: const Icon(Icons.lock_outlined),
                             onChanged: (_) {
-                              if (_passwordFieldHintError != null) {
-                                setState(() => _passwordFieldHintError = null);
+                              ref.read(authProvider.notifier).clearError();
+                              if (_inlineError != null ||
+                                  _passwordFieldHintError != null) {
+                                setState(() {
+                                  _inlineError = null;
+                                  _passwordFieldHintError = null;
+                                });
                               }
                             },
                             onSubmitted: (_) => _isBusy ? null : _login(),
@@ -355,6 +364,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             key: const Key('login_submit_button'),
                             text: _loading ? 'Đang đăng nhập...' : 'Đăng nhập',
                             isLoading: _loading,
+                            isCompact: isKeyboardOpen,
                             onPressed: _isBusy ? null : _login,
                           ),
                           if (_isBusy) ...[
@@ -370,7 +380,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ),
                           ],
-                          const SizedBox(height: AppSpacing.md),
+                          SizedBox(
+                            height: isKeyboardOpen
+                                ? AppSpacing.xs
+                                : AppSpacing.md,
+                          ),
                           const Row(
                             children: [
                               Expanded(child: Divider()),
@@ -386,7 +400,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               Expanded(child: Divider()),
                             ],
                           ),
-                          const SizedBox(height: AppSpacing.mdSmall),
+                          SizedBox(
+                            height: isKeyboardOpen
+                                ? AppSpacing.xs
+                                : AppSpacing.mdSmall,
+                          ),
                           Row(
                             children: [
                               Expanded(
@@ -399,6 +417,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   variant: googleConfigured
                                       ? AppButtonVariant.secondary
                                       : AppButtonVariant.tonal,
+                                  isCompact: isKeyboardOpen,
                                   isLoading: _socialLoading ==
                                       SocialAuthProvider.google,
                                   onPressed: _isBusy
@@ -419,6 +438,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   variant: facebookConfigured
                                       ? AppButtonVariant.secondary
                                       : AppButtonVariant.tonal,
+                                  isCompact: isKeyboardOpen,
                                   isLoading: _socialLoading ==
                                       SocialAuthProvider.facebook,
                                   onPressed: _isBusy

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
@@ -45,6 +46,10 @@ export class PasswordResetService {
   async forgotPassword(
     dto: ForgotPasswordDto,
   ): Promise<ForgotPasswordResponse> {
+    // Non-enumerating preflight: when MAIL_STRICT_DELIVERY=true on staging, verify SMTP readiness
+    // identically for both registered and unregistered emails before touching user records.
+    await this.mailService.verifyStagingMailReadyIfStrict();
+
     const normalizedEmail = dto.email.toLowerCase().trim();
     const genericResponse: ForgotPasswordResponse = {
       sent: true,
@@ -103,6 +108,17 @@ export class PasswordResetService {
       this.logger.error(
         `Failed to dispatch password reset email for user ${user.id}: ${errorMsg}`,
       );
+      if (this.mailService.isStrictDeliveryEnabled()) {
+        await this.prisma.passwordResetToken.updateMany({
+          where: { tokenHash, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+        throw new ServiceUnavailableException({
+          message:
+            'Không thể gửi email đặt lại mật khẩu lúc này. Vui lòng kiểm tra cấu hình dịch vụ thư hoặc thử lại sau.',
+          errorCode: 'MAIL_DELIVERY_FAILED',
+        });
+      }
     }
 
     return genericResponse;

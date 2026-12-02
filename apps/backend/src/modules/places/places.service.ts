@@ -244,13 +244,23 @@ export class PlacesService {
 
     const mapped = rawItems.map((p) => {
       const osm = p.placeSources.find((s) => s.sourceName === 'osm');
+      const raw = (osm?.rawData ?? null) as Record<string, unknown> | null;
       // Legacy seed prices are not backed by any authoritative dataset: never exposed publicly.
       const { priceMin: _priceMin, priceMax: _priceMax, ...publicPlace } = p;
+      const trustedReviews = p._count.reviews;
+      const resolvedPhone = osmPhone(raw);
+      const operationalProvenance = buildPlaceOperationalProvenance({
+        placeId: p.id,
+        trustedReviewCount: trustedReviews,
+        hasPhone: Boolean(resolvedPhone),
+      });
       const derivedAddress =
-        osmAddress((osm?.rawData ?? null) as Record<string, unknown> | null) ??
+        osmAddress(raw) ??
+        operationalProvenance?.address ??
         CURATED_LO1_POI_PROVENANCE[p.id]?.address ??
         null;
       const lo1Media = this._getLo1MediaMap().get(p.id);
+      const enrichmentMeta = this._getPilotMetaMap().get(p.id) ?? null;
       return {
         rawAddress: p.address,
         item: {
@@ -258,11 +268,22 @@ export class PlacesService {
           ...(lo1Media
             ? { images: lo1Media.images, coverImage: lo1Media.coverImage }
             : {}),
-          reviewCount: p._count.reviews,
-          rating: p._count.reviews > 0 ? p.rating : null,
+          reviewCount: trustedReviews,
+          rating: trustedReviews > 0 ? p.rating : null,
           placeSources: p.placeSources.map(({ rawData: _raw, ...s }) => s),
-          // Factual OSM address only; never the importer-generated places.address.
+          // Factual OSM/official address only; never the importer-generated places.address.
           address: derivedAddress,
+          openingHours:
+            operationalProvenance?.openingHoursStatus === 'partial_conflict' &&
+            operationalProvenance.openingHoursSummary
+              ? operationalProvenance.openingHoursSummary
+              : osmOpeningHours(raw) ??
+                p.openingHours ??
+                (operationalProvenance?.openingHoursStatus === 'verified'
+                  ? operationalProvenance.openingHoursSummary
+                  : null),
+          enrichmentMeta,
+          operationalProvenance,
           isVerified: p.placeSources.length > 0,
           provenanceCount: p.placeSources.length,
         },
@@ -478,7 +499,20 @@ export class PlacesService {
         const osmTimestamp = osmTag(raw, 'osm_timestamp', '_osm_base_timestamp', 'osm_base');
         const trustedReviews = p._count.reviews;
         const itineraryMentions = p._count.itineraryItems;
-        const hasCoverImage = typeof p.coverImage === 'string' && p.coverImage.trim().length > 0;
+        const lo1Media = this._getLo1MediaMap().get(p.id) ?? null;
+        const enrichmentMeta = this._getPilotMetaMap().get(p.id) ?? null;
+        const resolvedPhone = osmPhone(raw);
+        const operationalProvenance = buildPlaceOperationalProvenance({
+          placeId: p.id,
+          trustedReviewCount: trustedReviews,
+          hasPhone: Boolean(resolvedPhone),
+        });
+        const effectiveCoverImage =
+          lo1Media?.coverImage ??
+          (typeof p.coverImage === 'string' && p.coverImage.trim().length > 0
+            ? p.coverImage.trim()
+            : null);
+        const hasCoverImage = Boolean(effectiveCoverImage);
         const hasDescription = typeof p.description === 'string' && p.description.trim().length > 0;
         const multiSourceBonus = p.placeSources.length > 1 ? 10 : 0;
 
@@ -493,15 +527,28 @@ export class PlacesService {
         const { priceMin: _pm, priceMax: _px, _count, placeSources, ...pub } = p;
         return {
           ...pub,
+          ...(lo1Media
+            ? { images: lo1Media.images, coverImage: lo1Media.coverImage }
+            : {}),
           rating: trustedReviews > 0 ? p.rating : null,
           reviewCount: trustedReviews,
           destination: p.destination,
           category: p.category,
           placeSources: placeSources.map(({ rawData: _raw, ...s }) => s),
-          address: osmAddress(raw),
-          openingHours: osmOpeningHours(raw) ?? p.openingHours,
-          website: osmWebsite(raw),
-          phone: osmPhone(raw),
+          address: osmAddress(raw) ?? operationalProvenance?.address ?? null,
+          openingHours:
+            operationalProvenance?.openingHoursStatus === 'partial_conflict' &&
+            operationalProvenance.openingHoursSummary
+              ? operationalProvenance.openingHoursSummary
+              : osmOpeningHours(raw) ??
+                p.openingHours ??
+                (operationalProvenance?.openingHoursStatus === 'verified'
+                  ? operationalProvenance.openingHoursSummary
+                  : null),
+          website: osmWebsite(raw) ?? operationalProvenance?.website ?? null,
+          phone: resolvedPhone,
+          enrichmentMeta,
+          operationalProvenance,
           isVerified: true,
           provenanceCount: placeSources.length,
           freshness: {
@@ -546,6 +593,7 @@ export class PlacesService {
         p.name_en AS "nameEn", 
         p.description,
         p.cover_image AS "coverImage",
+        p.opening_hours AS "openingHours",
         (
           SELECT ${osmAddressSql('ps.raw_data')}
           FROM place_sources ps
@@ -556,7 +604,11 @@ export class PlacesService {
         p.latitude, 
         p.longitude, 
         p.rating, 
-        p.review_count AS "reviewCount",
+        (
+          SELECT COUNT(*)::int
+          FROM reviews r
+          WHERE r.place_id = p.id AND r.trusted = true AND r.deleted_at IS NULL
+        ) AS "trustedReviewCount",
         c.name AS "categoryName",
         d.name AS "destinationName",
         (EXISTS (SELECT 1 FROM place_sources ps WHERE ps.place_id = p.id)) AS "isVerified",
@@ -579,7 +631,40 @@ export class PlacesService {
       LIMIT ${limit};
     `;
 
-    return places;
+    return places.map((row) => {
+      const trustedReviews = Number(row.trustedReviewCount ?? 0);
+      const lo1Media = this._getLo1MediaMap().get(row.id) ?? null;
+      const enrichmentMeta = this._getPilotMetaMap().get(row.id) ?? null;
+      const operationalProvenance = buildPlaceOperationalProvenance({
+        placeId: row.id,
+        trustedReviewCount: trustedReviews,
+        hasPhone: false,
+      });
+      const { trustedReviewCount: _trc, ...rest } = row;
+      return {
+        ...rest,
+        ...(lo1Media
+          ? { images: lo1Media.images, coverImage: lo1Media.coverImage }
+          : {}),
+        reviewCount: trustedReviews,
+        rating: trustedReviews > 0 ? row.rating : null,
+        address:
+          rest.address ??
+          operationalProvenance?.address ??
+          CURATED_LO1_POI_PROVENANCE[row.id]?.address ??
+          null,
+        openingHours:
+          operationalProvenance?.openingHoursStatus === 'partial_conflict' &&
+          operationalProvenance.openingHoursSummary
+            ? operationalProvenance.openingHoursSummary
+            : rest.openingHours ??
+              (operationalProvenance?.openingHoursStatus === 'verified'
+                ? operationalProvenance.openingHoursSummary
+                : null),
+        enrichmentMeta,
+        operationalProvenance,
+      };
+    });
   }
 
   // Gợi ý địa điểm cá nhân hóa dựa trên TravelPreference (REC-A)

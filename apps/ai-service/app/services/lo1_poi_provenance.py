@@ -168,10 +168,10 @@ CURATED_LO1_POI_PROVENANCE: Dict[str, Dict[str, Any]] = {
         "name": "Chợ Hạ Long II",
         "city": "Hạ Long",
         "checked_date": "2026-12-02",
-        "primary_source_name": "Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh",
+        "primary_source_name": "Cổng TTĐT tỉnh Quảng Ninh, Báo Quảng Ninh & OpenStreetMap",
         "primary_source_url": "https://baoquangninh.vn",
         "osm_source_url": "https://www.openstreetmap.org/way/673558390",
-        "address": "Đường Trần Hưng Đạo (khu vực ngã tư Loong Toòng), Phường Trần Hưng Đạo, TP. Hạ Long, Quảng Ninh",
+        "address": "Khu vực ngã tư Loong Toòng (giáp phố Tô Hiến Thành – Lê Lợi), Phường Hồng Gai (trước là P. Yết Kiêu / Trần Hưng Đạo), Quảng Ninh",
         "opening_hours": None,
         "ticket_price": None,
         "missing_or_unverified": [

@@ -13,10 +13,12 @@ fi
 
 set -a
 source "${ENV_FILE}"
+export BACKEND_GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD)"
+export AI_GIT_COMMIT="${BACKEND_GIT_COMMIT}"
 set +a
 
-echo "[1/5] Starting PostgreSQL (PostGIS + pgvector) and Redis..."
-docker compose --env-file "${ENV_FILE}" -f "${SCRIPT_DIR}/docker-compose.staging.yml" up -d --build postgres redis
+echo "[1/5] Starting PostgreSQL (PostGIS + pgvector), Redis, and Mailpit QA Inbox..."
+docker compose --env-file "${ENV_FILE}" -f "${SCRIPT_DIR}/docker-compose.staging.yml" up -d --build postgres redis mailpit
 
 echo "[2/5] Applying Prisma migrations..."
 docker compose --env-file "${ENV_FILE}" -f "${SCRIPT_DIR}/docker-compose.staging.yml" run --rm backend npx prisma migrate deploy

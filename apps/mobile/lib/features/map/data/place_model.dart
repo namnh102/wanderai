@@ -79,6 +79,13 @@ class PlaceModel {
             .map(PlaceReviewModel.fromJson)
             .toList()
         : const <PlaceReviewModel>[];
+    final effectiveReviewCount = (json['reviewCount'] as num?)?.toInt() ??
+        (json['_count'] != null
+            ? ((json['_count'] as Map)['reviews'] as num?)?.toInt() ?? 0
+            : parsedReviews.length);
+    final rawCover = _nonBlank(json['coverImage'] ?? json['cover_image']);
+    final effectiveCover =
+        rawCover ?? (parsedImages.isNotEmpty ? parsedImages.first : null);
 
     return PlaceModel(
       id: json['id'] as String,
@@ -89,11 +96,8 @@ class PlaceModel {
       latitude: (json['latitude'] as num?)?.toDouble(),
       longitude: (json['longitude'] as num?)?.toDouble(),
       rating: (json['rating'] as num?)?.toDouble(),
-      reviewCount: (json['reviewCount'] as num?)?.toInt() ??
-          (json['_count'] != null
-              ? ((json['_count'] as Map)['reviews'] as num?)?.toInt() ?? 0
-              : 0),
-      coverImage: _nonBlank(json['coverImage'] ?? json['cover_image']),
+      reviewCount: effectiveReviewCount,
+      coverImage: effectiveCover,
       images: parsedImages,
       categoryName:
           category?['name'] as String? ?? json['categoryName'] as String?,
@@ -176,11 +180,74 @@ class PlaceModel {
         RegExp(r'\d{1,2}:\d{2}').allMatches(rawHours).length >= 4;
   }
 
-  /// Explicit badge label on list cards explaining what "verified" actually covers.
+  /// Explicit badge label on list & detail cards explaining what "verified" covers.
   String get listVerificationBadgeLabel {
     if (!isVerified) return '';
     if (hasVerifiedPrice) return 'Đã xác minh vị trí & giá';
-    return 'Đã định danh vị trí (OSM)';
+    return 'Đã xác minh vị trí';
+  }
+
+  /// Primary verified photo URL when present.
+  String? get primaryVerifiedPhotoUrl {
+    if (coverImage != null && coverImage!.startsWith('http')) {
+      return coverImage!;
+    }
+    for (final img in images) {
+      if (img.startsWith('http')) return img;
+    }
+    return null;
+  }
+
+  /// Concise attribution string (artist + license) for verified Commons/curated photos.
+  String? get imageAttributionLine {
+    if (!hasVerifiedPhoto) return null;
+    final meta = enrichmentMeta;
+    if (meta == null) return null;
+    final artist = meta.firstImageArtist?.trim();
+    final license = meta.firstImageLicense?.trim();
+    if ((artist == null || artist.isEmpty) &&
+        (license == null || license.isEmpty)) {
+      return null;
+    }
+    final parts = <String>[
+      if (artist != null && artist.isNotEmpty) 'Ảnh: $artist' else 'Ảnh xác minh',
+      if (license != null && license.isNotEmpty) license,
+    ];
+    return parts.join(' · ');
+  }
+
+  PlaceModel copyWith({
+    double? distanceKm,
+    bool clearDistanceKm = false,
+  }) {
+    return PlaceModel(
+      id: id,
+      name: name,
+      nameEn: nameEn,
+      description: description,
+      address: address,
+      latitude: latitude,
+      longitude: longitude,
+      rating: rating,
+      reviewCount: reviewCount,
+      coverImage: coverImage,
+      images: images,
+      categoryName: categoryName,
+      categoryIcon: categoryIcon,
+      categoryColor: categoryColor,
+      destinationId: destinationId,
+      destinationName: destinationName,
+      isVerified: isVerified,
+      provenanceCount: provenanceCount,
+      distanceKm: clearDistanceKm ? null : (distanceKm ?? this.distanceKm),
+      openingHours: openingHours,
+      website: website,
+      phone: phone,
+      source: source,
+      enrichmentMeta: enrichmentMeta,
+      operationalProvenance: operationalProvenance,
+      reviews: reviews,
+    );
   }
 
   /// Concise decision-time notice for dual/conflicting closing hours on list & preview cards.
@@ -357,8 +424,10 @@ class PlaceEnrichmentMeta {
     return PlaceEnrichmentMeta(
       descriptionSourceUrl: json['descriptionSourceUrl'] as String?,
       descriptionLicense: json['descriptionLicense'] as String?,
-      firstImageLicense: firstAttr?.license,
-      firstImageArtist: firstAttr?.artist,
+      firstImageLicense:
+          firstAttr?.license ?? PlaceModel._nonBlank(json['firstImageLicense']),
+      firstImageArtist:
+          firstAttr?.artist ?? PlaceModel._nonBlank(json['firstImageArtist']),
       imageAttributions: parsedAttrs,
     );
   }

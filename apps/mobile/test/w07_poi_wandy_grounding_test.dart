@@ -224,6 +224,9 @@ void main() {
         '8f2b5a69-1293-4efe-8fc5-3a74193edd0f',
       );
       expect(find.textContaining('27/11/2026'), findsWidgets);
+      expect(find.text('Xem 2 nguồn'), findsOneWidget);
+      await tester.tap(find.text('Xem 2 nguồn'));
+      await tester.pumpAndSettle();
       expect(
         find.text('Bảo tàng – Thư viện Quảng Ninh'),
         findsWidgets,

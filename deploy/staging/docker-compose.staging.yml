@@ -91,18 +91,33 @@ services:
       AI_INTERNAL_AUTH_SECRET: ${AI_INTERNAL_AUTH_SECRET:?AI_INTERNAL_AUTH_SECRET required}
       BACKEND_CORS_ORIGINS: https://${STAGING_DOMAIN}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_SECURE: ${SMTP_SECURE:-false}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:-GoMate <no-reply@gomate.vn>}
+      SMTP_FROM: ${SMTP_FROM:-GoMate Staging <no-reply@gomate.vn>}
+      MAIL_STRICT_DELIVERY: ${MAIL_STRICT_DELIVERY:-true}
       APP_RESET_PASSWORD_URL: https://${STAGING_DOMAIN}/reset-password
+      BACKEND_GIT_COMMIT: ${BACKEND_GIT_COMMIT:-}
+      AI_GIT_COMMIT: ${AI_GIT_COMMIT:-}
+      FCM_PUSH_WEBHOOK_URL: ${FCM_PUSH_WEBHOOK_URL:-}
+      FCM_LEGACY_SERVER_KEY: ${FCM_LEGACY_SERVER_KEY:-}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
       interval: 10s
       timeout: 5s
       retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: gomate-staging-mailpit
+    restart: unless-stopped
+    environment:
+      MP_UI_AUTH: ${MAILPIT_QA_AUTH:-qa-inbox:ChangeMeOnVps_QaMail2026!}
+      MP_MAX_MESSAGES: "500"
+    ports:
+      - "127.0.0.1:8025:8025"
 
   caddy:
     image: caddy:2.8-alpine

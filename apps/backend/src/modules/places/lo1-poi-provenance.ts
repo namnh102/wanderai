@@ -282,14 +282,14 @@ export const CURATED_LO1_POI_PROVENANCE: Record<string, CuratedLo1ProvenanceSeed
   '6215446b-2fdd-4014-aacf-23de6e45e264': {
     name: 'Chợ Hạ Long II',
     checkedDate: '2026-12-02',
-    primarySourceName: 'Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh',
+    primarySourceName: 'Cổng TTĐT tỉnh Quảng Ninh, Báo Quảng Ninh & OpenStreetMap',
     primarySourceUrl: 'https://baoquangninh.vn',
     corroboratingUrls: [
       'https://quangninh.gov.vn',
       'https://www.openstreetmap.org/way/673558390',
     ],
     address:
-      'Đường Trần Hưng Đạo (khu vực ngã tư Loong Toòng), Phường Trần Hưng Đạo, TP. Hạ Long, Quảng Ninh',
+      'Khu vực ngã tư Loong Toòng (giáp phố Tô Hiến Thành – Lê Lợi), Phường Hồng Gai (trước là P. Yết Kiêu / Trần Hưng Đạo), Quảng Ninh',
     website: null,
     ticketPriceStatus: 'unverified',
     ticketPriceSummary: null,
@@ -297,7 +297,7 @@ export const CURATED_LO1_POI_PROVENANCE: Record<string, CuratedLo1ProvenanceSeed
     openingHoursStatus: 'unverified',
     openingHoursSummary: null,
     openingHoursNote:
-      'Địa bàn phường Yết Kiêu cũ đã sáp nhập vào phường Trần Hưng Đạo; Ban quản lý chợ chưa công bố khung giờ đóng/mở trực tuyến chính thức.',
+      'Tọa độ OSM way/673558390 (20.95826, 107.08499) nằm tại ngã tư Loong Toòng (giáp phố Tô Hiến Thành – Lê Lợi; trước thuộc P. Yết Kiêu sáp nhập P. Trần Hưng Đạo, nay thuộc P. Hồng Gai). Chưa có số nhà niêm yết hay giờ đóng/mở trực tuyến chính thức của Ban quản lý chợ.',
     curatedMissingFields: [
       {
         field: 'opening_hours',

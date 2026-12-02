@@ -1,5 +1,7 @@
 import {
+  Body,
   Controller,
+  Delete,
   Get,
   Patch,
   Post,
@@ -13,14 +15,50 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RegisterPushDeviceDto } from './dto/push-device.dto';
 import { NotificationsService } from './notifications.service';
+import { PushNotificationService } from './push-notification.service';
 
 @ApiTags('Notifications')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly pushNotificationService: PushNotificationService,
+  ) {}
+
+  @Post('push-devices')
+  @ApiOperation({ summary: 'Gắn thiết bị nhận thông báo đẩy (FCM/APNs) với tài khoản hiện tại' })
+  registerPushDevice(
+    @CurrentUser() user: { id: string },
+    @Body() dto: RegisterPushDeviceDto,
+  ) {
+    return this.pushNotificationService.registerDevice(user.id, dto);
+  }
+
+  @Get('push-devices')
+  @ApiOperation({ summary: 'Danh sách thiết bị nhận thông báo đẩy đang gắn với tài khoản hiện tại' })
+  listPushDevices(@CurrentUser() user: { id: string }) {
+    return this.pushNotificationService.listActiveDevices(user.id);
+  }
+
+  @Delete('push-devices/:deviceId')
+  @ApiOperation({ summary: 'Bỏ liên kết thiết bị nhận thông báo đẩy khi đăng xuất' })
+  unbindPushDevice(
+    @CurrentUser() user: { id: string },
+    @Param('deviceId') deviceId: string,
+  ) {
+    return this.pushNotificationService.unbindDevice(user.id, deviceId, 'LOGOUT');
+  }
+
+  @Post('push-devices/unbind-all')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Bỏ liên kết toàn bộ thiết bị nhận thông báo đẩy của tài khoản hiện tại' })
+  unbindAllPushDevices(@CurrentUser() user: { id: string }) {
+    return this.pushNotificationService.unbindAllForUser(user.id, 'LOGOUT');
+  }
 
   @Get()
   @ApiOperation({ summary: 'Danh sách thông báo trong app và bộ đếm chưa đọc' })

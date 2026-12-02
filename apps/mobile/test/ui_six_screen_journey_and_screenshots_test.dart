@@ -15,8 +15,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wanderai_mobile/core/network/api_client.dart';
 import 'package:wanderai_mobile/core/router/app_router.dart';
 import 'package:wanderai_mobile/core/theme/app_theme.dart';
+import 'package:wanderai_mobile/core/widgets/verified_place_photo_box.dart';
 import 'package:wanderai_mobile/features/ai_chat/presentation/ai_chat_screen.dart';
 import 'package:wanderai_mobile/features/auth/data/auth_social_port.dart';
+import 'package:wanderai_mobile/features/auth/providers/auth_provider.dart';
 import 'package:wanderai_mobile/features/location/providers/user_location_provider.dart';
 import 'package:wanderai_mobile/features/places/providers/place_detail_provider.dart';
 
@@ -304,8 +306,8 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
       'address': 'Đường Trần Quốc Nghiễn, Phường Hồng Hải, Hạ Long, Quảng Ninh',
       'latitude': 20.95092,
       'longitude': 107.08236,
-      'rating': 4.8,
-      'reviewCount': 42,
+      'rating': null,
+      'reviewCount': 0,
       'coverImage': 'https://upload.wikimedia.org/wikipedia/commons/btqn.jpg',
       'images': ['https://upload.wikimedia.org/wikipedia/commons/btqn.jpg'],
       'isVerified': true,
@@ -322,14 +324,14 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
       },
       'enrichmentMeta': {
         'firstImageLicense': 'CC BY-SA 4.0',
-        'firstImageArtist': 'Quang Ninh Museum Media',
+        'firstImageArtist': 'Bùi Thụy Đào Nguyên',
         'imageAttributions': [
           {
             'url': 'https://upload.wikimedia.org/wikipedia/commons/btqn.jpg',
             'commonsPageUrl':
                 'https://commons.wikimedia.org/wiki/File:Bao_tang_Quang_Ninh.jpg',
             'license': 'CC BY-SA 4.0',
-            'artist': 'Quang Ninh Museum Media',
+            'artist': 'Bùi Thụy Đào Nguyên',
             'title': 'Kiến trúc mặt kính Bảo tàng Quảng Ninh bên bờ vịnh',
           },
         ],
@@ -359,11 +361,13 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
       'address': 'K280/23 Hoàng Diệu, Hải Châu, Đà Nẵng',
       'latitude': 16.05914,
       'longitude': 108.21792,
-      'rating': 4.5,
-      'reviewCount': 19,
+      'rating': null,
+      'reviewCount': 0,
       'coverImage':
-          'https://upload.wikimedia.org/wikipedia/commons/banhxeo.jpg',
-      'images': ['https://upload.wikimedia.org/wikipedia/commons/banhxeo.jpg'],
+          'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/Banh_xeo_restaurant_%2849373958091%29.jpg/960px-Banh_xeo_restaurant_%2849373958091%29.jpg',
+      'images': [
+        'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/Banh_xeo_restaurant_%2849373958091%29.jpg/960px-Banh_xeo_restaurant_%2849373958091%29.jpg',
+      ],
       'isVerified': true,
       'provenanceCount': 2,
       'openingHours':
@@ -375,6 +379,21 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
         'sourceId': 'node/4541527689',
         'canonicalUrl': 'https://www.openstreetmap.org/node/4541527689',
         'license': 'ODbL',
+      },
+      'enrichmentMeta': {
+        'firstImageLicense': 'CC BY 2.0',
+        'firstImageArtist': 'Wikimedia Commons',
+        'imageAttributions': [
+          {
+            'url':
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/Banh_xeo_restaurant_%2849373958091%29.jpg/960px-Banh_xeo_restaurant_%2849373958091%29.jpg',
+            'commonsPageUrl':
+                'https://commons.wikimedia.org/wiki/File:Banh_xeo_restaurant_(49373958091).jpg',
+            'license': 'CC BY 2.0',
+            'artist': 'Wikimedia Commons',
+            'title': 'Bánh Xèo Bà Dưỡng Đà Nẵng',
+          },
+        ],
       },
       'operationalProvenance': {
         'checkedDate': '2026-11-30',
@@ -411,9 +430,10 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
     _choHaLong2Id: {
       'id': _choHaLong2Id,
       'name': 'Chợ Hạ Long II',
-      'address': 'Đường Cao Xanh, Thành phố Hạ Long, Quảng Ninh',
-      'latitude': 20.96320,
-      'longitude': 107.07640,
+      'address':
+          'Khu vực ngã tư Loong Toòng (giáp phố Tô Hiến Thành – Lê Lợi), Phường Hồng Gai (trước là P. Yết Kiêu / Trần Hưng Đạo), Quảng Ninh',
+      'latitude': 20.95826,
+      'longitude': 107.08499,
       'rating': null,
       'reviewCount': 0,
       'coverImage': null,
@@ -425,22 +445,27 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
       'destination': {'id': 'dest-hl', 'name': 'Hạ Long'},
       'source': {
         'name': 'OpenStreetMap',
-        'sourceId': 'way/259254444',
-        'canonicalUrl': 'https://www.openstreetmap.org/way/259254444',
+        'sourceId': 'way/673558390',
+        'canonicalUrl': 'https://www.openstreetmap.org/way/673558390',
         'license': 'ODbL',
       },
       'operationalProvenance': {
-        'checkedDate': '2026-11-27',
-        'checkedDateDisplay': '27/11/2026',
-        'primarySourceName': 'OpenStreetMap',
-        'primarySourceUrl': 'https://www.openstreetmap.org/way/259254444',
-        'corroboratingUrls': <String>[],
+        'checkedDate': '2026-12-02',
+        'checkedDateDisplay': '02/12/2026',
+        'primarySourceName':
+            'Cổng TTĐT tỉnh Quảng Ninh, Báo Quảng Ninh & OpenStreetMap',
+        'primarySourceUrl': 'https://baoquangninh.vn',
+        'corroboratingUrls': [
+          'https://quangninh.gov.vn',
+          'https://www.openstreetmap.org/way/673558390',
+        ],
         'ticketPriceStatus': 'unverified',
         'ticketPriceSummary': null,
         'ticketTiers': null,
         'openingHoursStatus': 'unverified',
         'openingHoursSummary': null,
-        'openingHoursNote': null,
+        'openingHoursNote':
+            'Tọa độ OSM way/673558390 (20.95826, 107.08499) nằm tại ngã tư Loong Toòng (giáp phố Tô Hiến Thành – Lê Lợi; trước thuộc P. Yết Kiêu sáp nhập P. Trần Hưng Đạo, nay thuộc P. Hồng Gai). Chưa có số nhà niêm yết hay giờ đóng/mở trực tuyến chính thức của Ban quản lý chợ.',
         'missingOrUnverifiedFields': [
           {
             'field': 'opening_hours',
@@ -457,8 +482,8 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
       'address': 'Số 02 Đường 2 Tháng 9, Hải Châu, Đà Nẵng',
       'latitude': 16.06045,
       'longitude': 108.22355,
-      'rating': 4.7,
-      'reviewCount': 31,
+      'rating': null,
+      'reviewCount': 0,
       'coverImage': 'https://upload.wikimedia.org/wikipedia/commons/cham.jpg',
       'images': ['https://upload.wikimedia.org/wikipedia/commons/cham.jpg'],
       'isVerified': true,
@@ -704,11 +729,11 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
             'can_plan_trip': true,
             'planning_context': {
               'raw_prompt':
-                  'Lập lịch đi Bảo tàng Quảng Ninh từ 08:30 đến 11:30 cho 2 người lớn + 1 sinh viên ngân sách 500k',
+                  'Lập lịch một buổi sáng đi Bảo tàng Quảng Ninh từ 09:00 đến 10:30 cho 2 người lớn + 1 sinh viên ngân sách 500k',
               'party_size': 3,
               'party_description': '2 người lớn + 1 sinh viên',
-              'time_window_start': '08:30',
-              'time_window_end': '11:30',
+              'time_window_start': '09:00',
+              'time_window_end': '10:30',
               'total_budget': 500000,
               'interests': ['culture_history', 'museum'],
               'place_id': _btqnId,
@@ -725,7 +750,7 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
                 'image_url':
                     'https://upload.wikimedia.org/wikipedia/commons/btqn.jpg',
                 'caption': 'Kiến trúc mặt kính Bảo tàng Quảng Ninh bên bờ vịnh',
-                'artist': 'Quang Ninh Museum Media',
+                'artist': 'Bùi Thụy Đào Nguyên',
                 'license': 'CC BY-SA 4.0',
                 'source_name': 'Wikimedia Commons (CC BY-SA 4.0)',
                 'source_url':
@@ -777,20 +802,26 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
     }
 
     if (method == 'POST' && path == '/trips/trip-hl-001/ai-plan') {
+      final reqBody = await _decodeBody(options, requestStream);
+      final reqStart = (reqBody['timeWindowStart'] as String?) ?? '09:00';
+      final reqEnd = (reqBody['timeWindowEnd'] as String?) ?? '10:30';
       return _json(200, {
         'success': true,
         'data': {
           'tripId': 'trip-hl-001',
           'destination': 'Hạ Long',
           'totalDays': 1,
+          'dayCountSource': 'EXPLICIT_SINGLE_SESSION',
+          'isDefaultDayCount': false,
+          'dayCountExplanationVi': 'Đã lập đúng 1 buổi sáng theo yêu cầu của bạn.',
           'overview':
-              'Lịch trình buổi sáng gọn trong khung 08:30–11:30 cho đoàn 2 người lớn + 1 sinh viên.',
+              'Lịch trình buổi sáng gọn trong khung $reqStart–$reqEnd cho đoàn 2 người lớn + 1 sinh viên.',
           'bestTimeToVisit': 'Buổi sáng',
           'preservedContext': {
             'partySize': 3,
             'partyDescription': '2 người lớn + 1 sinh viên',
-            'timeWindowStart': '08:30',
-            'timeWindowEnd': '11:30',
+            'timeWindowStart': reqStart,
+            'timeWindowEnd': reqEnd,
             'totalBudget': 500000,
             'interests': ['culture_history', 'museum'],
           },
@@ -823,8 +854,8 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
               'items': [
                 {
                   'orderIndex': 1,
-                  'startTime': '08:30',
-                  'endTime': '10:00',
+                  'startTime': reqStart,
+                  'endTime': '09:45',
                   'activity': 'Tham quan Bảo tàng Quảng Ninh',
                   'placeId': _btqnId,
                   'placeName': 'Bảo tàng Quảng Ninh',
@@ -836,8 +867,8 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
                 },
                 {
                   'orderIndex': 2,
-                  'startTime': '10:15',
-                  'endTime': '10:45',
+                  'startTime': '09:50',
+                  'endTime': '10:15',
                   'activity': 'Dạo khu ẩm thực Chợ Hạ Long II',
                   'placeId': _choHaLong2Id,
                   'placeName': 'Chợ Hạ Long II',
@@ -846,9 +877,9 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
                 },
                 {
                   'orderIndex': 3,
-                  'startTime': '10:50',
-                  'endTime': '11:30',
-                  'activity': 'Thưởng thức bữa trưa địa phương',
+                  'startTime': '10:15',
+                  'endTime': reqEnd,
+                  'activity': 'Thưởng thức bữa ăn địa phương',
                   'placeId': _baDuongId,
                   'placeName': 'Bánh Xèo Bà Dưỡng',
                   'estimatedCost': null,
@@ -888,8 +919,8 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
                 'id': 'saved-item-1',
                 'itineraryId': 'itin-saved-1',
                 'orderIndex': 1,
-                'startTime': '08:30',
-                'endTime': '10:00',
+                'startTime': '09:00',
+                'endTime': '09:45',
                 'activity': 'Tham quan Bảo tàng Quảng Ninh',
                 'placeId': _btqnId,
                 'estimatedCost': 100000,
@@ -906,8 +937,8 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
                 'id': 'saved-item-2',
                 'itineraryId': 'itin-saved-1',
                 'orderIndex': 2,
-                'startTime': '10:15',
-                'endTime': '10:45',
+                'startTime': '09:50',
+                'endTime': '10:15',
                 'activity': 'Dạo khu ẩm thực Chợ Hạ Long II',
                 'placeId': _choHaLong2Id,
                 'estimatedCost': null,
@@ -915,17 +946,17 @@ class _SixScreenBackendAdapter implements HttpClientAdapter {
                 'place': {
                   'id': _choHaLong2Id,
                   'name': 'Chợ Hạ Long II',
-                  'latitude': 20.96320,
-                  'longitude': 107.07640,
+                  'latitude': 20.95826,
+                  'longitude': 107.08499,
                 },
               },
               {
                 'id': 'saved-item-3',
                 'itineraryId': 'itin-saved-1',
                 'orderIndex': 3,
-                'startTime': '10:50',
-                'endTime': '11:30',
-                'activity': 'Thưởng thức bữa trưa địa phương',
+                'startTime': '10:15',
+                'endTime': '10:30',
+                'activity': 'Thưởng thức bữa ăn địa phương',
                 'placeId': _baDuongId,
                 'estimatedCost': null,
                 'costStatus': 'UNKNOWN',
@@ -1038,6 +1069,9 @@ void main() {
           authSocialPortProvider.overrideWithValue(unconfiguredSocial),
           locationServiceProvider.overrideWithValue(locationService),
           placeDetailPollIntervalProvider.overrideWithValue(null),
+          placePhotoProviderBuilderProvider.overrideWithValue(
+            (_) => MemoryImage(photoPng),
+          ),
           wandyPhotoImageProviderBuilder.overrideWithValue(
             (_) => MemoryImage(photoPng),
           ),
@@ -1273,7 +1307,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.send_rounded));
       await _pumpFrames(tester, 10);
       expect(
-        find.text('Tác giả: Quang Ninh Museum Media'),
+        find.text('Tác giả: Bùi Thụy Đào Nguyên'),
         findsOneWidget,
       );
       expect(find.text('Video đã chọn'), findsOneWidget);
@@ -1290,11 +1324,17 @@ void main() {
       await _pumpFrames(tester, 10);
 
       expect(
-        find.byKey(const Key('ai_plan_constraints_cluster')),
+        find.byKey(const Key('ai_plan_wandy_handoff_banner')),
         findsOneWidget,
       );
-      expect(find.text('08:30 – 11:30'), findsOneWidget);
-      expect(find.text('2 người lớn + 1 sinh viên'), findsOneWidget);
+      expect(
+        find.byKey(const Key('ai_plan_constraints_cluster')),
+        findsNothing,
+      );
+      expect(find.textContaining('09:00 - 10:30'), findsOneWidget);
+      expect(find.textContaining('2 người lớn + 1 sinh viên'), findsWidgets);
+      expect(find.textContaining('Bộ lập lịch C4'), findsNothing);
+      expect(find.text('Tham quan Bảo tàng Quảng Ninh'), findsOneWidget);
       final previewCostFinder =
           find.text('Đã xác minh 100.000đ · 2 khoản chưa biết giá');
       if (previewCostFinder.evaluate().isEmpty) {
@@ -1403,6 +1443,9 @@ void main() {
           locationServiceProvider.overrideWithValue(
             _StaleThenFreshLocationService(),
           ),
+          placePhotoProviderBuilderProvider.overrideWithValue(
+            (_) => MemoryImage(photoPng),
+          ),
           apiClientProvider.overrideWith((ref) {
             final epoch = ref.read(sessionEpochControllerProvider);
             return createApiClient(
@@ -1490,6 +1533,13 @@ void main() {
           locationServiceProvider.overrideWithValue(
             _StaleThenFreshLocationService(),
           ),
+          placePhotoProviderBuilderProvider.overrideWithValue(
+            (_) => MemoryImage(photoPng),
+          ),
+          placeDetailPollIntervalProvider.overrideWithValue(null),
+          wandyPhotoImageProviderBuilder.overrideWithValue(
+            (_) => MemoryImage(photoPng),
+          ),
           apiClientProvider.overrideWith((ref) {
             final epoch = ref.read(sessionEpochControllerProvider);
             return createApiClient(
@@ -1569,8 +1619,23 @@ void main() {
         scrollable: mainVerticalScrollable,
       );
       await _pumpFrames(tester, 4);
-      expect(find.text('Đã định danh vị trí (OSM)'), findsWidgets);
+      expect(find.text('Đã xác minh vị trí'), findsWidgets);
       expect(find.text('Thiếu ảnh & giá'), findsWidgets);
+      // Bà Dưỡng (557.1 km away from Hạ Long) is excluded from nearbyPlaces and placed in out-of-region suggestions!
+      expect(
+        find.byKey(const Key('home_place_$_baDuongId')),
+        findsNothing,
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('home_out_of_region_suggestions_section')),
+        180,
+        scrollable: mainVerticalScrollable,
+      );
+      await _pumpFrames(tester, 4);
+      expect(
+        find.byKey(const Key('home_suggested_place_$_baDuongId')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const Key('place_tile_hours_conflict_$_baDuongId')),
         findsOneWidget,
@@ -1632,11 +1697,24 @@ void main() {
       await _pumpFrames(tester, 6);
       expect(find.byKey(const Key('home_search_bar')), findsOneWidget);
 
-      // ── BUG-04 + BUG-05 + BUG-07: PlaceDetail -> Hỏi Wandy -> Send -> Open Gboard (>= 250dp!) -> Clear Chat keeps POI -> Back to PlaceDetail ──
+      // ── BUG-04 + BUG-05 + BUG-07 + T5: PlaceDetail -> single hours conflict warning -> Hỏi Wandy -> Send -> Open Gboard (>= 250dp!) -> Clear Chat keeps POI -> Back to PlaceDetail ──
       container.read(appRouterProvider).push('/places/$_baDuongId');
       await _pumpFrames(tester, 8);
+      // T5: ONLY ONE prominent hours conflict warning (hero duplicate removed!) + 2 direct source buttons
       expect(
         find.byKey(const Key('place_detail_hero_hours_notice')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('place_detail_hours_conflict_box')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('place_detail_conflict_source_0')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('place_detail_conflict_source_1')),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const Key('place_detail_ask_wandy')));
@@ -1645,6 +1723,8 @@ void main() {
         find.text('Đang hỏi về: Bánh Xèo Bà Dưỡng'),
         findsOneWidget,
       );
+      // T5: Disambiguated "Bỏ chọn" button on active-place banner vs "×" inside typing field
+      expect(find.text('Bỏ chọn'), findsOneWidget);
 
       // Clear prefill in 1 tap and ask "21:15 còn ăn được không?"
       await tester.tap(find.byKey(const Key('ai_chat_clear_input_button')));
@@ -1655,6 +1735,8 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('ai_chat_send_button')));
       await _pumpFrames(tester, 8);
+      // T5: 2 sources grouped under collapsible "Xem 2 nguồn"
+      expect(find.text('Xem 2 nguồn'), findsOneWidget);
 
       // Open Gboard (300dp height on 844dp phone): verify conversation viewport stays >= 300dp (not 85dp!)
       _simulatedKeyboardHeight.value = 300.0;
@@ -1702,6 +1784,320 @@ void main() {
       await tester.pump(const Duration(seconds: 11));
     },
   );
+
+  testWidgets(
+    'T3–T7 integration candidate acceptance: Hạ Long nearby <=10km + stale GPS refresh (T3), 3-state photo box + compact frame + honest badges (T4), 360x800 Wandy & PlaceDetail declutter (T5), Preview top summary + double-tap idempotency (T6), and cancel-A/type-B/logout isolation (T7)',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      // Exact 360x800 logical viewport (720x1600 @ 2.0 DPR)
+      tester.view.physicalSize = const Size(720, 1600);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetViewInsets();
+      });
+
+      final backend = _SixScreenBackendAdapter();
+      final locationService = _StaleThenFreshLocationService();
+      var photoLoadMode = 'loading';
+      Completer<ImageInfo>? pendingImageCompleter;
+
+      final decodedPhoto = await tester.runAsync(() async {
+        final codec = await ui.instantiateImageCodec(photoPng);
+        final frame = await codec.getNextFrame();
+        return frame.image;
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          authSocialPortProvider.overrideWithValue(
+            SdkAuthSocialPort(
+              googleServerClientId: '',
+              facebookAppId: '',
+              platformOverride: TargetPlatform.android,
+            ),
+          ),
+          locationServiceProvider.overrideWithValue(locationService),
+          placeDetailPollIntervalProvider.overrideWithValue(null),
+          placePhotoProviderBuilderProvider.overrideWithValue((url) {
+            if (photoLoadMode == 'loading') {
+              pendingImageCompleter = Completer<ImageInfo>();
+              return _ControlledFutureImageProvider(
+                keyTag: 'loading_$url',
+                futureFactory: () => pendingImageCompleter!.future,
+              );
+            }
+            if (photoLoadMode == 'error') {
+              return _ControlledFutureImageProvider(
+                keyTag: 'error_$url',
+                futureFactory: () =>
+                    Future<ImageInfo>.error(StateError('HTTP 503')),
+              );
+            }
+            return MemoryImage(photoPng);
+          }),
+          wandyPhotoImageProviderBuilder.overrideWithValue(
+            (_) => MemoryImage(photoPng),
+          ),
+          apiClientProvider.overrideWith((ref) {
+            final epoch = ref.read(sessionEpochControllerProvider);
+            return createApiClient(
+              baseUrlOverride: 'http://localhost:3000',
+              sessionEpoch: epoch,
+            )..httpClientAdapter = backend;
+          }),
+        ],
+      );
+      addTearDown(() {
+        if (pendingImageCompleter != null &&
+            !pendingImageCompleter!.isCompleted &&
+            decodedPhoto != null) {
+          pendingImageCompleter!.complete(ImageInfo(image: decodedPhoto));
+        }
+        container.dispose();
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            routerConfig: container.read(appRouterProvider),
+          ),
+        ),
+      );
+      await _pumpFrames(tester, 8);
+
+      // ── T7: Slow login A -> cancel -> type account B -> late response of A ignored -> B logs in cleanly ──
+      backend.holdLoginCompleter = Completer<void>();
+      await tester.enterText(
+        find.byKey(const Key('login_email_input')),
+        'user.a@gomate.vn',
+      );
+      await tester.enterText(
+        find.byKey(const Key('login_password_input')),
+        'wrongpass',
+      );
+      await tester.ensureVisible(find.byKey(const Key('login_submit_button')));
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        find.byKey(const Key('login_abort_inflight_button')),
+        findsOneWidget,
+      );
+
+      // Cancel A while in flight, then start typing B
+      await tester.tap(find.byKey(const Key('login_abort_inflight_button')));
+      await _pumpFrames(tester, 2);
+      await tester.enterText(
+        find.byKey(const Key('login_email_input')),
+        'user.b@gomate.vn',
+      );
+      await tester.enterText(
+        find.byKey(const Key('login_password_input')),
+        'gomate2026',
+      );
+      await _pumpFrames(tester, 2);
+
+      // Now A's held 401 response arrives late -> B NEVER sees A's error banner!
+      backend.holdLoginCompleter!.complete();
+      backend.holdLoginCompleter = null;
+      await _pumpFrames(tester, 4);
+      expect(find.byKey(const Key('login_error_banner')), findsNothing);
+
+      // B logs in cleanly
+      await tester.ensureVisible(find.byKey(const Key('login_submit_button')));
+      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await _pumpFrames(tester, 10);
+
+      // ── T3 & T4 on Khám phá ──
+      final mainScrollFinder = find.byKey(
+        const PageStorageKey<String>('home_discover_scroll_view'),
+      );
+      expect(mainScrollFinder, findsOneWidget);
+      final mainVerticalScrollable = find
+          .descendant(
+            of: mainScrollFinder,
+            matching: find.byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            ),
+          )
+          .first;
+
+      await tester.scrollUntilVisible(
+        find.text('Địa điểm gần bạn'),
+        160,
+        scrollable: mainVerticalScrollable,
+      );
+      await _pumpFrames(tester, 3);
+
+      // Stale cached GPS -> subtitle is "Theo vị trí lần cuối" + age + "Cập nhật vị trí"
+      expect(find.text('Theo vị trí lần cuối'), findsOneWidget);
+      expect(
+        find.byKey(const Key('home_last_known_location_bar')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('10 phút trước'), findsOneWidget);
+      expect(find.text('Cập nhật vị trí'), findsOneWidget);
+
+      // Nearby list at Hạ Long (20.9502, 107.0735): BTQN (~924 m) is BEFORE Chợ Hạ Long II (~1.5 km), and Bà Dưỡng (557.1 km) is NOT in nearby!
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('home_place_$_choHaLong2Id')),
+        160,
+        scrollable: mainVerticalScrollable,
+      );
+      await _pumpFrames(tester, 3);
+      final btqnTop = tester
+          .getTopLeft(find.byKey(const Key('home_place_$_btqnId')))
+          .dy;
+      final choTop = tester
+          .getTopLeft(find.byKey(const Key('home_place_$_choHaLong2Id')))
+          .dy;
+      expect(btqnTop, lessThan(choTop));
+      expect(find.text('924m'), findsOneWidget);
+      expect(find.text('1.5 km'), findsOneWidget);
+      expect(find.byKey(const Key('home_place_$_baDuongId')), findsNothing);
+      // T4: Compact missing-photo frame for Chợ Hạ Long II + explicit badge scopes + ZERO fake stars
+      expect(
+        find.byKey(const Key('place_tile_compact_no_photo_$_choHaLong2Id')),
+        findsOneWidget,
+      );
+      expect(find.text('Đã xác minh vị trí & giá'), findsWidgets);
+      expect(find.text('Đã xác minh vị trí'), findsWidgets);
+      expect(find.text('4.8 (42)'), findsNothing);
+      expect(find.text('4.5 (19)'), findsNothing);
+
+      // T4: Photo currently in `loading` state
+      expect(
+        find.byKey(const Key('place_tile_${_btqnId}_photo_loading')),
+        findsOneWidget,
+      );
+
+      // T3: Switch location service to fresh fix -> tap "Cập nhật vị trí" -> subtitle switches to live GPS and distances update!
+      photoLoadMode = 'error';
+      locationService.returnStale = false;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('home_refresh_location_button')),
+        -120,
+        scrollable: mainVerticalScrollable,
+      );
+      await tester.tap(find.byKey(const Key('home_refresh_location_button')));
+      await _pumpFrames(tester, 6);
+      expect(find.text('Theo vị trí lần cuối'), findsNothing);
+      expect(find.text('155m'), findsOneWidget);
+
+      // T4: Open PlaceDetail for BTQN to verify photo `error` state + `Thử lại` -> `loaded` + attribution
+      container.read(appRouterProvider).push('/places/$_btqnId');
+      await _pumpFrames(tester, 6);
+      expect(
+        find.byKey(const Key('place_detail_${_btqnId}_0_photo_error')),
+        findsOneWidget,
+      );
+      expect(find.text('Không tải được ảnh'), findsOneWidget);
+      photoLoadMode = 'ok';
+      await tester.tap(
+        find.byKey(const Key('place_detail_${_btqnId}_0_photo_retry')),
+      );
+      await _pumpFrames(tester, 6);
+      expect(
+        find.byKey(const Key('place_detail_${_btqnId}_0_photo_error')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('place_detail_photo_attribution')),
+        findsOneWidget,
+      );
+
+      // T5 on 360x800: Hỏi Wandy with long POI name ("Bảo tàng Nghệ thuật Điêu khắc Chăm Đà Nẵng") + keyboard open -> full name visible, one-handed send works!
+      container.read(appRouterProvider).pop();
+      await _pumpFrames(tester, 4);
+      container.read(appRouterProvider).push('/places/$_chamMuseumId');
+      await _pumpFrames(tester, 6);
+      await tester.tap(find.byKey(const Key('place_detail_ask_wandy')));
+      await _pumpFrames(tester, 6);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 520);
+      await _pumpFrames(tester, 4);
+      expect(tester.takeException(), isNull);
+      expect(
+        find.text('Đang hỏi về: Bảo tàng Nghệ thuật Điêu khắc Chăm Đà Nẵng'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('ai_chat_clear_input_button')));
+      await _pumpFrames(tester, 2);
+      await tester.enterText(
+        find.byKey(const Key('ai_chat_input_field')),
+        'Cho xem ảnh và video',
+      );
+      await tester.tap(find.byKey(const Key('ai_chat_send_button')));
+      await _pumpFrames(tester, 8);
+      tester.view.resetViewInsets();
+      await _pumpFrames(tester, 4);
+
+      // T6 on 360x800: Open Preview -> Stop 1 ("Tham quan Bảo tàng Quảng Ninh", "09:00 – 09:45", "Chi phí: 100.000đ · Đã xác minh") visible immediately above fold + rapid double-tap Áp dụng writes ONLY ONCE!
+      await tester.ensureVisible(find.text('Lập lịch cho chuyến đi'));
+      await tester.tap(find.text('Lập lịch cho chuyến đi'));
+      await _pumpFrames(tester, 6);
+      await tester.tap(find.byKey(const Key('wandy_trip_option_trip-hl-001')));
+      await _pumpFrames(tester, 10);
+
+      final stop1Rect =
+          tester.getRect(find.text('Tham quan Bảo tàng Quảng Ninh'));
+      expect(stop1Rect.bottom, lessThan(800.0));
+      expect(find.textContaining('09:45'), findsOneWidget);
+      expect(find.textContaining('100.000đ · Đã xác minh'), findsWidgets);
+
+      final beforeSaves = backend.bulkSaveCount;
+      await tester.tap(find.byKey(const Key('ai_plan_apply_button')));
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.tap(
+        find.byKey(const Key('ai_plan_apply_button')),
+        warnIfMissed: false,
+      );
+      await _pumpFrames(tester, 10);
+      expect(backend.bulkSaveCount - beforeSaves, 1);
+
+      // T7: Logout clears session cleanly back to /login
+      await container.read(authProvider.notifier).logout();
+      await _pumpFrames(tester, 6);
+      expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 11));
+    },
+  );
+}
+
+class _ControlledFutureImageProvider
+    extends ImageProvider<_ControlledFutureImageProvider> {
+  final String keyTag;
+  final Future<ImageInfo> Function() futureFactory;
+
+  const _ControlledFutureImageProvider({
+    required this.keyTag,
+    required this.futureFactory,
+  });
+
+  @override
+  Future<_ControlledFutureImageProvider> obtainKey(
+    ImageConfiguration configuration,
+  ) =>
+      Future.value(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _ControlledFutureImageProvider key,
+    ImageDecoderCallback decode,
+  ) {
+    return OneFrameImageStreamCompleter(futureFactory());
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ControlledFutureImageProvider && other.keyTag == keyTag;
+
+  @override
+  int get hashCode => keyTag.hashCode;
 }
 
 final ValueNotifier<double> _simulatedKeyboardHeight = ValueNotifier<double>(0);

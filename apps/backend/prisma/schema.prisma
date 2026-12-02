@@ -67,6 +67,7 @@ model User {
   followers     Follow[] @relation("following")
   following     Follow[] @relation("followers")
   notifications Notification[]
+  pushDevices   PushDevice[]
   sentTripInvites     TripInvite[] @relation("TripInviter")
   receivedTripInvites TripInvite[] @relation("TripInvitee")
   sentMatches   Match[]  @relation("sender")
@@ -774,6 +775,10 @@ model EmergencyEventRecipient {
   notificationId  String?                 @unique @map("notification_id") @db.Uuid
   status          EmergencyDeliveryStatus @default(PENDING_DISPLAY)
   dispatchedAt    DateTime                @default(now()) @map("dispatched_at") @db.Timestamptz
+  pushProviderStatus     String           @default("NOT_ATTEMPTED") @map("push_provider_status") @db.VarChar(48)
+  pushProviderAcceptedAt DateTime?        @map("push_provider_accepted_at") @db.Timestamptz
+  pushProviderMessageId  String?          @map("push_provider_message_id") @db.VarChar(255)
+  pushTargetDeviceCount  Int              @default(0) @map("push_target_device_count")
   displayedAt     DateTime?               @map("displayed_at") @db.Timestamptz
   acknowledgedAt  DateTime?               @map("acknowledged_at") @db.Timestamptz
   revokedAt       DateTime?               @map("revoked_at") @db.Timestamptz
@@ -1046,4 +1051,29 @@ model TripInvite {
   @@index([inviteeId, status, createdAt(sort: Desc)])
   @@index([tripId, status])
   @@map("trip_invites")
+}
+
+// ============================================================
+// NHÓM 11: G7 PUSH DEVICES BOUND TO ACCOUNT (SOS & ALERTS)
+// ============================================================
+
+model PushDevice {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  deviceId     String    @map("device_id") @db.VarChar(128)
+  pushToken    String    @map("push_token") @db.VarChar(512)
+  platform     String    @default("android") @db.VarChar(24)
+  isActive     Boolean   @default(true) @map("is_active")
+  boundAt      DateTime  @default(now()) @map("bound_at") @db.Timestamptz
+  unboundAt    DateTime? @map("unbound_at") @db.Timestamptz
+  unbindReason String?   @map("unbind_reason") @db.VarChar(64)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([userId, isActive])
+  @@index([pushToken])
+  @@map("push_devices")
 }

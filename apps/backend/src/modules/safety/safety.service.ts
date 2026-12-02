@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   EmergencyDeliveryStatus,
@@ -13,6 +14,7 @@ import {
   SafetyContactConsentStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PushNotificationService } from '../notifications/push-notification.service';
 import {
   CreateEmergencyEventDto,
   CreateSafetyCheckinDto,
@@ -32,7 +34,10 @@ interface UserSummary {
 export class SafetyService {
   private readonly logger = new Logger(SafetyService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly pushService?: PushNotificationService,
+  ) {}
 
   private displayNameOf(user?: UserSummary | null): string {
     const raw = user?.profile?.displayName?.trim();
@@ -118,6 +123,10 @@ export class SafetyService {
         recipientUserId: string;
         status: EmergencyDeliveryStatus;
         dispatchedAt: Date;
+        pushProviderStatus?: string;
+        pushProviderAcceptedAt?: Date | null;
+        pushProviderMessageId?: string | null;
+        pushTargetDeviceCount?: number;
         displayedAt: Date | null;
         acknowledgedAt: Date | null;
         revokedAt: Date | null;
@@ -144,6 +153,11 @@ export class SafetyService {
       .map((r) => r.acknowledgedAt as Date)
       .sort((a, b) => a.getTime() - b.getTime());
 
+    const pushAcceptedDates = activeRecipients
+      .filter((r) => r.pushProviderAcceptedAt != null)
+      .map((r) => r.pushProviderAcceptedAt as Date)
+      .sort((a, b) => a.getTime() - b.getTime());
+
     const recipientsView = allRecipients.map((r) => ({
       id: r.id,
       contactId: r.contactId,
@@ -154,12 +168,27 @@ export class SafetyService {
         : 'Liên hệ tin cậy',
       status: r.status,
       dispatchedAt: r.dispatchedAt,
+      pushProviderStatus: r.pushProviderStatus ?? 'NOT_ATTEMPTED',
+      pushProviderAcceptedAt: r.pushProviderAcceptedAt ?? null,
+      pushTargetDeviceCount: r.pushTargetDeviceCount ?? 0,
       displayedAt: r.displayedAt,
       acknowledgedAt: r.acknowledgedAt,
       revokedAt: r.revokedAt,
       resendCount: r.resendCount,
       lastResentAt: r.lastResentAt,
     }));
+
+    const isWaitingForDeviceDisplay =
+      !isSandbox &&
+      activeRecipients.length > 0 &&
+      displayedDates.length === 0 &&
+      acknowledgedDates.length === 0;
+
+    const senderWaitingNoticeVi = isWaitingForDeviceDisplay
+      ? pushAcceptedDates.length > 0
+        ? 'Nhà cung cấp thông báo đẩy đã nhận lệnh gửi, nhưng chưa có xác nhận hiển thị từ thiết bị người tin cậy (đang chờ).'
+        : 'Máy chủ đã ghi nhận SOS, đang chờ thiết bị người tin cậy hiển thị cảnh báo.'
+      : null;
 
     return {
       id: row.id,
@@ -175,10 +204,18 @@ export class SafetyService {
       lastResentAt: row.lastResentAt ?? null,
       resolvedAt: row.resolvedAt,
       createdAt: row.createdAt,
+      isWaitingForDeviceDisplay,
+      senderWaitingNoticeVi,
       milestones: {
         serverRecorded: {
           reached: true,
           at: row.createdAt,
+        },
+        pushDispatched: {
+          reached: pushAcceptedDates.length > 0,
+          at: pushAcceptedDates[0] ?? null,
+          acceptedCount: pushAcceptedDates.length,
+          totalRecipients: activeRecipients.length,
         },
         deviceDisplayed: {
           reached: displayedDates.length > 0,
@@ -1152,22 +1189,91 @@ export class SafetyService {
       return { event: hydrated ?? { ...event, recipients: [] }, duplicate: false };
     });
 
+    let finalEvent = createdReal.event;
     if (!createdReal.duplicate) {
+      finalEvent = await this.dispatchPushToActiveRecipients(
+        userId,
+        createdReal.event,
+      );
       this.emitTrace({
         action: 'EVENT_CREATED',
         milestone: 'M1_SERVER_RECORDED',
-        eventId: createdReal.event.id,
+        eventId: finalEvent.id,
         ownerId: userId,
         isSandbox: false,
-        recipientUserIds: (createdReal.event.recipients ?? []).map(
+        recipientUserIds: (finalEvent.recipients ?? []).map(
           (r) => r.recipientUserId,
         ),
       });
     }
 
-    return this.formatEmergencyEventView(createdReal.event, {
+    return this.formatEmergencyEventView(finalEvent, {
       ...(createdReal.duplicate ? { idempotentDuplicate: true } : {}),
     });
+  }
+
+  private async dispatchPushToActiveRecipients(
+    senderId: string,
+    event: any,
+  ): Promise<any> {
+    if (!this.pushService || !Array.isArray(event?.recipients) || event.recipients.length === 0) {
+      return event;
+    }
+
+    const sender = this.prisma.user?.findUnique
+      ? await this.prisma.user.findUnique({
+          where: { id: senderId },
+          select: {
+            id: true,
+            email: true,
+            profile: { select: { displayName: true } },
+          },
+        })
+      : null;
+    const senderDisplayName = this.displayNameOf(sender);
+
+    let anyUpdated = false;
+    for (const rec of event.recipients) {
+      if (
+        rec.status === EmergencyDeliveryStatus.REVOKED ||
+        rec.status === EmergencyDeliveryStatus.ACKNOWLEDGED
+      ) {
+        continue;
+      }
+      const pushRes = await this.pushService.dispatchEmergencyPush(
+        rec.recipientUserId,
+        {
+          eventId: event.id,
+          senderId,
+          senderDisplayName,
+          latitude: event.latitude,
+          longitude: event.longitude,
+          message: event.message ?? null,
+        },
+      );
+      if (this.prisma.emergencyEventRecipient?.update) {
+        await this.prisma.emergencyEventRecipient.update({
+          where: { id: rec.id },
+          data: {
+            pushProviderStatus: pushRes.providerStatus,
+            pushProviderAcceptedAt: pushRes.acceptedAt,
+            pushProviderMessageId: pushRes.messageId,
+            pushTargetDeviceCount: pushRes.targetDeviceCount,
+            // Critically: keep status = PENDING_DISPLAY (displayedAt untouched) until Device B confirms!
+          },
+        });
+        anyUpdated = true;
+      }
+    }
+
+    if (anyUpdated && this.prisma.emergencyEvent?.findUnique) {
+      const refreshed = await this.prisma.emergencyEvent.findUnique({
+        where: { id: event.id },
+        include: this.eventInclude,
+      });
+      if (refreshed) return refreshed;
+    }
+    return event;
   }
 
   async resendEmergencyEvent(userId: string, eventId: string) {
@@ -1330,7 +1436,11 @@ export class SafetyService {
       return updated!;
     });
 
-    return this.formatEmergencyEventView(result, { idempotentResend: true });
+    const finalResent = await this.dispatchPushToActiveRecipients(
+      userId,
+      result,
+    );
+    return this.formatEmergencyEventView(finalResent, { idempotentResend: true });
   }
 
   async listIncomingAlerts(userId: string) {

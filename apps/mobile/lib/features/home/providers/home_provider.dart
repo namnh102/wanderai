@@ -4,10 +4,15 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/router/app_router.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../location/domain/geo_distance.dart';
 import '../../map/data/place_model.dart';
 import '../../map/data/place_repository.dart';
 import '../../map/providers/map_provider.dart';
 import '../data/home_models.dart';
+
+/// Strict spatial ceiling (km) for the "Địa điểm gần bạn" section on Home.
+/// Any place beyond this radius may only appear in a separate suggestion section.
+const double kHomeNearbyRadiusKm = 10.0;
 
 class HomeState {
   final bool isLoading;
@@ -15,6 +20,7 @@ class HomeState {
   final List<PlaceModel> featuredPlaces;
   final List<PlaceModel> trendingPlaces;
   final List<PlaceModel> nearbyPlaces;
+  final List<PlaceModel> outOfRegionSuggestedPlaces;
   final bool isNearbyLoading;
   final bool hasNearbyLoaded;
   final String? userDisplayName;
@@ -31,6 +37,7 @@ class HomeState {
     this.featuredPlaces = const [],
     this.trendingPlaces = const [],
     this.nearbyPlaces = const [],
+    this.outOfRegionSuggestedPlaces = const [],
     this.isNearbyLoading = false,
     this.hasNearbyLoaded = false,
     this.userDisplayName,
@@ -56,6 +63,7 @@ class HomeState {
     List<PlaceModel>? featuredPlaces,
     List<PlaceModel>? trendingPlaces,
     List<PlaceModel>? nearbyPlaces,
+    List<PlaceModel>? outOfRegionSuggestedPlaces,
     bool? isNearbyLoading,
     bool? hasNearbyLoaded,
     String? userDisplayName,
@@ -74,6 +82,8 @@ class HomeState {
       featuredPlaces: featuredPlaces ?? this.featuredPlaces,
       trendingPlaces: trendingPlaces ?? this.trendingPlaces,
       nearbyPlaces: nearbyPlaces ?? this.nearbyPlaces,
+      outOfRegionSuggestedPlaces:
+          outOfRegionSuggestedPlaces ?? this.outOfRegionSuggestedPlaces,
       isNearbyLoading: isNearbyLoading ?? this.isNearbyLoading,
       hasNearbyLoaded: hasNearbyLoaded ?? this.hasNearbyLoaded,
       userDisplayName: userDisplayName ?? this.userDisplayName,
@@ -283,16 +293,71 @@ class HomeNotifier extends StateNotifier<HomeState> {
     final seq = ++_nearbySeq;
     state = state.copyWith(isNearbyLoading: true);
     try {
-      final nearby = await _placeRepo.getNearby(
+      final rawNearby = await _placeRepo.getNearby(
         lat: position.latitude,
         lng: position.longitude,
-        radiusKm: 10,
-        limit: 6,
+        radiusKm: kHomeNearbyRadiusKm,
+        limit: 12,
         verifiedOnly: true,
       );
       if (!mounted || seq != _nearbySeq) return;
+
+      final withinRadius = <PlaceModel>[];
+      final outOfRegionPool = <PlaceModel>[];
+      final seenNearbyIds = <String>{};
+
+      for (final p in rawNearby) {
+        if (!seenNearbyIds.add(p.id)) continue;
+        final distKm =
+            distanceFromUserKm(position, p.latitude, p.longitude) ??
+                p.distanceKm;
+        if (distKm != null && distKm <= kHomeNearbyRadiusKm) {
+          withinRadius.add(p.copyWith(distanceKm: distKm));
+        } else {
+          outOfRegionPool.add(
+            distKm != null
+                ? p.copyWith(distanceKm: distKm)
+                : p.copyWith(clearDistanceKm: true),
+          );
+        }
+      }
+
+      withinRadius.sort((a, b) {
+        final cmp = (a.distanceKm ?? double.infinity)
+            .compareTo(b.distanceKm ?? double.infinity);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+
+      // When the strict 10 km nearby list is sparse (< 3 places), collect
+      // out-of-region suggestions separately — NEVER injecting them into nearbyPlaces.
+      final suggestions = <PlaceModel>[];
+      if (withinRadius.length < 3) {
+        final withinIds = withinRadius.map((e) => e.id).toSet();
+        final seenSugIds = <String>{};
+        for (final cand in [
+          ...outOfRegionPool,
+          ...state.trendingPlaces,
+          ...state.featuredPlaces,
+        ]) {
+          if (withinIds.contains(cand.id) || !seenSugIds.add(cand.id)) continue;
+          final distKm =
+              distanceFromUserKm(position, cand.latitude, cand.longitude) ??
+                  cand.distanceKm;
+          if (distKm != null && distKm <= kHomeNearbyRadiusKm) {
+            continue;
+          }
+          suggestions.add(
+            distKm != null
+                ? cand.copyWith(distanceKm: distKm)
+                : cand.copyWith(clearDistanceKm: true),
+          );
+          if (suggestions.length >= 4) break;
+        }
+      }
+
       state = state.copyWith(
-        nearbyPlaces: nearby,
+        nearbyPlaces: withinRadius.take(6).toList(),
+        outOfRegionSuggestedPlaces: suggestions,
         isNearbyLoading: false,
         hasNearbyLoaded: true,
       );

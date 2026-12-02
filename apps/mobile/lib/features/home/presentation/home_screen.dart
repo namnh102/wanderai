@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +19,7 @@ import '../../../core/widgets/app_section_header.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_state_banner.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
+import '../../../core/widgets/verified_place_photo_box.dart';
 import '../../ai_chat/providers/chat_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../location/providers/user_location_provider.dart';
@@ -101,7 +101,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         isGuest && authStatus != AuthStatus.authenticated;
 
     ref.listen<UserLocationState>(userLocationProvider, (prev, next) {
-      if (next.position != null && prev?.position != next.position) {
+      if (next.position != null &&
+          (prev?.position != next.position ||
+              prev?.fix?.timestamp != next.fix?.timestamp ||
+              prev?.fix?.source != next.fix?.source)) {
         ref.read(homeProvider.notifier).loadNearby(next.position!);
       }
     });
@@ -445,20 +448,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   AppColors.forCategory(p.categoryName);
                               final catLabel =
                                   humanizeCategoryVi(p.categoryName);
-                              final hasPhoto = p.coverImage != null &&
-                                  p.coverImage!.startsWith('http');
-                              final hasRating = p.rating != null;
+                              final photoUrl = p.primaryVerifiedPhotoUrl;
+                              final hasPhoto = photoUrl != null;
+                              final hasRating =
+                                  p.rating != null && p.reviewCount > 0;
                               final hasHoursConflict = p.hasDualHoursConflict;
                               final selectionCue = hasHoursConflict
                                   ? 'Lưu ý 2 mốc giờ'
                                   : (hasRating
                                       ? '${p.rating!.toStringAsFixed(1)} (${p.reviewCount})'
                                       : (!hasPhoto && !p.hasVerifiedPrice
-                                          ? 'Định danh OSM · Thiếu ảnh & giá'
+                                          ? 'Đã xác minh vị trí · Thiếu ảnh & giá'
                                           : (p.hasVerifiedPrice
-                                              ? 'Đã xác minh giá'
+                                              ? 'Đã xác minh vị trí & giá'
                                               : (p.isVerified
-                                                  ? 'Định danh vị trí OSM'
+                                                  ? 'Đã xác minh vị trí'
                                                   : 'Xem chi tiết'))));
                               final IconData? cueIcon = hasHoursConflict
                                   ? Icons.schedule_rounded
@@ -475,7 +479,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                       ? AppColors.warning
                                       : AppColors.primary);
                               return SizedBox(
-                                width: 236,
+                                width: hasPhoto ? 236 : 196,
                                 child: AppCard(
                                   key: Key('home_trending_${p.id}'),
                                   padding: EdgeInsets.zero,
@@ -490,83 +494,66 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           top: Radius.circular(16),
                                         ),
                                         child: SizedBox(
-                                          height: 104,
+                                          height: hasPhoto ? 104 : 68,
                                           width: double.infinity,
                                           child: Stack(
                                             fit: StackFit.expand,
                                             children: [
-                                              DecoratedBox(
-                                                decoration: BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    colors: [
-                                                      color.withValues(
-                                                          alpha: 0.2),
-                                                      color.withValues(
-                                                          alpha: 0.08),
-                                                    ],
-                                                    begin: Alignment.topLeft,
-                                                    end: Alignment.bottomRight,
+                                              if (hasPhoto)
+                                                VerifiedPlacePhotoBox(
+                                                  imageUrl: photoUrl,
+                                                  keyPrefix:
+                                                      'home_trending_${p.id}',
+                                                  width: double.infinity,
+                                                  height: 104,
+                                                  accentColor: color,
+                                                  compactStatusText: true,
+                                                )
+                                              else
+                                                DecoratedBox(
+                                                  decoration: BoxDecoration(
+                                                    gradient: LinearGradient(
+                                                      colors: [
+                                                        color.withValues(
+                                                            alpha: 0.16),
+                                                        color.withValues(
+                                                            alpha: 0.06),
+                                                      ],
+                                                      begin: Alignment.topLeft,
+                                                      end:
+                                                          Alignment.bottomRight,
+                                                    ),
+                                                  ),
+                                                  child: Center(
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Icon(
+                                                          placeCategoryIcon(
+                                                            p.categoryName,
+                                                          ),
+                                                          color: color,
+                                                          size: 20,
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 6,
+                                                        ),
+                                                        Text(
+                                                          'Chưa có ảnh',
+                                                          style: AppTypography
+                                                              .caption
+                                                              .copyWith(
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: color,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
                                                   ),
                                                 ),
-                                                child: hasPhoto
-                                                    ? CachedNetworkImage(
-                                                        imageUrl:
-                                                            p.coverImage!,
-                                                        fit: BoxFit.cover,
-                                                        memCacheWidth: 472,
-                                                        memCacheHeight: 208,
-                                                        placeholder: (_, __) =>
-                                                            Center(
-                                                          child: Icon(
-                                                            placeCategoryIcon(
-                                                                p.categoryName),
-                                                            color: color,
-                                                            size: 32,
-                                                          ),
-                                                        ),
-                                                        errorWidget:
-                                                            (_, __, ___) =>
-                                                                Center(
-                                                          child: Icon(
-                                                            placeCategoryIcon(
-                                                                p.categoryName),
-                                                            color: color,
-                                                            size: 32,
-                                                          ),
-                                                        ),
-                                                      )
-                                                    : Center(
-                                                        child: Column(
-                                                          mainAxisSize:
-                                                              MainAxisSize.min,
-                                                          children: [
-                                                            Icon(
-                                                              placeCategoryIcon(
-                                                                p.categoryName,
-                                                              ),
-                                                              color: color,
-                                                              size: 30,
-                                                            ),
-                                                            const SizedBox(
-                                                              height: 4,
-                                                            ),
-                                                            Text(
-                                                              'Chưa có ảnh',
-                                                              style:
-                                                                  AppTypography
-                                                                      .caption
-                                                                      .copyWith(
-                                                                fontSize: 11,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w600,
-                                                                color: color,
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                              ),
                                               Positioned(
                                                 top: 8,
                                                 left: 8,
@@ -712,9 +699,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     bool isWide,
   ) {
     final bool hasGps = locationState.position != null;
+    final bool isStaleGps = hasGps && locationState.isLastKnownPosition;
     final List<PlaceModel> placesToShow =
         hasGps ? homeState.nearbyPlaces : homeState.featuredPlaces;
     final visiblePlaces = placesToShow.take(isWide ? 6 : 5).toList();
+    final outOfRegionSuggestions = hasGps && visiblePlaces.length < 3
+        ? homeState.outOfRegionSuggestedPlaces.take(isWide ? 4 : 3).toList()
+        : const <PlaceModel>[];
+
+    final String sectionSubtitle;
+    if (!hasGps) {
+      sectionSubtitle = 'Nguồn OpenStreetMap đã qua kiểm chứng';
+    } else if (isStaleGps) {
+      sectionSubtitle = 'Theo vị trí lần cuối';
+    } else {
+      sectionSubtitle = 'Trong bán kính 10 km quanh vị trí hiện tại';
+    }
 
     return [
       SliverToBoxAdapter(
@@ -730,9 +730,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             children: [
               AppSectionHeader(
                 title: hasGps ? 'Địa điểm gần bạn' : 'Địa điểm đã xác minh',
-                subtitle: hasGps
-                    ? 'Dữ liệu OpenStreetMap quanh vị trí hiện tại'
-                    : 'Nguồn OpenStreetMap đã qua kiểm chứng',
+                subtitle: sectionSubtitle,
                 actionLabel: 'Mở Bản đồ →',
                 onAction: () => context.go('/map'),
               ),
@@ -743,12 +741,111 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   onEnableLocation: _onEnableLocation,
                 ),
                 const SizedBox(height: AppSpacing.md),
+              ] else if (isStaleGps) ...[
+                Container(
+                  key: const Key('home_last_known_location_bar'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm + 2,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningContainer.withValues(alpha: 0.65),
+                    borderRadius: AppRadius.smRadius,
+                    border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.history_rounded,
+                            size: 15,
+                            color: AppColors.warning,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'Theo vị trí lần cuối · ${locationState.lastKnownAgeText ?? 'vừa xong'}',
+                              key: const Key('home_last_known_age_text'),
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.warning,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      TextButton.icon(
+                        key: const Key('home_refresh_location_button'),
+                        onPressed:
+                            locationState.status == UserLocationStatus.requesting
+                                ? null
+                                : _onEnableLocation,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(48, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.my_location_rounded, size: 14),
+                        label: const Text(
+                          'Cập nhật vị trí',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.mdSmall),
               ] else if (locationState.label != null) ...[
-                AppBadge(
-                  label: locationState.label!,
-                  icon: Icons.my_location_rounded,
-                  color: AppColors.primary,
-                  backgroundColor: AppColors.primaryContainer,
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    AppBadge(
+                      label: locationState.label!,
+                      icon: Icons.my_location_rounded,
+                      color: AppColors.primary,
+                      backgroundColor: AppColors.primaryContainer,
+                    ),
+                    TextButton.icon(
+                      key: const Key('home_refresh_location_button'),
+                      onPressed:
+                          locationState.status == UserLocationStatus.requesting
+                              ? null
+                              : _onEnableLocation,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        minimumSize: const Size(48, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.refresh_rounded, size: 14),
+                      label: const Text(
+                        'Cập nhật',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: AppSpacing.mdSmall),
               ],
@@ -786,13 +883,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ),
       ),
-      if (!isWide && !(hasGps && homeState.isNearbyLoading) && visiblePlaces.isNotEmpty)
+      if (!isWide &&
+          !(hasGps && homeState.isNearbyLoading) &&
+          visiblePlaces.isNotEmpty)
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             AppSpacing.md,
             0,
             AppSpacing.md,
-            AppSpacing.xxl,
+            outOfRegionSuggestions.isNotEmpty ? AppSpacing.md : AppSpacing.xxl,
           ),
           sliver: SliverList.separated(
             itemCount: visiblePlaces.length,
@@ -807,8 +906,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               );
             },
           ),
+        ),
+      if (!(hasGps && homeState.isNearbyLoading) &&
+          outOfRegionSuggestions.isNotEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            key: const Key('home_out_of_region_suggestions_section'),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.md,
+              AppSpacing.xxl,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const AppSectionHeader(
+                  title: 'Gợi ý khám phá ở khu vực khác',
+                  subtitle:
+                      'Địa điểm nổi bật ngoài bán kính 10 km để bạn tham khảo thêm',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                for (var i = 0; i < outOfRegionSuggestions.length; i++) ...[
+                  if (i > 0) const SizedBox(height: AppSpacing.sm),
+                  HomeVerifiedPlaceTile(
+                    key: Key('home_suggested_place_${outOfRegionSuggestions[i].id}'),
+                    place: outOfRegionSuggestions[i],
+                    userPosition: locationState.position,
+                    onTap: () =>
+                        context.push('/places/${outOfRegionSuggestions[i].id}'),
+                  ),
+                ],
+              ],
+            ),
+          ),
         )
-      else
+      else if (isWide ||
+          (hasGps && homeState.isNearbyLoading) ||
+          visiblePlaces.isEmpty)
         const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xxl)),
     ];
   }

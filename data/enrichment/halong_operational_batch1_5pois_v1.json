@@ -11,9 +11,9 @@
       "is_new_staging_record": false,
       "osm_source_id": "way/673558390",
       "osm_tags_patch": {
-        "addr:street": "Đường Trần Hưng Đạo (ngã tư Loong Toòng)",
-        "addr:suburb": "Phường Trần Hưng Đạo",
-        "addr:city": "TP. Hạ Long, Quảng Ninh"
+        "addr:street": "Khu vực ngã tư Loong Toòng (giáp phố Tô Hiến Thành – Lê Lợi)",
+        "addr:suburb": "Phường Hồng Gai (trước là P. Yết Kiêu / Trần Hưng Đạo)",
+        "addr:city": "Quảng Ninh"
       },
       "opening_hours": null,
       "website": null,

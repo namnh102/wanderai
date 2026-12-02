@@ -63,4 +63,8 @@ export class SmtpMailTransport implements MailTransport {
       messageId: info.messageId,
     };
   }
+
+  async verifyConnection(): Promise<void> {
+    await this.transporter.verify();
+  }
 }

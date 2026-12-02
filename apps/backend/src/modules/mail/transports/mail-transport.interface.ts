@@ -15,4 +15,5 @@ export interface SendMailResult {
 
 export interface MailTransport {
   sendMail(payload: SendMailPayload): Promise<SendMailResult>;
+  verifyConnection?(): Promise<void>;
 }

@@ -146,7 +146,7 @@ class _MockHomeAdapter implements HttpClientAdapter {
             'id': 'p-near',
             'name': 'Tượng đài Lý Thái Tổ',
             'address': 'Đinh Tiên Hoàng, Hoàn Kiếm, Hà Nội',
-            'latitude': 21.0285,
+            'latitude': 21.03075,
             'longitude': 105.8542,
             'rating': null,
             'reviewCount': 0,

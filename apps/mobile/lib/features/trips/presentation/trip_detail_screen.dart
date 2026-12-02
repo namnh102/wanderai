@@ -365,9 +365,33 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     setState(() {
       _activeWandyHandoff = null;
     });
+    final parsedCtx = prompt.trim().isNotEmpty
+        ? WandyPlanningContext.extractFromPrompt(
+            prompt,
+            requirePlanVerb: false,
+          )
+        : null;
+    final hasStructuredOpts = parsedCtx != null &&
+        (parsedCtx.partySize != null ||
+            parsedCtx.timeWindowStart != null ||
+            parsedCtx.totalBudget != null ||
+            parsedCtx.interests.isNotEmpty);
+    final options = hasStructuredOpts
+        ? AiPlanRequestOptions(
+            additionalPrompt: prompt.trim(),
+            partySize: parsedCtx.partySize,
+            partyDescription: parsedCtx.partyDescription,
+            timeWindowStart: parsedCtx.timeWindowStart,
+            timeWindowEnd: parsedCtx.timeWindowEnd,
+            budgetOverride: parsedCtx.totalBudget,
+            interestsOverride:
+                parsedCtx.interests.isEmpty ? null : parsedCtx.interests,
+          )
+        : null;
     final plan = await ref.read(tripDetailProvider.notifier).generateAiPlan(
           widget.tripId,
           prompt: prompt.isNotEmpty ? prompt : null,
+          options: options,
         );
 
     if (!mounted) return;
@@ -453,6 +477,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     final fallbackPromptCtx = (serverPreserved == null && wandyCtx == null)
         ? WandyPlanningContext.extractFromPrompt(
             ref.read(tripDetailProvider).lastPlanPrompt ?? '',
+            requirePlanVerb: false,
           )
         : null;
     final effectivePartyDesc = (serverPreserved?.partyDescription != null &&
@@ -497,97 +522,46 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     ];
     final clusterBudgetAmount =
         effectiveBudget ?? plan.budgetAnalysis.totalBudget;
+    final singlePassHeaderParts = <String>[
+      (effectiveTimeStart != null && effectiveTimeEnd != null)
+          ? 'Khung giờ $effectiveTimeStart – $effectiveTimeEnd'
+          : '${plan.totalDays} ngày',
+      if (effectivePartyDesc != null && effectivePartyDesc.isNotEmpty)
+        effectivePartyDesc,
+      if (clusterBudgetAmount != null)
+        'Ngân sách ${formatVndCurrencyAmount(clusterBudgetAmount, previewCurrency)}',
+    ];
 
     final previewEntries = <Widget>[
-      Container(
-        key: const Key('ai_plan_constraints_cluster'),
-        padding: const EdgeInsets.all(10),
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: AppColors.warmSurface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.softBorder),
-        ),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _buildConstraintPill(
-              icon: Icons.schedule_outlined,
-              label: 'Khung giờ',
-              value: (effectiveTimeStart != null && effectiveTimeEnd != null)
-                  ? '$effectiveTimeStart – $effectiveTimeEnd'
-                  : '${plan.totalDays} ngày',
-            ),
-            _buildConstraintPill(
-              icon: Icons.groups_outlined,
-              label: 'Đoàn khách',
-              value: (effectivePartyDesc != null &&
-                      effectivePartyDesc.isNotEmpty)
-                  ? effectivePartyDesc
-                  : 'Chưa tách hạng vé',
-            ),
-            _buildConstraintPill(
-              icon: Icons.payments_outlined,
-              label: 'Ngân sách',
-              value: clusterBudgetAmount != null
-                  ? formatVndCurrencyAmount(
-                      clusterBudgetAmount,
-                      previewCurrency,
-                    )
-                  : 'Chưa đặt',
-            ),
-          ],
-        ),
-      ),
       if (wandyHandoff != null)
         Container(
           key: const Key('ai_plan_wandy_handoff_banner'),
-          padding: const EdgeInsets.all(12),
-          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
-            color: cs.secondaryContainer.withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: cs.secondary.withValues(alpha: 0.5)),
+            color: cs.secondaryContainer.withValues(alpha: 0.38),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: cs.secondary.withValues(alpha: 0.45)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.sync_alt_rounded, size: 17, color: cs.primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      differsFromChat
-                          ? 'Phương án cuối để xem trước (đã chuẩn hóa từ yêu cầu Wandy AI)'
-                          : 'Phương án xem trước chuyển từ Wandy AI',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (preservedParts.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Giữ nguyên điều kiện: ${preservedParts.join(' • ')}',
-                  key: const Key('ai_plan_preserved_constraints_text'),
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: cs.primary,
-                  ),
+              Text(
+                preservedParts.isNotEmpty
+                    ? 'Giữ nguyên điều kiện: ${preservedParts.join(' • ')}'
+                    : singlePassHeaderParts.join(' • '),
+                key: const Key('ai_plan_preserved_constraints_text'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: cs.primary,
                 ),
-              ],
-              const SizedBox(height: 4),
+              ),
+              const SizedBox(height: 3),
               Text(
                 differsFromChat
-                    ? 'Bộ lập lịch C4 tạo phương án cấu trúc bên dưới (có chi tiết khác lời tư vấn hội thoại ban đầu). Vui lòng xem kỹ phương án cuối này; lịch chỉ được lưu vào chuyến đi khi bạn bấm Áp dụng.'
-                    : 'Chỉ phương án hiển thị bên dưới mới được lưu vào chuyến đi khi bạn bấm Áp dụng.',
+                    ? 'Lịch trình bên dưới đã được sắp xếp lại theo khung giờ và dữ liệu thực tế để bạn duyệt. Chỉ khi bấm Áp dụng thì lịch mới lưu vào chuyến đi.'
+                    : 'Xem chặng đầu, thời gian và chi phí bên dưới; lịch chỉ lưu vào chuyến đi khi bạn bấm Áp dụng.',
                 key: const Key('ai_plan_final_proposal_notice'),
                 style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
               ),
@@ -597,45 +571,64 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
       else if (preservedParts.isNotEmpty)
         Container(
           key: const Key('ai_plan_dialog_preserved_banner'),
-          padding: const EdgeInsets.all(12),
-          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
-            color: cs.secondaryContainer.withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: cs.secondary.withValues(alpha: 0.5)),
+            color: cs.secondaryContainer.withValues(alpha: 0.38),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: cs.secondary.withValues(alpha: 0.45)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.tune_rounded, size: 17, color: cs.primary),
+              Icon(Icons.tune_rounded, size: 16, color: cs.primary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   'Giữ nguyên điều kiện: ${preservedParts.join(' • ')}',
                   key: const Key('ai_plan_preserved_constraints_text'),
                   style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                     color: cs.primary,
                   ),
                 ),
               ),
             ],
           ),
+        )
+      else
+        Container(
+          key: const Key('ai_plan_constraints_cluster'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: BoxDecoration(
+            color: AppColors.warmSurface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.softBorder),
+          ),
+          child: Text(
+            singlePassHeaderParts.join(' • '),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: cs.onSurface,
+            ),
+          ),
         ),
       Container(
         key: const Key('ai_plan_day_count_banner'),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(
           color: plan.isDefaultDayCount
               ? Colors.amber.shade50
-              : cs.primaryContainer.withValues(alpha: 0.25),
-          borderRadius: BorderRadius.circular(12),
+              : cs.primaryContainer.withValues(alpha: 0.2),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: plan.isDefaultDayCount
                 ? Colors.amber.shade700
-                : cs.primary.withValues(alpha: 0.45),
+                : cs.primary.withValues(alpha: 0.35),
           ),
         ),
         child: Row(
@@ -645,19 +638,19 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               plan.isDefaultDayCount
                   ? Icons.calendar_view_day_rounded
                   : Icons.event_available_rounded,
-              size: 18,
+              size: 15,
               color: plan.isDefaultDayCount
                   ? Colors.amber.shade900
                   : cs.primary,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 plan.dayCountNoticeVi ??
-                    'Số ngày trong bản xem trước: ${plan.totalDays} ngày.',
+                    'Số ngày lập lịch: ${plan.totalDays} ngày.',
                 key: const Key('ai_plan_day_count_notice_text'),
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w600,
                   color: plan.isDefaultDayCount
                       ? Colors.amber.shade900
@@ -669,27 +662,24 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         ),
       ),
       if (plan.overview.isNotEmpty)
-        Container(
-          padding: const EdgeInsets.all(12),
-          margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
-          ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
           child: Text(
             plan.overview,
-            style: TextStyle(fontSize: 13, color: cs.onSurface),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
           ),
         ),
       Container(
         key: const Key('ai_plan_budget_summary_card'),
-        padding: const EdgeInsets.all(12),
-        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(
           color: plan.budgetAnalysis.isOverBudget
               ? cs.errorContainer.withValues(alpha: 0.3)
               : cs.primaryContainer.withValues(alpha: 0.2),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: plan.budgetAnalysis.isOverBudget ? cs.error : cs.primary,
           ),
@@ -702,8 +692,10 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         hasUnknownCosts
@@ -724,7 +716,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         key: const Key('ai_plan_known_or_estimated_cost_text'),
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                          fontSize: 15,
                           color: plan.budgetAnalysis.isOverBudget
                               ? cs.error
                               : (isAllUnknownCosts
@@ -732,18 +724,16 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                   : cs.primary),
                         ),
                       ),
-                      if (hasUnknownCosts) ...[
-                        const SizedBox(height: 4),
+                      if (hasUnknownCosts)
                         Text(
                           'Thiếu giá: $unknownCostCount mục (chưa biết)',
                           key: const Key('ai_plan_unknown_cost_count_text'),
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w600,
                             color: Colors.orange.shade900,
                           ),
                         ),
-                      ],
                     ],
                   ),
                 ),
@@ -753,13 +743,14 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(
-                          'Ngân sách: ${formatVndCurrencyAmount(plan.budgetAnalysis.totalBudget!, previewCurrency)}',
-                          key: const Key('ai_plan_total_budget_text'),
-                          textAlign: TextAlign.end,
-                          style: TextStyle(
-                              fontSize: 12, color: cs.onSurfaceVariant),
-                        ),
+                        if (effectiveBudget == null)
+                          Text(
+                            'Ngân sách: ${formatVndCurrencyAmount(plan.budgetAnalysis.totalBudget!, previewCurrency)}',
+                            key: const Key('ai_plan_total_budget_text'),
+                            textAlign: TextAlign.end,
+                            style: TextStyle(
+                                fontSize: 11.5, color: cs.onSurfaceVariant),
+                          ),
                         Text(
                           plan.budgetAnalysis.isOverBudget
                               ? (hasUnknownCosts
@@ -771,7 +762,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                           key: const Key('ai_plan_budget_status_text'),
                           textAlign: TextAlign.end,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11.5,
                             fontWeight: FontWeight.bold,
                             color: plan.budgetAnalysis.isOverBudget
                                 ? cs.error
@@ -788,12 +779,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             ),
             if (c4ProvenanceSummary != null &&
                 c4ProvenanceSummary.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
+                  horizontal: 8,
+                  vertical: 5,
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.surface.withValues(alpha: 0.9),
@@ -810,7 +801,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                   c4ProvenanceSummary,
                   key: const Key('ai_plan_c4_budget_summary_line'),
                   style: AppTypography.label.copyWith(
-                    fontSize: 13,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: plan.budgetAnalysis.isOverBudget
                         ? cs.error
@@ -913,24 +904,24 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => DraggableScrollableSheet(
-          initialChildSize: 0.85,
+          initialChildSize: 0.92,
           minChildSize: 0.5,
-          maxChildSize: 0.95,
+          maxChildSize: 0.96,
           expand: false,
           builder: (ctx, scrollCtrl) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               children: [
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Container(
-                  width: 40,
+                  width: 36,
                   height: 4,
                   decoration: BoxDecoration(
                     color: cs.outlineVariant,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -941,36 +932,37 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                           Row(
                             children: [
                               Icon(Icons.auto_awesome,
-                                  color: cs.primary, size: 20),
-                              const SizedBox(width: 8),
+                                  color: cs.primary, size: 18),
+                              const SizedBox(width: 6),
                               const Expanded(
                                 child: Text(
                                   'Lịch trình từ Wandy AI',
                                   style: TextStyle(
-                                      fontSize: 18,
+                                      fontSize: 16.5,
                                       fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 2),
                           Text(
                             '${plan.destination} • ${plan.totalDays} ngày',
                             style: TextStyle(
-                                fontSize: 13, color: cs.onSurfaceVariant),
+                                fontSize: 12, color: cs.onSurfaceVariant),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close, size: 20),
                       onPressed: isSubmittingApply
                           ? null
                           : () => Navigator.pop(ctx),
                     ),
                   ],
                 ),
-                const Divider(),
+                const Divider(height: 12),
                 Expanded(
                   child: ListView.builder(
                     controller: scrollCtrl,
@@ -1995,48 +1987,6 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           ),
         ],
       ),
-      ),
-    );
-  }
-
-  Widget _buildConstraintPill({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.softBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: AppColors.primary),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: AppTypography.caption.copyWith(fontSize: 10.5),
-                ),
-                Text(
-                  value,
-                  style: AppTypography.label.copyWith(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -227,6 +227,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     super.dispose();
   }
 
+  final Set<String> _expandedSourceMessageIds = <String>{};
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -407,25 +409,33 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(
-                              Icons.place_outlined,
-                              size: 16,
-                              color: AppColors.primary,
+                            const Padding(
+                              padding: EdgeInsets.only(top: 2),
+                              child: Icon(
+                                Icons.place_outlined,
+                                size: 16,
+                                color: AppColors.primary,
+                              ),
                             ),
                             const SizedBox(width: AppSpacing.xs),
                             Expanded(
                               child: Text(
                                 'Đang hỏi về: ${chatState.activePlaceName!}',
+                                key: const Key('ai_chat_active_place_label'),
                                 style: AppTypography.bodyS.copyWith(
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.primary,
+                                  height: 1.3,
                                 ),
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (chatState.activePlaceId != null &&
+                            const SizedBox(width: 6),
+                            if (!isKeyboardOpen &&
+                                chatState.activePlaceId != null &&
                                 chatState.activePlaceId!.trim().isNotEmpty) ...[
                               TextButton.icon(
                                 key: const Key(
@@ -460,20 +470,46 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                               ),
                               const SizedBox(width: 4),
                             ],
-                            IconButton(
-                              key: const Key('ai_chat_clear_active_place'),
-                              icon: const Icon(Icons.close, size: 16),
-                              padding: const EdgeInsets.all(4),
-                              constraints: const BoxConstraints(
-                                minWidth: 28,
-                                minHeight: 28,
+                            Tooltip(
+                              message: 'Bỏ ngữ cảnh địa điểm đang hỏi',
+                              child: OutlinedButton.icon(
+                                key: const Key('ai_chat_clear_active_place'),
+                                onPressed: () {
+                                  ref
+                                      .read(chatProvider.notifier)
+                                      .selectPlaceForChat(null);
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  minimumSize: const Size(0, 26),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  backgroundColor: AppColors.surface,
+                                  side: BorderSide(
+                                    color: AppColors.primary
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                  shape: const RoundedRectangleBorder(
+                                    borderRadius: AppRadius.pillRadius,
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.location_off_outlined,
+                                  size: 13,
+                                  color: AppColors.textSecondary,
+                                ),
+                                label: const Text(
+                                  'Bỏ chọn',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
                               ),
-                              tooltip: 'Bỏ chọn địa điểm',
-                              onPressed: () {
-                                ref
-                                    .read(chatProvider.notifier)
-                                    .selectPlaceForChat(null);
-                              },
                             ),
                           ],
                         ),
@@ -757,7 +793,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       !message.isError &&
                       message.retrievalStatus == RetrievalStatus.ok &&
                       message.sources.isNotEmpty)
-                    _buildSourcesSection(message.sources, cs),
+                    _buildSourcesSection(message.id, message.sources, cs),
                   if (!isUser &&
                       !message.isError &&
                       message.retrievalStatus == RetrievalStatus.empty)
@@ -1921,46 +1957,110 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     );
   }
 
-  Widget _buildSourcesSection(List<String> sources, ColorScheme cs) {
+  Widget _buildSourcesSection(
+    String messageId,
+    List<String> sources,
+    ColorScheme cs,
+  ) {
     if (sources.isEmpty) return const SizedBox.shrink();
+
+    final isGrouped = sources.length >= 2;
+    final isExpanded =
+        !isGrouped || _expandedSourceMessageIds.contains(messageId);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: AppSpacing.xs + 2),
         const Divider(
           height: 1,
           thickness: 0.8,
           color: AppColors.border,
         ),
-        const SizedBox(height: AppSpacing.sm),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.auto_stories_outlined,
-              size: 13,
-              color: AppColors.textSecondary,
-            ),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                'Nguồn dữ liệu truy xuất (chưa đối chiếu từng chi tiết trả lời):',
-                style: AppTypography.label.copyWith(
-                  fontSize: 11,
-                  color: AppColors.textSecondary,
+        const SizedBox(height: 6),
+        if (isGrouped)
+          InkWell(
+            key: Key('wandy_toggle_sources_$messageId'),
+            borderRadius: AppRadius.pillRadius,
+            onTap: () {
+              setState(() {
+                if (_expandedSourceMessageIds.contains(messageId)) {
+                  _expandedSourceMessageIds.remove(messageId);
+                } else {
+                  _expandedSourceMessageIds.add(messageId);
+                }
+              });
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppColors.primaryContainer.withValues(alpha: 0.45),
+                borderRadius: AppRadius.pillRadius,
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.35),
                 ),
               ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.auto_stories_outlined,
+                    size: 13,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    isExpanded
+                        ? 'Ẩn ${sources.length} nguồn'
+                        : 'Xem ${sources.length} nguồn',
+                    style: AppTypography.label.copyWith(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    isExpanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: 16,
+                    color: AppColors.primary,
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: sources.map((url) => _buildSourceChip(url, cs)).toList(),
-        ),
+          )
+        else
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.auto_stories_outlined,
+                size: 13,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  'Nguồn đối chiếu:',
+                  style: AppTypography.label.copyWith(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        if (isExpanded) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: sources.map((url) => _buildSourceChip(url, cs)).toList(),
+          ),
+        ],
       ],
     );
   }
@@ -2217,7 +2317,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     suffixIcon: hasText
                         ? IconButton(
                             key: const Key('ai_chat_clear_input_button'),
-                            tooltip: 'Xóa nội dung nhập',
+                            tooltip: 'Xóa nội dung đang gõ',
                             icon: const Icon(
                               Icons.cancel_rounded,
                               size: 18,
