@@ -55,6 +55,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _onRefresh() async {
+    final authState = ref.read(authProvider);
+    if (authState.isOfflineUnverified) {
+      final ok = await ref.read(authProvider.notifier).retrySessionRestore();
+      if (!mounted) return;
+      if (!ok && ref.read(authProvider).status != AuthStatus.authenticated) {
+        return;
+      }
+    }
     final pos = ref.read(userLocationProvider).position;
     await ref.read(homeProvider.notifier).load(userPosition: pos);
   }
@@ -77,7 +85,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final homeState = ref.watch(homeProvider);
     final locationState = ref.watch(userLocationProvider);
     final isGuest = ref.watch(guestBrowseModeProvider);
-    final authStatus = ref.watch(authProvider.select((s) => s.status));
+    final authState = ref.watch(authProvider);
+    final authStatus = authState.status;
     final showGuestAuthAction =
         isGuest && authStatus != AuthStatus.authenticated;
 
@@ -157,7 +166,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       body: ResponsiveWrapper(
         maxWidth: 1040.0,
-        child: _buildBody(context, homeState, locationState),
+        child: _buildBody(context, homeState, locationState, authState),
       ),
     );
   }
@@ -166,6 +175,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     BuildContext context,
     HomeState homeState,
     UserLocationState locationState,
+    AuthState authState,
   ) {
     if (homeState.isLoading && homeState.destinations.isEmpty) {
       return const _HomeLoadingSkeleton();
@@ -226,7 +236,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (homeState.partialBannerMessage != null) ...[
+                      if (authState.isOfflineUnverified) ...[
+                        AppStateBanner(
+                          key: const Key('home_offline_session_banner'),
+                          message: authState.errorMessage ??
+                              'Không có kết nối mạng. Vui lòng kiểm tra kết nối và thử lại.',
+                          tone: AppStateBannerTone.warning,
+                          actionLabel: 'Thử lại',
+                          onAction: _onRefresh,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                      ] else if (homeState.partialBannerMessage != null) ...[
                         AppStateBanner(
                           message: homeState.partialBannerMessage!,
                           tone: homeState.isOfflineError

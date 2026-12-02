@@ -27,6 +27,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _loading = false;
   String? _inlineError;
   AppStateBannerTone _inlineTone = AppStateBannerTone.error;
+  int _attemptSeq = 0;
 
   @override
   void dispose() {
@@ -38,7 +39,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   Future<void> _register() async {
+    if (_loading) return;
     if (!_formKey.currentState!.validate()) return;
+    final attemptId = ++_attemptSeq;
     setState(() {
       _loading = true;
       _inlineError = null;
@@ -54,7 +57,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           _passCtrl.text,
         );
 
-    if (!mounted) return;
+    if (!mounted || attemptId != _attemptSeq) return;
     setState(() {
       _loading = false;
       if (!ok) {
@@ -70,6 +73,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   void _cancelRegister(String redirectPath) {
+    _attemptSeq++;
+    ref.read(authProvider.notifier).cancelPendingAuth();
     ref.read(authProvider.notifier).clearError();
     ref.read(postLoginRedirectProvider.notifier).state = null;
     ref.read(guestBrowseModeProvider.notifier).state = true;
@@ -97,6 +102,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       key: const Key('register_error_banner'),
                       message: _inlineError!,
                       tone: _inlineTone,
+                      actionLabel: _inlineTone == AppStateBannerTone.warning
+                          ? 'Thử lại'
+                          : null,
+                      onAction: _inlineTone == AppStateBannerTone.warning
+                          ? _register
+                          : null,
                     ),
                     const SizedBox(height: AppSpacing.md),
                   ],
@@ -155,6 +166,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     isLoading: _loading,
                     onPressed: _loading ? null : _register,
                   ),
+                  if (_loading) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    TextButton.icon(
+                      key: const Key('register_abort_inflight_button'),
+                      onPressed: () {
+                        ref.read(authProvider.notifier).cancelPendingAuth();
+                        setState(() {
+                          _loading = false;
+                          _inlineError = null;
+                        });
+                      },
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: const Text('Hủy đăng ký · Đổi tài khoản'),
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.md),
                   TextButton(
                     onPressed: _loading
