@@ -18,12 +18,14 @@ class SafetyNetworkResult {
   final String message;
   final String? serverId;
   final bool isOfflineError;
+  final Map<String, dynamic>? rawData;
 
   const SafetyNetworkResult({
     required this.status,
     required this.message,
     this.serverId,
     this.isOfflineError = false,
+    this.rawData,
   });
 
   bool get isSentOnline => status == SafetyNetworkSendStatus.sentOnline;
@@ -115,10 +117,12 @@ class DioSafetyNetworkClient implements SafetyNetworkClient {
         },
       );
       final id = _extractId(response.data);
+      final mapPayload = _extractDataMap(response.data);
       return SafetyNetworkResult(
         status: SafetyNetworkSendStatus.sentOnline,
         message: 'Đã gửi thành công lên máy chủ',
         serverId: id,
+        rawData: mapPayload,
       );
     } on DioException catch (e) {
       return _mapDioFailure(e);
@@ -182,10 +186,12 @@ class DioSafetyNetworkClient implements SafetyNetworkClient {
         },
       );
       final id = _extractId(response.data);
+      final mapPayload = _extractDataMap(response.data);
       return SafetyNetworkResult(
         status: SafetyNetworkSendStatus.sentOnline,
         message: 'Đã gửi thành công lên máy chủ',
         serverId: id,
+        rawData: mapPayload,
       );
     } on DioException catch (e) {
       return _mapDioFailure(e);
@@ -224,12 +230,14 @@ class DioSafetyNetworkClient implements SafetyNetworkClient {
         },
       );
       final id = _extractId(response.data);
+      final mapPayload = _extractDataMap(response.data);
       return SafetyNetworkResult(
         status: SafetyNetworkSendStatus.sentOnline,
         message: isSandbox
             ? 'Chế độ kiểm thử (Sandbox): Đã ghi nhận kiểm thử lên máy chủ'
             : 'Đã gửi thành công lên máy chủ',
         serverId: id,
+        rawData: mapPayload,
       );
     } on DioException catch (e) {
       return _mapDioFailure(e);
@@ -265,6 +273,17 @@ class DioSafetyNetworkClient implements SafetyNetworkClient {
       if (raw['id'] is String) {
         return raw['id'] as String;
       }
+    }
+    return null;
+  }
+
+  Map<String, dynamic>? _extractDataMap(dynamic raw) {
+    if (raw is Map) {
+      final data = raw['data'];
+      if (data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      return Map<String, dynamic>.from(raw);
     }
     return null;
   }

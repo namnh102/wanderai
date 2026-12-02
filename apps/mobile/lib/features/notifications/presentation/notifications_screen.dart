@@ -11,6 +11,7 @@ import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_error_state.dart';
 import '../../../core/widgets/app_loading.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
+import '../../safety/providers/safety_provider.dart';
 import '../data/notification_models.dart';
 import '../providers/notification_provider.dart';
 
@@ -70,6 +71,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         return;
       }
     }
+
+    final kind = item.data?['kind'] as String?;
+    if (kind == 'SAFETY_CONTACT_CONSENT' ||
+        kind == 'EMERGENCY_EVENT_ALERT' ||
+        kind == 'EMERGENCY_EVENT_ACKNOWLEDGED') {
+      context.go('/safety');
+    }
   }
 
   @override
@@ -125,7 +133,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               icon: Icons.notifications_none_rounded,
               title: 'Chưa có thông báo mới',
               description:
-                  'Khi có lời mời tham gia chuyến đi hoặc cập nhật mới, bạn sẽ thấy ngay tại đây.',
+                  'Khi có lời mời tham gia chuyến đi hoặc cảnh báo an toàn mới, bạn sẽ thấy ngay tại đây.',
             ),
           ),
         ),
@@ -141,6 +149,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         final item = state.items[index];
         final isInvite = item.isTripInvite;
         final inviteStatus = item.effectiveInviteStatus;
+        final kind = item.data?['kind'] as String?;
+        final isSafetyConsent = kind == 'SAFETY_CONTACT_CONSENT';
+        final isSosAlert = kind == 'EMERGENCY_EVENT_ALERT';
+        final rawStatus = (item.data?['status'] as String? ?? '').toUpperCase();
+        final contactId = item.data?['contactId'] as String?;
+        final sosEventId = item.data?['eventId'] as String?;
 
         return AppCard(
           key: Key('notification_item_${item.id}'),
@@ -153,18 +167,26 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: item.isRead
-                      ? AppColors.surfaceContainer
-                      : AppColors.primaryContainer,
+                  color: isSosAlert
+                      ? AppColors.error.withValues(alpha: 0.14)
+                      : (item.isRead
+                          ? AppColors.surfaceContainer
+                          : AppColors.primaryContainer),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  isInvite
-                      ? Icons.card_travel_rounded
-                      : Icons.notifications_outlined,
-                  color: item.isRead
-                      ? AppColors.textSecondary
-                      : AppColors.primary,
+                  isSosAlert
+                      ? Icons.sos_rounded
+                      : (isSafetyConsent
+                          ? Icons.shield_outlined
+                          : (isInvite
+                              ? Icons.card_travel_rounded
+                              : Icons.notifications_outlined)),
+                  color: isSosAlert
+                      ? AppColors.error
+                      : (item.isRead
+                          ? AppColors.textSecondary
+                          : AppColors.primary),
                   size: 20,
                 ),
               ),
@@ -206,6 +228,92 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                           color: AppColors.textSecondary,
                         ),
                       ),
+                    ],
+                    if (isSafetyConsent && contactId != null) ...[
+                      const SizedBox(height: 8),
+                      if (rawStatus == 'PENDING')
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ElevatedButton(
+                              key: Key('notif_accept_safety_link_$contactId'),
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 38),
+                              ),
+                              onPressed: () async {
+                                await ref
+                                    .read(safetyProvider.notifier)
+                                    .acceptIncomingLink(contactId);
+                                await ref
+                                    .read(notificationsProvider.notifier)
+                                    .load(silent: true);
+                              },
+                              child: const Text('Đồng ý nhận cảnh báo'),
+                            ),
+                            OutlinedButton(
+                              key: Key('notif_decline_safety_link_$contactId'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 38),
+                              ),
+                              onPressed: () async {
+                                await ref
+                                    .read(safetyProvider.notifier)
+                                    .declineIncomingLink(contactId);
+                                await ref
+                                    .read(notificationsProvider.notifier)
+                                    .load(silent: true);
+                              },
+                              child: const Text('Từ chối'),
+                            ),
+                          ],
+                        )
+                      else
+                        AppBadge(
+                          label: rawStatus == 'ACCEPTED'
+                              ? 'Đã đồng ý nhận cảnh báo'
+                              : (rawStatus == 'REVOKED'
+                                  ? 'Đã thu hồi liên kết'
+                                  : 'Đã từ chối'),
+                          color: rawStatus == 'ACCEPTED'
+                              ? AppColors.success
+                              : AppColors.textSecondary,
+                        ),
+                    ],
+                    if (isSosAlert && sosEventId != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'eventId: $sosEventId',
+                        style: AppTypography.caption.copyWith(
+                          fontFamily: 'monospace',
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      if (rawStatus != 'ACKNOWLEDGED')
+                        ElevatedButton.icon(
+                          key: Key('notif_ack_sos_$sosEventId'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.error,
+                            foregroundColor: AppColors.onError,
+                            minimumSize: const Size(0, 38),
+                          ),
+                          onPressed: () async {
+                            await ref
+                                .read(safetyProvider.notifier)
+                                .acknowledgeIncomingAlert(sosEventId);
+                            await ref
+                                .read(notificationsProvider.notifier)
+                                .load(silent: true);
+                          },
+                          icon: const Icon(Icons.check_circle_outline, size: 16),
+                          label: const Text('Xác nhận đã xem'),
+                        )
+                      else
+                        const AppBadge(
+                          label: 'Đã xác nhận đã xem',
+                          color: AppColors.success,
+                        ),
                     ],
                     if (isInvite) ...[
                       const SizedBox(height: 8),
