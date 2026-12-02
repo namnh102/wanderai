@@ -97,6 +97,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       key: const Key('register_error_banner'),
                       message: _inlineError!,
                       tone: _inlineTone,
+                      actionLabel: _inlineTone == AppStateBannerTone.warning
+                          ? 'Thử lại'
+                          : null,
+                      onAction: _inlineTone == AppStateBannerTone.warning
+                          ? _register
+                          : null,
                     ),
                     const SizedBox(height: AppSpacing.md),
                   ],
@@ -155,6 +161,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     isLoading: _loading,
                     onPressed: _loading ? null : _register,
                   ),
+                  if (_loading) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    TextButton.icon(
+                      key: const Key('register_abort_inflight_button'),
+                      onPressed: () {
+                        ref.read(authProvider.notifier).cancelPendingAuth();
+                        setState(() {
+                          _loading = false;
+                          _inlineError = null;
+                        });
+                      },
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: const Text('Hủy đăng ký · Đổi tài khoản'),
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.md),
                   TextButton(
                     onPressed: _loading

@@ -239,7 +239,7 @@ void main() {
     test('syncs AuthNotifier state to unauthenticated on session expiration signal',
         () async {
       SharedPreferences.setMockInitialValues({
-        'access_token': 'expired-access',
+        'access_token': 'fresh-access',
         'refresh_token': 'revoked-refresh',
       });
 
@@ -262,6 +262,10 @@ void main() {
       expect(container.read(authProvider).status, AuthStatus.unknown);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(container.read(authProvider).status, AuthStatus.authenticated);
+
+      // Simulate mid-session access token expiration while refresh token is revoked.
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('access_token', 'expired-access');
 
       final dio = container.read(apiClientProvider);
       await expectLater(

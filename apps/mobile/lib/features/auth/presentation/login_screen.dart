@@ -39,6 +39,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   bool get _isBusy => _loading || _socialLoading != null;
 
+  bool _isNetworkMessage(String? msg) {
+    if (msg == null) return false;
+    return msg.contains('kết nối mạng') ||
+        msg.contains('kết nối máy chủ') ||
+        msg.contains('gián đoạn');
+  }
+
+  void _abortInflightAuth() {
+    ref.read(authProvider.notifier).cancelPendingAuth();
+    setState(() {
+      _loading = false;
+      _socialLoading = null;
+      _inlineError = null;
+    });
+  }
+
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -111,6 +127,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         widget.redirectPath ?? ref.watch(postLoginRedirectProvider);
     final authError = ref.watch(authProvider.select((s) => s.errorMessage));
     final displayedError = _isBusy ? null : (_inlineError ?? authError);
+    final isNetworkBanner = _isNetworkMessage(displayedError);
+    final effectiveBannerTone = _inlineError != null
+        ? _inlineTone
+        : (isNetworkBanner
+            ? AppStateBannerTone.warning
+            : AppStateBannerTone.error);
 
     return Scaffold(
       body: SafeArea(
@@ -156,7 +178,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       AppStateBanner(
                         key: const Key('login_error_banner'),
                         message: displayedError,
-                        tone: _inlineTone,
+                        tone: effectiveBannerTone,
+                        actionLabel: isNetworkBanner ? 'Thử lại' : null,
+                        onAction: isNetworkBanner ? _login : null,
                       ),
                     ],
                     const SizedBox(height: AppSpacing.lg),
@@ -208,6 +232,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       isLoading: _loading,
                       onPressed: _isBusy ? null : _login,
                     ),
+                    if (_isBusy) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      TextButton.icon(
+                        key: const Key('login_abort_inflight_button'),
+                        onPressed: _abortInflightAuth,
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        label: const Text('Hủy đăng nhập · Đổi tài khoản'),
+                      ),
+                    ],
                     const SizedBox(height: AppSpacing.md),
                     const Row(
                       children: [
