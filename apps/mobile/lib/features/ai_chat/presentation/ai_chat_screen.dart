@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/vietnamese_labels.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
 import '../../map/data/place_model.dart';
 import '../../map/providers/map_provider.dart';
@@ -22,6 +23,7 @@ TextSpan buildWandyFormattedTextSpan(String rawText, TextStyle baseStyle) {
   if (rawText.isEmpty) {
     return TextSpan(text: '', style: baseStyle);
   }
+  final sanitizedText = humanizeEmbeddedCategoryTokensVi(rawText);
 
   final boldRegex = RegExp(r'\*\*(.+?)\*\*');
   final headingRegex = RegExp(r'^\s*#{1,4}\s+(.+)$');
@@ -52,7 +54,7 @@ TextSpan buildWandyFormattedTextSpan(String rawText, TextStyle baseStyle) {
     return spans;
   }
 
-  final lines = rawText.split('\n');
+  final lines = sanitizedText.split('\n');
   final children = <InlineSpan>[];
 
   for (var i = 0; i < lines.length; i++) {
@@ -508,9 +510,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   if (isUser)
                     SelectableText(
                       message.content,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        height: 1.45,
+                      style: AppTypography.bodyM.copyWith(
+                        fontSize: 14.5,
+                        height: 1.48,
                         color: AppColors.onPrimary,
                       ),
                     )
@@ -519,9 +521,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       child: Text.rich(
                         buildWandyFormattedTextSpan(
                           message.content,
-                          const TextStyle(
-                            fontSize: 14,
-                            height: 1.45,
+                          AppTypography.bodyM.copyWith(
+                            fontSize: 14.5,
+                            height: 1.5,
                             color: AppColors.textPrimary,
                           ),
                         ),
@@ -1320,13 +1322,39 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (items[i].placeName.isNotEmpty) ...[
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.place_rounded,
+                                size: 13,
+                                color: AppColors.primary,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  items[i].placeName,
+                                  key: Key('wandy_photo_place_${message.id}_$i'),
+                                  style: AppTypography.caption.copyWith(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                        ],
                         Text(
                           items[i].caption,
-                          style: const TextStyle(
-                            fontSize: 12.5,
+                          style: AppTypography.label.copyWith(
+                            fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textPrimary,
-                            height: 1.3,
+                            height: 1.35,
                           ),
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
@@ -1341,10 +1369,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                             Text(
                               'Tác giả: ${items[i].artist}',
                               key: Key('wandy_photo_artist_${message.id}_$i'),
-                              style: AppTypography.bodyS.copyWith(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                                height: 1.3,
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 11.5,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1354,10 +1380,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                             Text(
                               'Giấy phép: ${items[i].license}',
                               key: Key('wandy_photo_license_${message.id}_$i'),
-                              style: AppTypography.bodyS.copyWith(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                                height: 1.3,
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 11.5,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1577,7 +1601,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       const SizedBox(width: 5),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
+                          horizontal: 7,
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
@@ -1588,8 +1612,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         ),
                         child: Text(
                           items[i].badgeLabel,
-                          style: TextStyle(
-                            fontSize: 10,
+                          style: AppTypography.caption.copyWith(
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w700,
                             color: items[i].isFallback
                                 ? AppColors.onAccentCoral
@@ -1597,6 +1621,21 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                           ),
                         ),
                       ),
+                      if (message.videoTrace != null &&
+                          message.videoTrace!.placeName.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            message.videoTrace!.placeName,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -1789,6 +1828,24 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       }
       if (uri.host.contains('baotangthuvienquangninh.vn')) {
         return 'Bảo tàng – Thư viện Quảng Ninh';
+      }
+      if (uri.host.contains('visitdanang.travel')) {
+        return 'Visit Da Nang';
+      }
+      if (uri.host.contains('baotangdanang.vn')) {
+        return 'Bảo tàng Đà Nẵng';
+      }
+      if (uri.host.contains('chamdana') || uri.host.contains('chammuseum.vn')) {
+        return 'Bảo tàng Điêu khắc Chăm';
+      }
+      if (uri.host.contains('sunworld.vn')) {
+        return 'Sun World';
+      }
+      if (uri.host.contains('wikipedia.org')) {
+        return 'Wikipedia';
+      }
+      if (uri.host.contains('wikimedia.org')) {
+        return 'Wikimedia Commons';
       }
       if (uri.host.contains('halongbay.com.vn')) {
         return 'BQL Vịnh Hạ Long (${uri.host})';
@@ -2098,14 +2155,42 @@ class _WandyPlacePickerSheetState
             const SizedBox(height: 10),
             Expanded(
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(
+                            color: AppColors.primary,
+                          ),
+                          SizedBox(height: 10),
+                          Text(
+                            'Đang tải danh sách địa điểm...',
+                            style: AppTypography.caption,
+                          ),
+                        ],
+                      ),
+                    )
                   : _error != null
                       ? Center(
-                          child: Text(
-                            _error!,
-                            style: AppTypography.bodyM.copyWith(
-                              color: AppColors.error,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _error!,
+                                textAlign: TextAlign.center,
+                                style: AppTypography.bodyM.copyWith(
+                                  color: AppColors.error,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                key: const Key('wandy_place_picker_retry'),
+                                onPressed: () =>
+                                    _loadPlaces(_searchController.text),
+                                icon: const Icon(Icons.refresh, size: 16),
+                                label: const Text('Thử lại'),
+                              ),
+                            ],
                           ),
                         )
                       : _places.isEmpty
@@ -2118,6 +2203,14 @@ class _WandyPlacePickerSheetState
                                   const Divider(height: 1),
                               itemBuilder: (ctx, idx) {
                                 final p = _places[idx];
+                                final metaParts = <String>[
+                                  if (p.categoryName != null &&
+                                      p.categoryName!.isNotEmpty)
+                                    humanizeCategoryVi(p.categoryName),
+                                  if (p.destinationName != null &&
+                                      p.destinationName!.isNotEmpty)
+                                    p.destinationName!,
+                                ];
                                 return ListTile(
                                   key: Key('wandy_place_picker_item_${p.id}'),
                                   contentPadding: const EdgeInsets.symmetric(
@@ -2134,12 +2227,10 @@ class _WandyPlacePickerSheetState
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  subtitle: p.destinationName != null
+                                  subtitle: metaParts.isNotEmpty
                                       ? Text(
-                                          p.destinationName!,
-                                          style: AppTypography.bodyS.copyWith(
-                                            color: AppColors.textSecondary,
-                                          ),
+                                          metaParts.join(' · '),
+                                          style: AppTypography.caption,
                                         )
                                       : null,
                                   onTap: () => Navigator.of(ctx).pop(p),

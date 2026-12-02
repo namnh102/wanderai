@@ -41,6 +41,16 @@ abstract class AuthSocialPort {
   Future<void> signOutAll();
 }
 
+extension AuthSocialPortCapabilityX on AuthSocialPort {
+  bool get isGoogleConfigured => this is SdkAuthSocialPort
+      ? (this as SdkAuthSocialPort).isGoogleConfiguredForPlatform
+      : true;
+
+  bool get isFacebookConfigured => this is SdkAuthSocialPort
+      ? (this as SdkAuthSocialPort).isFacebookConfiguredForPlatform
+      : true;
+}
+
 class SdkAuthSocialPort implements AuthSocialPort {
   static const String _envGoogleServerClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',

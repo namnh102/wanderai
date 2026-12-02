@@ -1513,7 +1513,7 @@ void main() {
         );
         expect(
           find.text(
-            'Giữ nguyên điều kiện: 2 người lớn + 1 sinh viên • 09:00 - 10:30 • museum',
+            'Giữ nguyên điều kiện: 2 người lớn + 1 sinh viên • 09:00 - 10:30 • Bảo tàng',
           ),
           findsOneWidget,
         );

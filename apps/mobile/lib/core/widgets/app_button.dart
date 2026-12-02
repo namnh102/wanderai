@@ -106,11 +106,19 @@ class AppButton extends StatelessWidget {
       child: InkWell(
         onTap: enabled ? onPressed : null,
         borderRadius: AppRadius.mdRadius,
-        child: Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-          alignment: Alignment.center,
-          child: content,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: 10,
+            ),
+            child: Align(
+              alignment: Alignment.center,
+              widthFactor: isFullWidth ? null : 1.0,
+              child: content,
+            ),
+          ),
         ),
       ),
     );
