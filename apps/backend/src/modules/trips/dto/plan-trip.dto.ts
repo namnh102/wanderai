@@ -79,6 +79,16 @@ export class PlanTripDto {
   contextPlaceId?: string;
 
   @ApiPropertyOptional({
+    description: 'Số ngày lập lịch trình ghi đè tường minh từ yêu cầu người dùng (1..14)',
+    example: 1,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(14)
+  daysOverride?: number;
+
+  @ApiPropertyOptional({
     description: 'Tên địa điểm trọng tâm trong ngữ cảnh hội thoại',
     example: 'Bảo tàng Quảng Ninh',
   })

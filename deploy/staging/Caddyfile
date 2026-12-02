@@ -1,0 +1,17 @@
+{$STAGING_DOMAIN} {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+    }
+
+    reverse_proxy backend:3000 {
+        flush_interval -1
+        transport http {
+            read_timeout 110s
+            write_timeout 110s
+        }
+    }
+}

@@ -441,21 +441,30 @@ class GeminiProvider:
 
             for _iteration in range(5):
                 max_attempts = 1 if os.getenv("PYTEST_CURRENT_TEST") else 3
+                per_call_timeout_s = float(os.getenv("CHAT_LLM_ATTEMPT_TIMEOUT_S", "28.0"))
                 for _attempt in range(max_attempts):
                     try:
-                        response = await asyncio.get_event_loop().run_in_executor(
-                            None,
-                            lambda c=contents, cfg=config, m=model_name: _legacy_gemini._client.models.generate_content(
-                                model=m,
-                                contents=c,
-                                config=cfg,
+                        response = await asyncio.wait_for(
+                            asyncio.get_event_loop().run_in_executor(
+                                None,
+                                lambda c=contents, cfg=config, m=model_name: _legacy_gemini._client.models.generate_content(
+                                    model=m,
+                                    contents=c,
+                                    config=cfg,
+                                ),
                             ),
+                            timeout=per_call_timeout_s,
                         )
                         break
                     except Exception as call_exc:
                         up_msg = str(call_exc).upper()
-                        is_transient_503 = "503" in up_msg or "UNAVAILABLE" in up_msg
-                        if is_transient_503 and (_attempt + 1) < max_attempts:
+                        is_transient = (
+                            isinstance(call_exc, asyncio.TimeoutError)
+                            or "503" in up_msg
+                            or "UNAVAILABLE" in up_msg
+                            or "DEADLINE_EXCEEDED" in up_msg
+                        )
+                        if is_transient and (_attempt + 1) < max_attempts:
                             await asyncio.sleep(2.0 * (_attempt + 1))
                             continue
                         raise

@@ -1,0 +1,22 @@
+FROM python:3.11-slim-bookworm
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates build-essential libpq-dev && rm -rf /var/lib/apt/lists/*
+
+COPY apps/ai-service/requirements.txt ./apps/ai-service/requirements.txt
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r ./apps/ai-service/requirements.txt
+
+# Bake multilingual MiniLM embedding weights into image layer so cold starts never hit huggingface.co
+ENV HF_HOME=/opt/hf_cache
+ENV HF_HUB_DISABLE_TELEMETRY=1
+RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')"
+
+COPY apps/ai-service ./apps/ai-service
+COPY scripts ./scripts
+COPY data ./data
+
+WORKDIR /app/apps/ai-service
+ENV AI_PREWARM_RAG_ON_STARTUP=true
+ENV PYTHONUNBUFFERED=1
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -6,7 +6,10 @@ import * as path from 'path';
 import { AiProxyService } from '../ai-proxy/ai-proxy.service';
 
 import { osmAddress, osmAddressSql, osmOpeningHours, osmPhone, osmTag, osmWebsite } from './osm-tags';
-import { buildPlaceOperationalProvenance } from './lo1-poi-provenance';
+import {
+  buildPlaceOperationalProvenance,
+  CURATED_LO1_POI_PROVENANCE,
+} from './lo1-poi-provenance';
 import { sanitizeDestination } from '../destinations/destination-trust';
 
 // Re-exported for backwards compatibility; canonical implementation lives in osm-tags.ts.
@@ -243,7 +246,10 @@ export class PlacesService {
       const osm = p.placeSources.find((s) => s.sourceName === 'osm');
       // Legacy seed prices are not backed by any authoritative dataset: never exposed publicly.
       const { priceMin: _priceMin, priceMax: _priceMax, ...publicPlace } = p;
-      const derivedAddress = osmAddress((osm?.rawData ?? null) as Record<string, unknown> | null);
+      const derivedAddress =
+        osmAddress((osm?.rawData ?? null) as Record<string, unknown> | null) ??
+        CURATED_LO1_POI_PROVENANCE[p.id]?.address ??
+        null;
       const lo1Media = this._getLo1MediaMap().get(p.id);
       return {
         rawAddress: p.address,
@@ -346,12 +352,30 @@ export class PlacesService {
     const osm = place.placeSources.find((s) => s.sourceName === 'osm');
     const raw = (osm?.rawData ?? null) as Record<string, unknown> | null;
 
-    const sources = place.placeSources.map(({ rawData: _raw, ...s }) => ({
-      ...s,
-      canonicalUrl: s.sourceName === 'osm' ? `https://www.openstreetmap.org/${s.sourceId}` : null,
-      license: s.sourceName === 'osm' ? 'ODbL 1.0' : null,
-      attribution: s.sourceName === 'osm' ? '© OpenStreetMap contributors' : null,
-    }));
+    const sources = place.placeSources.map(({ rawData: sRaw, ...s }) => {
+      const meta = (sRaw && typeof sRaw === 'object' ? (sRaw as Record<string, unknown>) : null);
+      return {
+        ...s,
+        canonicalUrl:
+          s.sourceName === 'osm'
+            ? `https://www.openstreetmap.org/${s.sourceId}`
+            : typeof meta?.['url'] === 'string'
+              ? meta['url']
+              : null,
+        license:
+          s.sourceName === 'osm'
+            ? 'ODbL 1.0'
+            : typeof meta?.['license'] === 'string'
+              ? meta['license']
+              : null,
+        attribution:
+          s.sourceName === 'osm'
+            ? '© OpenStreetMap contributors'
+            : typeof meta?.['attribution'] === 'string'
+              ? meta['attribution']
+              : null,
+      };
+    });
 
     const trustedReviewCount = place.reviews.length;
     const lo1Media = this._getLo1MediaMap().get(place.id) ?? null;
@@ -377,15 +401,19 @@ export class PlacesService {
       placeSources: sources,
       isVerified: true,
       provenanceCount: place.placeSources.length,
-      // Dữ kiện dẫn xuất từ OSM tags (null = không có dữ liệu). Không dùng places.address (importer-generated).
-      address: osmAddress(raw),
+      // Dữ kiện dẫn xuất từ OSM tags (ưu tiên OSM tags, fallback sang hồ sơ nguồn chính thức đã xác minh; null = không có dữ liệu). Không dùng places.address (importer-generated).
+      address: osmAddress(raw) ?? operationalProvenance?.address ?? null,
       description: place.description,
       openingHours:
         operationalProvenance?.openingHoursStatus === 'partial_conflict' &&
         operationalProvenance.openingHoursSummary
           ? operationalProvenance.openingHoursSummary
-          : osmOpeningHours(raw) ?? place.openingHours,
-      website: osmWebsite(raw),
+          : osmOpeningHours(raw) ??
+            place.openingHours ??
+            (operationalProvenance?.openingHoursStatus === 'verified'
+              ? operationalProvenance.openingHoursSummary
+              : null),
+      website: osmWebsite(raw) ?? operationalProvenance?.website ?? null,
       phone: resolvedPhone,
       enrichmentMeta,
       operationalProvenance,

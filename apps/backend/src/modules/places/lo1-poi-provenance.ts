@@ -19,6 +19,8 @@ export interface PlaceOperationalProvenance {
   primarySourceName: string;
   primarySourceUrl: string;
   corroboratingUrls: string[];
+  address: string | null;
+  website: string | null;
   ticketPriceStatus: 'verified' | 'route_shared' | 'unverified';
   ticketPriceSummary: string | null;
   ticketTiers: string | null;
@@ -34,6 +36,8 @@ interface CuratedLo1ProvenanceSeed {
   primarySourceName: string;
   primarySourceUrl: string;
   corroboratingUrls: string[];
+  address?: string | null;
+  website?: string | null;
   ticketPriceStatus: 'verified' | 'route_shared' | 'unverified';
   ticketPriceSummary: string | null;
   ticketTiers: string | null;
@@ -106,34 +110,35 @@ export const CURATED_LO1_POI_PROVENANCE: Record<string, CuratedLo1ProvenanceSeed
   },
   '65562a67-84ff-44a0-990d-31917a2a9bd0': {
     name: 'Tháp Đồng Hồ',
-    checkedDate: '2026-11-27',
-    primarySourceName: 'OpenStreetMap',
-    primarySourceUrl: 'https://www.openstreetmap.org/way/674228542',
-    corroboratingUrls: [],
+    checkedDate: '2026-12-02',
+    primarySourceName: 'Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh',
+    primarySourceUrl: 'https://quangninh.gov.vn',
+    corroboratingUrls: [
+      'https://baoquangninh.vn',
+      'https://www.openstreetmap.org/way/674228542',
+    ],
+    address:
+      'Vòng xuyến ngã năm Trần Hưng Đạo – Lê Thánh Tông – 25/4, Phường Bạch Đằng, TP. Hạ Long, Quảng Ninh',
+    website: null,
     ticketPriceStatus: 'unverified',
     ticketPriceSummary: null,
     ticketTiers: null,
     openingHoursStatus: 'unverified',
     openingHoursSummary: null,
-    openingHoursNote: null,
+    openingHoursNote:
+      'Công trình nằm tại đảo giao thông trung tâm Hòn Gai; chưa có văn bản chính thức công bố giờ tham quan hoặc lịch bật đèn LED và đài phun nước nghệ thuật buổi tối.',
     curatedMissingFields: [
       {
-        field: 'address',
-        label: 'Địa chỉ đường/phường hành chính',
-        status: 'chưa xác minh',
-        reason: 'Nguồn OSM chỉ có tọa độ và tên công trình; chưa có hồ sơ chính thức ghi địa chỉ đường/phường.',
-      },
-      {
         field: 'opening_hours',
-        label: 'Giờ mở cửa / giờ chiếu sáng',
+        label: 'Giờ mở cửa / lịch bật đèn LED & đài phun nước buổi tối',
         status: 'chưa xác minh',
-        reason: 'Chưa có văn bản chính thức công bố giờ chiếu sáng hoặc quy chế tham quan.',
+        reason: 'Chưa có văn bản chính thức công bố khung giờ vận hành chiếu sáng và phun nước cố định hàng ngày.',
       },
       {
         field: 'ticket_price',
         label: 'Giá vé tham quan',
         status: 'chưa xác minh',
-        reason: 'Chưa có nguồn chính thức xác nhận miễn phí hay thu phí; giữ trống theo quy tắc không tự gán 0đ.',
+        reason: 'Công trình công cộng ngoài trời không có quầy bán vé, nhưng chưa có văn bản quy chế ghi biểu giá 0đ; giữ trống theo quy tắc không tự gán 0đ.',
       },
     ],
   },
@@ -195,55 +200,178 @@ export const CURATED_LO1_POI_PROVENANCE: Record<string, CuratedLo1ProvenanceSeed
   },
   '871a6ee7-1d46-49bb-957a-ff50260b1f3b': {
     name: 'Ha Long International Cruise Port',
-    checkedDate: '2026-11-27',
-    primarySourceName: 'Cảng tàu khách quốc tế Hạ Long',
+    checkedDate: '2026-12-02',
+    primarySourceName: 'Cảng tàu khách quốc tế Hạ Long & Ban Quản lý Vịnh Hạ Long',
     primarySourceUrl: 'https://halongport.vn/gioi-thieu/',
-    corroboratingUrls: ['https://halongbay.com.vn/c/thoi-gian-on-khach-tham-quan'],
+    corroboratingUrls: [
+      'https://halongbay.com.vn/c/thoi-gian-on-khach-tham-quan',
+      'https://www.openstreetmap.org/node/7044140886',
+    ],
+    address: 'Số 9 Đường Hạ Long, Phường Bãi Cháy, TP. Hạ Long, Quảng Ninh',
+    website: 'https://halongport.vn/gioi-thieu/',
     ticketPriceStatus: 'unverified',
     ticketPriceSummary: null,
     ticketTiers: null,
     openingHoursStatus: 'verified',
-    openingHoursSummary: 'Mùa đông (01/11–31/03): 05:30–19:00 hàng ngày; Mùa hè (01/04–31/10): 05:00–20:00',
+    openingHoursSummary:
+      'Mùa đông (01/11–31/03): tàu xuất bến 05:30–19:00 hàng ngày; Mùa hè (01/04–31/10): 05:00–20:00 (nhà ga đón khách 06:30–19:00)',
     openingHoursNote: null,
     curatedMissingFields: [
       {
         field: 'passenger_port_fee',
-        label: 'Phí hành khách qua cảng',
+        label: 'Phí hành khách qua cảng & giá thuê tàu',
         status: 'nguồn tạm lỗi',
-        reason: 'Tab biểu phí dịch vụ trên halongport.vn trả mã HTTP 403 khi kiểm tra ngày 27/11/2026.',
+        reason: 'Thu riêng ngoài vé tuyến VHL1–VHL8; tab biểu phí dịch vụ trên halongport.vn trả mã HTTP 403 khi kiểm tra ngày 02/12/2026.',
+      },
+    ],
+  },
+  '13317b2d-7b15-40e5-8a3d-63c80425ae8e': {
+    name: 'Cảng tàu khách quốc tế Hạ Long',
+    checkedDate: '2026-12-02',
+    primarySourceName: 'Cảng tàu khách quốc tế Hạ Long & Ban Quản lý Vịnh Hạ Long',
+    primarySourceUrl: 'https://halongport.vn/gioi-thieu/',
+    corroboratingUrls: [
+      'https://halongbay.com.vn/c/thoi-gian-on-khach-tham-quan',
+      'https://www.openstreetmap.org/node/12759133301',
+    ],
+    address: 'Số 9 Đường Hạ Long, Phường Bãi Cháy, TP. Hạ Long, Quảng Ninh',
+    website: 'https://halongport.vn/gioi-thieu/',
+    ticketPriceStatus: 'unverified',
+    ticketPriceSummary: null,
+    ticketTiers: null,
+    openingHoursStatus: 'verified',
+    openingHoursSummary:
+      'Mùa đông (01/11–31/03): tàu xuất bến 05:30–19:00 hàng ngày; Mùa hè (01/04–31/10): 05:00–20:00 (nhà ga đón khách 06:30–19:00)',
+    openingHoursNote: null,
+    curatedMissingFields: [
+      {
+        field: 'passenger_port_fee',
+        label: 'Phí hành khách qua cảng & giá thuê tàu',
+        status: 'nguồn tạm lỗi',
+        reason: 'Thu riêng ngoài vé tuyến VHL1–VHL8; tab biểu phí dịch vụ trên halongport.vn trả mã HTTP 403 khi kiểm tra ngày 02/12/2026.',
+      },
+    ],
+  },
+  '0118b23e-ed95-4fc4-b26a-74b761e3eb6f': {
+    name: 'Cảng tàu khách quốc tế Hạ Long',
+    checkedDate: '2026-12-02',
+    primarySourceName: 'Cảng tàu khách quốc tế Hạ Long & Ban Quản lý Vịnh Hạ Long',
+    primarySourceUrl: 'https://halongport.vn/gioi-thieu/',
+    corroboratingUrls: [
+      'https://halongbay.com.vn/c/thoi-gian-on-khach-tham-quan',
+      'https://www.openstreetmap.org/node/14053384506',
+    ],
+    address: 'Số 9 Đường Hạ Long, Phường Bãi Cháy, TP. Hạ Long, Quảng Ninh',
+    website: 'https://halongport.vn/gioi-thieu/',
+    ticketPriceStatus: 'unverified',
+    ticketPriceSummary: null,
+    ticketTiers: null,
+    openingHoursStatus: 'verified',
+    openingHoursSummary:
+      'Mùa đông (01/11–31/03): tàu xuất bến 05:30–19:00 hàng ngày; Mùa hè (01/04–31/10): 05:00–20:00 (nhà ga đón khách 06:30–19:00)',
+    openingHoursNote: null,
+    curatedMissingFields: [
+      {
+        field: 'passenger_port_fee',
+        label: 'Phí hành khách qua cảng & giá thuê tàu',
+        status: 'nguồn tạm lỗi',
+        reason: 'Thu riêng ngoài vé tuyến VHL1–VHL8; tab biểu phí dịch vụ trên halongport.vn trả mã HTTP 403 khi kiểm tra ngày 02/12/2026.',
       },
     ],
   },
   '6215446b-2fdd-4014-aacf-23de6e45e264': {
     name: 'Chợ Hạ Long II',
-    checkedDate: '2026-11-27',
-    primarySourceName: 'OpenStreetMap',
-    primarySourceUrl: 'https://www.openstreetmap.org/way/673558390',
-    corroboratingUrls: [],
+    checkedDate: '2026-12-02',
+    primarySourceName: 'Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh',
+    primarySourceUrl: 'https://baoquangninh.vn',
+    corroboratingUrls: [
+      'https://quangninh.gov.vn',
+      'https://www.openstreetmap.org/way/673558390',
+    ],
+    address:
+      'Đường Trần Hưng Đạo (khu vực ngã tư Loong Toòng), Phường Trần Hưng Đạo, TP. Hạ Long, Quảng Ninh',
+    website: null,
     ticketPriceStatus: 'unverified',
     ticketPriceSummary: null,
     ticketTiers: null,
     openingHoursStatus: 'unverified',
     openingHoursSummary: null,
-    openingHoursNote: null,
+    openingHoursNote:
+      'Địa bàn phường Yết Kiêu cũ đã sáp nhập vào phường Trần Hưng Đạo; Ban quản lý chợ chưa công bố khung giờ đóng/mở trực tuyến chính thức.',
     curatedMissingFields: [
-      {
-        field: 'address',
-        label: 'Địa chỉ đường/phường chính thức',
-        status: 'chưa xác minh',
-        reason: 'Nguồn OSM chỉ có vùng thương mại, thiếu địa chỉ đường/phường chính thức.',
-      },
       {
         field: 'opening_hours',
         label: 'Giờ mở cửa chợ',
         status: 'chưa xác minh',
-        reason: 'Ban quản lý chợ chưa công bố giờ đóng/mở trực tuyến.',
+        reason: 'Ban quản lý Chợ Hạ Long II chưa công bố giờ đóng/mở chính thức trực tuyến; giữ trạng thái thiếu.',
       },
       {
         field: 'ticket_price',
         label: 'Giá vé / phí gửi xe',
         status: 'chưa xác minh',
-        reason: 'Chưa có biểu phí chính thức trực tuyến; để trống theo quy tắc không tự gán 0đ.',
+        reason: 'Chưa có biểu phí gửi xe chính thức trực tuyến; để trống theo quy tắc không tự gán 0đ.',
+      },
+    ],
+  },
+  'b3dd2a06-982c-4c8b-9994-cce9c6ee325e': {
+    name: 'Bến phà Tuần Châu',
+    checkedDate: '2026-12-02',
+    primarySourceName: 'Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh',
+    primarySourceUrl: 'https://quangninh.gov.vn',
+    corroboratingUrls: [
+      'https://baoquangninh.vn',
+      'https://www.openstreetmap.org/node/3559335899',
+    ],
+    address: 'Đường Ngọc Châu, Khu cảng Tuần Châu, Phường Tuần Châu, TP. Hạ Long, Quảng Ninh',
+    website: null,
+    ticketPriceStatus: 'unverified',
+    ticketPriceSummary: null,
+    ticketTiers: null,
+    openingHoursStatus: 'verified',
+    openingHoursSummary:
+      'Tuyến phà Tuần Châu – Gia Luận (Cát Bà): Mùa thấp điểm (01/10–15/04) xuất bến Tuần Châu 07:30, 11:30, 15:00 (chiều Gia Luận về 09:00, 13:00, 16:00); Mùa cao điểm (16/04–30/09) xuất bến 07:30, 09:00, 11:30, 13:00, 15:00',
+    openingHoursNote:
+      'Lịch xuất bến thực tế có thể điều chỉnh theo thủy triều và điều kiện thời tiết trên vịnh.',
+    curatedMissingFields: [
+      {
+        field: 'ferry_fare_tariff',
+        label: 'Biểu giá vé qua phà theo hành khách & phương tiện',
+        status: 'chưa xác minh',
+        reason: 'Vé qua phà bán trực tiếp tại quầy bến phà, chưa có cổng biểu giá trực tuyến chính thức năm 2026 của đơn vị khai thác bến; giữ trạng thái thiếu.',
+      },
+    ],
+  },
+  'c9b10862-6f4a-5d91-9e52-674066843001': {
+    name: 'Cung Quy hoạch, Hội chợ, Triển lãm và Văn hóa tỉnh Quảng Ninh',
+    checkedDate: '2026-12-02',
+    primarySourceName: 'Cổng TTĐT tỉnh Quảng Ninh & Cục Du lịch Quốc gia Việt Nam',
+    primarySourceUrl: 'https://quangninh.gov.vn',
+    corroboratingUrls: [
+      'https://vietnamtourism.gov.vn',
+      'https://baoquangninh.vn',
+      'https://www.openstreetmap.org/way/674066843',
+    ],
+    address: 'Đường Trần Quốc Nghiễn, Phường Hồng Hải, TP. Hạ Long, Quảng Ninh',
+    website: null,
+    ticketPriceStatus: 'unverified',
+    ticketPriceSummary: null,
+    ticketTiers: null,
+    openingHoursStatus: 'unverified',
+    openingHoursSummary: null,
+    openingHoursNote:
+      'Khuôn viên kiến trúc ngoài trời mở tự do; không gian trưng bày quy hoạch và hội chợ trong nhà mở theo lịch sự kiện từng đợt của tỉnh.',
+    curatedMissingFields: [
+      {
+        field: 'indoor_exhibition_hours',
+        label: 'Giờ mở cửa khu trưng bày trong nhà',
+        status: 'chưa xác minh',
+        reason: 'Hoạt động theo lịch hội chợ, triển lãm chuyên đề từng đợt của tỉnh Quảng Ninh, chưa có khung giờ mở cửa cố định hàng ngày trên cổng chính thức.',
+      },
+      {
+        field: 'ticket_price',
+        label: 'Giá vé vào cửa khu triển lãm',
+        status: 'chưa xác minh',
+        reason: 'Các kỳ hội chợ OCOP/triển lãm chung thường mở tự do nhưng sự kiện chuyên đề áp dụng quy định riêng; giữ trống theo quy tắc không tự gán 0đ.',
       },
     ],
   },
@@ -428,6 +556,8 @@ export function buildPlaceOperationalProvenance(params: {
     primarySourceName: seed.primarySourceName,
     primarySourceUrl: seed.primarySourceUrl,
     corroboratingUrls: seed.corroboratingUrls,
+    address: seed.address ?? null,
+    website: seed.website ?? null,
     ticketPriceStatus: seed.ticketPriceStatus,
     ticketPriceSummary: seed.ticketPriceSummary,
     ticketTiers: seed.ticketTiers,

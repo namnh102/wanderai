@@ -1136,13 +1136,24 @@ def extract_time_window_from_notes(
             return f"{sm // 60:02d}:{sm % 60:02d}", f"{em // 60:02d}:{em % 60:02d}"
 
     m_tu = re.search(
-        r"từ\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\s*(?:đến|tới|-)\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?",
+        r"từ\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\s*(?:đến|tới|[-–—~])\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?",
         raw,
         flags=re.IGNORECASE,
     )
     if m_tu:
         sh, sm_val = int(m_tu.group(1)), int(m_tu.group(2) or 0)
         eh, em_val = int(m_tu.group(3)), int(m_tu.group(4) or 0)
+        if 0 <= sh <= 23 and 0 <= sm_val <= 59 and 0 <= eh <= 23 and 0 <= em_val <= 59:
+            return f"{sh:02d}:{sm_val:02d}", f"{eh:02d}:{em_val:02d}"
+
+    m_hhmm = re.search(
+        r"\b(\d{1,2})[:h](\d{2})\s*(?:đến|tới|[-–—~])\s*(\d{1,2})[:h](\d{2})\b",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    if m_hhmm:
+        sh, sm_val = int(m_hhmm.group(1)), int(m_hhmm.group(2))
+        eh, em_val = int(m_hhmm.group(3)), int(m_hhmm.group(4))
         if 0 <= sh <= 23 and 0 <= sm_val <= 59 and 0 <= eh <= 23 and 0 <= em_val <= 59:
             return f"{sh:02d}:{sm_val:02d}", f"{eh:02d}:{em_val:02d}"
     return None, None

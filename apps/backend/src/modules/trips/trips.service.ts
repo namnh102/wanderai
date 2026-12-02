@@ -958,6 +958,112 @@ export class TripsService {
       .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   }
 
+  private _extractPromptDayIntent(rawPrompt?: string): {
+    days: number;
+    source: 'EXPLICIT_SINGLE_SESSION' | 'EXPLICIT_PROMPT_DAYS';
+  } | null {
+    if (!rawPrompt || !rawPrompt.trim()) return null;
+    const text = rawPrompt.trim().toLowerCase();
+    const folded = text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/\s+/g, ' ');
+
+    const wordMap: Record<string, number> = {
+      'một': 1,
+      mot: 1,
+      hai: 2,
+      ba: 3,
+      'bốn': 4,
+      bon: 4,
+      'tư': 4,
+      tu: 4,
+      'năm': 5,
+      nam: 5,
+      'sáu': 6,
+      sau: 6,
+      'bảy': 7,
+      bay: 7,
+      'tám': 8,
+      tam: 8,
+      'chín': 9,
+      chin: 9,
+      'mười': 10,
+      muoi: 10,
+      'mười một': 11,
+      'muoi mot': 11,
+      'mười hai': 12,
+      'muoi hai': 12,
+      'mười ba': 13,
+      'muoi ba': 13,
+      'mười bốn': 14,
+      'muoi bon': 14,
+    };
+
+    // 1) Compact "3N2Đ" / "2N1D" form
+    const mCompact = folded.match(/\b(\d{1,2})\s*n\s*\d{1,2}\s*d\b/);
+    if (mCompact) {
+      const n = Math.min(14, Math.max(1, Number(mCompact[1])));
+      return { days: n, source: 'EXPLICIT_PROMPT_DAYS' };
+    }
+
+    // 2) Explicit "<number|word> ngày" (excluding "mỗi ngày", "hàng ngày", "trong ngày")
+    const explicitDayRegex =
+      /(?:^|[^\p{L}\p{N}])(mười\s+(?:một|hai|ba|bốn)|\d{1,2}|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười)\s*ngày\b/giu;
+    for (const m of text.matchAll(explicitDayRegex)) {
+      const prefixStart = Math.max(0, (m.index ?? 0) - 8);
+      const before = text.slice(prefixStart, (m.index ?? 0) + 1);
+      if (/(?:mỗi|hàng|thường)\s*$/iu.test(before.trim())) {
+        continue;
+      }
+      if (/trong\s*$/iu.test(before.trim()) && (m[1] === 'một' || m[1] === '1')) {
+        return { days: 1, source: 'EXPLICIT_SINGLE_SESSION' };
+      }
+      const token = m[1].replace(/\s+/g, ' ').trim();
+      const n = /^\d+$/.test(token) ? Number(token) : wordMap[token];
+      if (typeof n === 'number' && n >= 1) {
+        return { days: Math.min(14, n), source: 'EXPLICIT_PROMPT_DAYS' };
+      }
+    }
+
+    const foldedDayRegex =
+      /(?:^|[^a-z0-9])(muoi\s+(?:mot|hai|ba|bon)|\d{1,2}|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)\s*ngay\b/gi;
+    for (const m of folded.matchAll(foldedDayRegex)) {
+      const prefixStart = Math.max(0, (m.index ?? 0) - 8);
+      const before = folded.slice(prefixStart, (m.index ?? 0) + 1);
+      if (/(?:moi|hang|thuong)\s*$/i.test(before.trim())) {
+        continue;
+      }
+      if (/trong\s*$/i.test(before.trim()) && (m[1] === 'mot' || m[1] === '1')) {
+        return { days: 1, source: 'EXPLICIT_SINGLE_SESSION' };
+      }
+      const token = m[1].replace(/\s+/g, ' ').trim();
+      const n = /^\d+$/.test(token) ? Number(token) : wordMap[token];
+      if (typeof n === 'number' && n >= 1) {
+        return { days: Math.min(14, n), source: 'EXPLICIT_PROMPT_DAYS' };
+      }
+    }
+
+    // 3) Single-session / half-day expressions ("một buổi sáng", "1 buổi chiều", "nửa ngày", "đi về trong ngày")
+    // Guard: never match if prompt expresses multi-day repetition ("mỗi sáng", "mỗi ngày", "hàng ngày").
+    const hasRepetition =
+      /\b(?:mỗi|hàng)\s+(?:ngày|sáng|trưa|chiều|tối|buổi)\b/iu.test(text) ||
+      /\b(?:moi|hang)\s+(?:ngay|sang|trua|chieu|toi|buoi)\b/i.test(folded);
+    if (!hasRepetition) {
+      const singleSessionVi =
+        /(?:^|[^\p{L}\p{N}])(?:(?:một|1)\s+buổi(?:\s+(?:sáng|trưa|chiều|tối))?|nửa\s+ngày|(?:đi(?:\s+về)?|gói\s+gọn|chỉ)\s+trong\s+(?:một\s+|1\s+)?ngày|chỉ\s+(?:một|1)\s+(?:sáng|trưa|chiều|tối|buổi))\b/iu;
+      const singleSessionFolded =
+        /(?:^|[^a-z0-9])(?:(?:mot|1)\s+buoi(?:\s+(?:sang|trua|chieu|toi))?|nua\s+ngay|(?:di(?:\s+ve)?|goi\s+gon|chi)\s+trong\s+(?:mot\s+|1\s+)?ngay|chi\s+(?:mot|1)\s+(?:sang|trua|chieu|toi|buoi))\b/i;
+      if (singleSessionVi.test(text) || singleSessionFolded.test(folded)) {
+        return { days: 1, source: 'EXPLICIT_SINGLE_SESSION' };
+      }
+    }
+
+    // IMPORTANT: A time window alone (e.g. "09:00-10:30") is NEVER enough to infer a 1-day trip.
+    return null;
+  }
+
   private _extractPromptConstraints(rawPrompt?: string): {
     partySize?: number;
     partyDescription?: string;
@@ -984,14 +1090,21 @@ export class TripsService {
         parsedParty.canonicalPartyDescription ?? `${parsedParty.partySize} người`;
     }
 
-    const timeMatch = lower.match(
-      /từ\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\s*(?:đến|tới|-)\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?/,
-    );
+    const timeMatch =
+      lower.match(
+        /từ\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\s*(?:đến|tới|[-–—~])\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?/,
+      ) ||
+      lower.match(
+        /\b(\d{1,2})[:h](\d{2})\s*(?:đến|tới|[-–—~])\s*(\d{1,2})[:h](\d{2})\b/,
+      ) ||
+      lower.match(
+        /\b(\d{1,2})\s*(?:h|giờ)\s*(?:đến|tới|[-–—~])\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\b/,
+      );
     if (timeMatch) {
       const sh = Number(timeMatch[1]);
-      const sm = Number(timeMatch[2] || 0);
-      const eh = Number(timeMatch[3]);
-      const em = Number(timeMatch[4] || 0);
+      const sm = timeMatch.length >= 5 ? Number(timeMatch[2] || 0) : 0;
+      const eh = Number(timeMatch.length >= 5 ? timeMatch[3] : timeMatch[2]);
+      const em = Number((timeMatch.length >= 5 ? timeMatch[4] : timeMatch[3]) || 0);
       if (sh >= 0 && sh <= 23 && sm >= 0 && sm <= 59 && eh >= 0 && eh <= 23 && em >= 0 && em <= 59) {
         out.timeWindowStart = `${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')}`;
         out.timeWindowEnd = `${String(eh).padStart(2, '0')}:${String(em).padStart(2, '0')}`;
@@ -1043,12 +1156,35 @@ export class TripsService {
       throw new BadRequestException('Chuyến đi cần có tên hoặc điểm đến để lập lịch trình');
     }
 
+    const promptDayIntent = this._extractPromptDayIntent(customOptions?.additionalPrompt);
     let days = 3;
-    if (trip.startDate && trip.endDate) {
-      const diffTime = Math.abs(new Date(trip.endDate).getTime() - new Date(trip.startDate).getTime());
+    let dayCountSource:
+      | 'EXPLICIT_SINGLE_SESSION'
+      | 'EXPLICIT_PROMPT_DAYS'
+      | 'TRIP_DATE_RANGE'
+      | 'EXISTING_ITINERARY_DAYS'
+      | 'DEFAULT_DATELESS_3_DAYS' = 'DEFAULT_DATELESS_3_DAYS';
+
+    if (
+      typeof customOptions?.daysOverride === 'number' &&
+      Number.isInteger(customOptions.daysOverride) &&
+      customOptions.daysOverride >= 1
+    ) {
+      days = Math.min(14, customOptions.daysOverride);
+      dayCountSource =
+        promptDayIntent?.source ?? 'EXPLICIT_PROMPT_DAYS';
+    } else if (promptDayIntent) {
+      days = Math.min(14, Math.max(1, promptDayIntent.days));
+      dayCountSource = promptDayIntent.source;
+    } else if (trip.startDate && trip.endDate) {
+      const diffTime = Math.abs(
+        new Date(trip.endDate).getTime() - new Date(trip.startDate).getTime(),
+      );
       days = Math.max(1, Math.round(diffTime / (1000 * 60 * 60 * 24)) + 1);
+      dayCountSource = 'TRIP_DATE_RANGE';
     } else if (trip.itineraries && trip.itineraries.length > 0) {
       days = trip.itineraries.length;
+      dayCountSource = 'EXISTING_ITINERARY_DAYS';
     }
     if (days > 14) days = 14;
 
@@ -1130,6 +1266,16 @@ export class TripsService {
     );
 
     const structuredNotesParts: string[] = [];
+    if (
+      dayCountSource === 'EXPLICIT_SINGLE_SESSION' ||
+      dayCountSource === 'EXPLICIT_PROMPT_DAYS'
+    ) {
+      structuredNotesParts.push(
+        days === 1
+          ? 'Số ngày bắt buộc: Đúng 1 ngày duy nhất (chỉ tạo Ngày 1, tuyệt đối không sinh thêm Ngày 2 hay Ngày 3)'
+          : `Số ngày bắt buộc theo yêu cầu: Đúng ${days} ngày`,
+      );
+    }
     if (effectivePartyDescription) {
       structuredNotesParts.push(`Số người: ${effectivePartyDescription}`);
     }
@@ -1186,7 +1332,8 @@ export class TripsService {
       Math.round((performance.now() - tAiCallStart) * 100) / 100;
 
     const tPostAiStart = performance.now();
-    const unfilteredRawDays = Array.isArray(aiResult?.days) ? aiResult.days : [];
+    const rawAiDaysArray = Array.isArray(aiResult?.days) ? aiResult.days : [];
+    const unfilteredRawDays = rawAiDaysArray.slice(0, days);
 
     // Deterministic per-activity time-window post-check BEFORE POI/cost classification and total summation
     let rawDays = unfilteredRawDays;
@@ -1522,11 +1669,26 @@ export class TripsService {
 
     this.logger.log(`[C4_PREVIEW_TIMING] ${JSON.stringify(timingTelemetry)}`);
 
+    const isDefaultOrAmbiguousDayCount =
+      dayCountSource === 'DEFAULT_DATELESS_3_DAYS' ||
+      dayCountSource === 'EXISTING_ITINERARY_DAYS';
+    const dayCountNoticeVi =
+      dayCountSource === 'DEFAULT_DATELESS_3_DAYS'
+        ? `Dự kiến ${processedDays.length} ngày (mặc định do chuyến chưa chọn ngày và yêu cầu chưa nêu số ngày). Ghi rõ "một buổi sáng" hoặc "1 ngày" nếu chỉ đi trong ngày.`
+        : dayCountSource === 'EXISTING_ITINERARY_DAYS'
+          ? `Dự kiến ${processedDays.length} ngày (giữ theo lịch hiện có do yêu cầu chưa nêu số ngày mới). Ghi rõ "một buổi sáng" hoặc số ngày cụ thể nếu muốn đổi.`
+          : dayCountSource === 'TRIP_DATE_RANGE'
+            ? `Số ngày lập lịch: ${processedDays.length} ngày (theo ngày đi – ngày về của chuyến).`
+            : `Số ngày lập lịch: ${processedDays.length} ngày (theo đúng yêu cầu của bạn).`;
+
     return {
       requestId: timingTelemetry.requestId,
       tripId: trip.id,
       destination: destinationName,
       totalDays: processedDays.length,
+      dayCountSource,
+      isDefaultDayCount: isDefaultOrAmbiguousDayCount,
+      dayCountNoticeVi,
       overview: aiResult.overview || `Lịch trình khám phá ${destinationName}`,
       bestTimeToVisit: aiResult.best_time_to_visit || 'Quanh năm',
       generalTips: aiResult.general_tips || [],

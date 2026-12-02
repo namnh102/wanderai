@@ -1,6 +1,8 @@
 """Embedding model abstraction for WanderAI RAG."""
 
 import hashlib
+import os
+import threading
 import numpy as np
 from abc import ABC, abstractmethod
 from typing import List, Union
@@ -39,11 +41,18 @@ class SentenceTransformerEmbedder(BaseEmbedder):
         self._model_name = model_name
         self._model = None
         self._dimension = 384
+        self._load_lock = threading.Lock()
 
     def _load_model(self):
         if self._model is None:
-            from sentence_transformers import SentenceTransformer
-            self._model = SentenceTransformer(self._model_name)
+            with self._load_lock:
+                if self._model is None:
+                    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+                    from sentence_transformers import SentenceTransformer
+                    try:
+                        self._model = SentenceTransformer(self._model_name, local_files_only=True)
+                    except Exception:
+                        self._model = SentenceTransformer(self._model_name)
         return self._model
 
     @property

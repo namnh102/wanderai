@@ -1002,6 +1002,9 @@ class AiPlanPreviewModel {
   final String tripId;
   final String destination;
   final int totalDays;
+  final String? dayCountSource;
+  final bool isDefaultDayCount;
+  final String? dayCountNoticeVi;
   final String overview;
   final String bestTimeToVisit;
   final List<String> generalTips;
@@ -1016,6 +1019,9 @@ class AiPlanPreviewModel {
     required this.tripId,
     required this.destination,
     required this.totalDays,
+    this.dayCountSource,
+    this.isDefaultDayCount = false,
+    this.dayCountNoticeVi,
     required this.overview,
     required this.bestTimeToVisit,
     this.generalTips = const [],
@@ -1040,11 +1046,19 @@ class AiPlanPreviewModel {
     final rawDays = json['days'] as List<dynamic>? ?? [];
     final rawViolations = json['scheduleViolations'] as List<dynamic>? ?? [];
     final rawPreserved = json['preservedContext'];
+    final parsedDays = rawDays
+        .map((d) => AiPlanDayModel.fromJson(d as Map<String, dynamic>))
+        .toList();
+    final totalDaysVal =
+        (json['totalDays'] as int?) ?? (parsedDays.isNotEmpty ? parsedDays.length : 1);
 
     return AiPlanPreviewModel(
       tripId: json['tripId'] as String? ?? '',
       destination: json['destination'] as String? ?? '',
-      totalDays: json['totalDays'] as int? ?? 1,
+      totalDays: totalDaysVal,
+      dayCountSource: (json['dayCountSource'] as String?)?.trim(),
+      isDefaultDayCount: json['isDefaultDayCount'] as bool? ?? false,
+      dayCountNoticeVi: (json['dayCountNoticeVi'] as String?)?.trim(),
       overview: json['overview'] as String? ?? '',
       bestTimeToVisit: json['bestTimeToVisit'] as String? ?? '',
       generalTips: rawTips.map((t) => t.toString()).toList(),
@@ -1061,9 +1075,7 @@ class AiPlanPreviewModel {
           .toList(),
       hasScheduleViolations: json['hasScheduleViolations'] as bool?,
       canApply: json['canApply'] as bool?,
-      days: rawDays
-          .map((d) => AiPlanDayModel.fromJson(d as Map<String, dynamic>))
-          .toList(),
+      days: parsedDays,
     );
   }
 

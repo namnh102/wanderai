@@ -623,6 +623,51 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             ],
           ),
         ),
+      Container(
+        key: const Key('ai_plan_day_count_banner'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        margin: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          color: plan.isDefaultDayCount
+              ? Colors.amber.shade50
+              : cs.primaryContainer.withValues(alpha: 0.25),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: plan.isDefaultDayCount
+                ? Colors.amber.shade700
+                : cs.primary.withValues(alpha: 0.45),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              plan.isDefaultDayCount
+                  ? Icons.calendar_view_day_rounded
+                  : Icons.event_available_rounded,
+              size: 18,
+              color: plan.isDefaultDayCount
+                  ? Colors.amber.shade900
+                  : cs.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                plan.dayCountNoticeVi ??
+                    'Số ngày trong bản xem trước: ${plan.totalDays} ngày.',
+                key: const Key('ai_plan_day_count_notice_text'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: plan.isDefaultDayCount
+                      ? Colors.amber.shade900
+                      : cs.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
       if (plan.overview.isNotEmpty)
         Container(
           padding: const EdgeInsets.all(12),

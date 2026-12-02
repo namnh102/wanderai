@@ -218,7 +218,10 @@ def test_place_switch_from_bao_tang_quang_ninh_to_thap_dong_ho_wipes_museum_cont
     assert mock_clear.call_count == 1
     assert "Tháp Đồng Hồ" in mock_rg.call_args_list[-1].args[0]
     assert "Bảo tàng Quảng Ninh" not in mock_rg.call_args_list[-1].args[0]
-    assert b2["sources"] == ["https://www.openstreetmap.org/way/674228542"]
+    assert b2["sources"] == [
+        "https://quangninh.gov.vn",
+        "https://www.openstreetmap.org/way/674228542",
+    ]
     assert "baotangthuvienquangninh.vn" not in " ".join(b2["sources"])
     assert "Tháp Đồng Hồ" in b2["reply"]
     assert "chưa có thông tin giá vé đã xác minh" in b2["reply"].lower()

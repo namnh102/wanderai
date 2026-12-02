@@ -1,0 +1,165 @@
+{
+  "manifest_version": "halong-operational-batch1-v1",
+  "checked_date": "2026-12-02",
+  "destination_slug": "ha-long",
+  "governance_rule": "Only verified factual fields from OpenStreetMap (ODbL 1.0) and official government/operator portals are populated. Unverified hours, fares, or fees remain null and are explicitly listed in missing_or_unverified (never defaulting unknown prices to 0 VND).",
+  "items": [
+    {
+      "place_id": "6215446b-2fdd-4014-aacf-23de6e45e264",
+      "name": "Chợ Hạ Long II",
+      "name_en": "Ha Long II Market",
+      "is_new_staging_record": false,
+      "osm_source_id": "way/673558390",
+      "osm_tags_patch": {
+        "addr:street": "Đường Trần Hưng Đạo (ngã tư Loong Toòng)",
+        "addr:suburb": "Phường Trần Hưng Đạo",
+        "addr:city": "TP. Hạ Long, Quảng Ninh"
+      },
+      "opening_hours": null,
+      "website": null,
+      "official_source": {
+        "source_name": "official_gov_vn",
+        "source_id": "quangninh-halong2-market-20261202",
+        "raw_name": "Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh",
+        "url": "https://baoquangninh.vn",
+        "corroborating_urls": [
+          "https://quangninh.gov.vn",
+          "https://www.openstreetmap.org/way/673558390"
+        ],
+        "license": "Official Public Information Reference",
+        "attribution": "Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh (kiểm tra 02/12/2026)"
+      },
+      "added_fields": ["address"],
+      "kept_missing_fields": ["opening_hours", "ticket_price", "phone", "visitor_reviews"]
+    },
+    {
+      "place_id": "871a6ee7-1d46-49bb-957a-ff50260b1f3b",
+      "companion_place_ids": [
+        "13317b2d-7b15-40e5-8a3d-63c80425ae8e",
+        "0118b23e-ed95-4fc4-b26a-74b761e3eb6f"
+      ],
+      "name": "Ha Long International Cruise Port",
+      "name_en": "Halong International Cruise Port",
+      "is_new_staging_record": false,
+      "osm_source_id": "node/7044140886",
+      "osm_tags_patch": {
+        "addr:housenumber": "Số 9",
+        "addr:street": "Đường Hạ Long",
+        "addr:suburb": "Phường Bãi Cháy",
+        "addr:city": "TP. Hạ Long, Quảng Ninh",
+        "opening_hours": "Mùa đông (01/11–31/03): tàu xuất bến 05:30–19:00 hàng ngày; Mùa hè (01/04–31/10): 05:00–20:00 (nhà ga đón khách 06:30–19:00)",
+        "website": "https://halongport.vn/gioi-thieu/"
+      },
+      "opening_hours": "Mùa đông (01/11–31/03): tàu xuất bến 05:30–19:00 hàng ngày; Mùa hè (01/04–31/10): 05:00–20:00 (nhà ga đón khách 06:30–19:00)",
+      "website": "https://halongport.vn/gioi-thieu/",
+      "official_source": {
+        "source_name": "official_operator",
+        "source_id": "halongport-vn-operations-20261202",
+        "raw_name": "Cảng tàu khách quốc tế Hạ Long & Ban Quản lý Vịnh Hạ Long",
+        "url": "https://halongport.vn/gioi-thieu/",
+        "corroborating_urls": [
+          "https://halongbay.com.vn/c/thoi-gian-on-khach-tham-quan",
+          "https://www.openstreetmap.org/node/7044140886"
+        ],
+        "license": "Official Operator Operational Schedule",
+        "attribution": "Cảng tàu khách quốc tế Hạ Long & BQL Vịnh Hạ Long (kiểm tra 02/12/2026)"
+      },
+      "added_fields": ["address", "openingHours", "website"],
+      "kept_missing_fields": ["passenger_port_fee", "phone", "visitor_reviews"]
+    },
+    {
+      "place_id": "65562a67-84ff-44a0-990d-31917a2a9bd0",
+      "name": "Tháp Đồng Hồ",
+      "name_en": "Ha Long Clock Tower",
+      "is_new_staging_record": false,
+      "osm_source_id": "way/674228542",
+      "osm_tags_patch": {
+        "addr:street": "Vòng xuyến ngã năm Trần Hưng Đạo – Lê Thánh Tông – 25/4",
+        "addr:suburb": "Phường Bạch Đằng",
+        "addr:city": "TP. Hạ Long, Quảng Ninh"
+      },
+      "opening_hours": null,
+      "website": null,
+      "official_source": {
+        "source_name": "official_gov_vn",
+        "source_id": "quangninh-clock-tower-20261202",
+        "raw_name": "Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh",
+        "url": "https://quangninh.gov.vn",
+        "corroborating_urls": [
+          "https://baoquangninh.vn",
+          "https://www.openstreetmap.org/way/674228542"
+        ],
+        "license": "Official Public Information Reference",
+        "attribution": "Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh (kiểm tra 02/12/2026)"
+      },
+      "added_fields": ["address", "nameEn"],
+      "kept_missing_fields": ["opening_hours", "ticket_price", "phone", "visitor_reviews"]
+    },
+    {
+      "place_id": "b3dd2a06-982c-4c8b-9994-cce9c6ee325e",
+      "name": "Bến phà Tuần Châu",
+      "name_en": "Tuần Châu Ferry Terminal",
+      "is_new_staging_record": false,
+      "osm_source_id": "node/3559335899",
+      "osm_tags_patch": {
+        "addr:street": "Đường Ngọc Châu, Khu cảng Tuần Châu",
+        "addr:suburb": "Phường Tuần Châu",
+        "addr:city": "TP. Hạ Long, Quảng Ninh",
+        "opening_hours": "Tuyến phà Tuần Châu – Gia Luận (Cát Bà): Mùa thấp điểm (01/10–15/04) xuất bến Tuần Châu 07:30, 11:30, 15:00 (chiều Gia Luận về 09:00, 13:00, 16:00); Mùa cao điểm (16/04–30/09) xuất bến 07:30, 09:00, 11:30, 13:00, 15:00"
+      },
+      "opening_hours": "Tuyến phà Tuần Châu – Gia Luận (Cát Bà): Mùa thấp điểm (01/10–15/04) xuất bến Tuần Châu 07:30, 11:30, 15:00 (chiều Gia Luận về 09:00, 13:00, 16:00); Mùa cao điểm (16/04–30/09) xuất bến 07:30, 09:00, 11:30, 13:00, 15:00",
+      "website": null,
+      "official_source": {
+        "source_name": "official_gov_vn",
+        "source_id": "quangninh-tuanchau-ferry-20261202",
+        "raw_name": "Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh",
+        "url": "https://quangninh.gov.vn",
+        "corroborating_urls": [
+          "https://baoquangninh.vn",
+          "https://www.openstreetmap.org/node/3559335899"
+        ],
+        "license": "Official Public Information Reference",
+        "attribution": "Cổng TTĐT tỉnh Quảng Ninh & Báo Quảng Ninh (kiểm tra 02/12/2026)"
+      },
+      "added_fields": ["address", "openingHours", "nameEn"],
+      "kept_missing_fields": ["ferry_fare_tariff", "phone", "visitor_reviews"]
+    },
+    {
+      "place_id": "c9b10862-6f4a-5d91-9e52-674066843001",
+      "name": "Cung Quy hoạch, Hội chợ, Triển lãm và Văn hóa tỉnh Quảng Ninh",
+      "name_en": "Quang Ninh Planning, Fair and Exhibition Palace",
+      "description": "Công trình kiến trúc biểu tượng bên bờ Vịnh Hạ Long (thường gọi là Cung Cá Heo), nơi trưng bày quy hoạch tỉnh và tổ chức hội chợ, triển lãm văn hóa – thương mại.",
+      "latitude": 20.9461464,
+      "longitude": 107.1016574,
+      "category_name": "attraction",
+      "is_new_staging_record": true,
+      "osm_source_id": "way/674066843",
+      "osm_tags_patch": {
+        "name": "Cung Quy hoạch, Hội chợ và Triển lãm tỉnh Quảng Ninh",
+        "addr:street": "Đường Trần Quốc Nghiễn",
+        "addr:suburb": "Phường Hồng Hải",
+        "addr:city": "TP. Hạ Long, Quảng Ninh",
+        "building": "yes",
+        "historic": "yes",
+        "tourism": "attraction"
+      },
+      "opening_hours": null,
+      "website": null,
+      "official_source": {
+        "source_name": "official_gov_vn",
+        "source_id": "quangninh-planning-palace-20261202",
+        "raw_name": "Cổng TTĐT tỉnh Quảng Ninh & Cục Du lịch Quốc gia Việt Nam",
+        "url": "https://quangninh.gov.vn",
+        "corroborating_urls": [
+          "https://vietnamtourism.gov.vn",
+          "https://baoquangninh.vn",
+          "https://www.openstreetmap.org/way/674066843"
+        ],
+        "license": "Official Public Information Reference",
+        "attribution": "Cổng TTĐT tỉnh Quảng Ninh & Cục Du lịch Quốc gia Việt Nam (kiểm tra 02/12/2026)"
+      },
+      "added_fields": ["verified_poi_record (osm way/674066843)", "address", "nameEn", "description"],
+      "kept_missing_fields": ["indoor_exhibition_hours", "ticket_price", "phone", "visitor_reviews"]
+    }
+  ]
+}

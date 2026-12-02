@@ -3553,5 +3553,113 @@ describe('TripsService & Trip DTO Validation', () => {
       });
       expect(savedItems[2].place).toBeNull();
     });
+
+    it('Day-Count Intent (3 Cases): resolves "một buổi sáng" -> 1 day, "ba ngày, mỗi sáng 09:00–10:30" -> 3 days, and time-window-only "09:00–10:30" -> 3 default days with Preview notice', async () => {
+      const destId = 'd1111111-1111-4111-8111-111111111111';
+      const aiProxy = app.get(AiProxyService) as { planWithTripContext: jest.Mock };
+
+      const tripRes = await request(app.getHttpServer())
+        .post('/trips')
+        .send({
+          title: 'Chuyến Hạ Long chưa chọn ngày',
+          destinationId: destId,
+          totalBudget: 500000,
+        })
+        .expect(201);
+      const datelessTripId = tripRes.body.data.id as string;
+
+      const makeThreeDayMock = () => ({
+        destination: 'Hạ Long',
+        total_days: 3,
+        days: [1, 2, 3].map((d) => ({
+          day_number: d,
+          title: `Ngày ${d}`,
+          items: [
+            {
+              order_index: 1,
+              start_time: '09:00',
+              end_time: '10:30',
+              activity: `Tham quan sáng ngày ${d}`,
+              place_name: 'Bảo tàng Quảng Ninh',
+              estimated_cost: 40000,
+            },
+          ],
+        })),
+      });
+
+      // Case 1: Khách nói rõ "một buổi sáng" -> days = 1, slices extra AI days if any
+      aiProxy.planWithTripContext.mockResolvedValueOnce(makeThreeDayMock());
+      const resOneMorning = await request(app.getHttpServer())
+        .post(`/trips/${datelessTripId}/ai-plan`)
+        .send({
+          additionalPrompt:
+            'Lập lịch một buổi sáng 09:00–10:30 cho 2 người lớn + 1 sinh viên',
+        })
+        .expect(201);
+
+      expect(aiProxy.planWithTripContext).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          days: 1,
+          timeWindowStart: '09:00',
+          timeWindowEnd: '10:30',
+        }),
+      );
+      expect(resOneMorning.body.data).toMatchObject({
+        totalDays: 1,
+        dayCountSource: 'EXPLICIT_SINGLE_SESSION',
+        isDefaultDayCount: false,
+      });
+      expect(resOneMorning.body.data.days).toHaveLength(1);
+
+      // Case 2: Khách nói rõ "ba ngày, mỗi sáng 09:00–10:30" -> days = 3, EXPLICIT_PROMPT_DAYS
+      aiProxy.planWithTripContext.mockResolvedValueOnce(makeThreeDayMock());
+      const resThreeDays = await request(app.getHttpServer())
+        .post(`/trips/${datelessTripId}/ai-plan`)
+        .send({
+          additionalPrompt:
+            'Lập lịch ba ngày, mỗi sáng 09:00–10:30 cho 2 người lớn + 1 sinh viên',
+        })
+        .expect(201);
+
+      expect(aiProxy.planWithTripContext).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          days: 3,
+          timeWindowStart: '09:00',
+          timeWindowEnd: '10:30',
+        }),
+      );
+      expect(resThreeDays.body.data).toMatchObject({
+        totalDays: 3,
+        dayCountSource: 'EXPLICIT_PROMPT_DAYS',
+        isDefaultDayCount: false,
+      });
+      expect(resThreeDays.body.data.days).toHaveLength(3);
+
+      // Case 3: Khách chỉ nhập khung giờ (mơ hồ) -> KHÔNG tự suy ra 1 ngày; giữ 3 ngày + bật cảnh báo số ngày ở Preview
+      aiProxy.planWithTripContext.mockResolvedValueOnce(makeThreeDayMock());
+      const resTimeWindowOnly = await request(app.getHttpServer())
+        .post(`/trips/${datelessTripId}/ai-plan`)
+        .send({
+          additionalPrompt: '2 người lớn + 1 sinh viên, 09:00–10:30',
+        })
+        .expect(201);
+
+      expect(aiProxy.planWithTripContext).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          days: 3,
+          timeWindowStart: '09:00',
+          timeWindowEnd: '10:30',
+        }),
+      );
+      expect(resTimeWindowOnly.body.data).toMatchObject({
+        totalDays: 3,
+        dayCountSource: 'DEFAULT_DATELESS_3_DAYS',
+        isDefaultDayCount: true,
+      });
+      expect(resTimeWindowOnly.body.data.dayCountNoticeVi).toContain(
+        'Dự kiến 3 ngày (mặc định do chuyến chưa chọn ngày và yêu cầu chưa nêu số ngày)',
+      );
+      expect(resTimeWindowOnly.body.data.days).toHaveLength(3);
+    });
   });
 });

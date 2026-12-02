@@ -9,8 +9,15 @@ from app.security.internal_auth import get_cors_origins
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    prewarm_flag = os.environ.get("AI_PREWARM_RAG_ON_STARTUP", "").strip().lower()
-    if prewarm_flag in ("1", "true", "yes") and "PYTEST_CURRENT_TEST" not in os.environ:
+    raw_flag = os.environ.get("AI_PREWARM_RAG_ON_STARTUP")
+    if raw_flag is None:
+        should_prewarm = "PYTEST_CURRENT_TEST" not in os.environ
+    else:
+        should_prewarm = (
+            raw_flag.strip().lower() not in ("0", "false", "no", "off")
+            and "PYTEST_CURRENT_TEST" not in os.environ
+        )
+    if should_prewarm:
         await chat.retrieve_grounding("Hạ Long")
     yield
 
