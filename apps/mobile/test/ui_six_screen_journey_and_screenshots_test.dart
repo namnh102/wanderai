@@ -1294,10 +1294,26 @@ void main() {
       );
       expect(find.text('08:30 – 11:30'), findsOneWidget);
       expect(find.text('2 người lớn + 1 sinh viên'), findsOneWidget);
-      expect(
-        find.text('Đã xác minh 100.000đ · 2 khoản chưa biết giá'),
-        findsOneWidget,
-      );
+      final previewCostFinder =
+          find.text('Đã xác minh 100.000đ · 2 khoản chưa biết giá');
+      if (previewCostFinder.evaluate().isEmpty) {
+        final previewScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          previewCostFinder,
+          160,
+          scrollable: previewScrollable,
+        );
+        await _pumpFrames(tester, 4);
+      }
+      expect(previewCostFinder, findsOneWidget);
       await _capturePhonePng(tester, boundaryKey, '06_ai_plan_preview.png');
 
       // Tap Áp dụng vào chuyến đi
@@ -1327,13 +1343,30 @@ void main() {
       expect(find.text('COMFORT'), findsNothing);
       expect(find.text('Văn hóa & Lịch sử'), findsOneWidget);
       expect(find.text('culture_history'), findsNothing);
-      expect(find.text('Tham quan Bảo tàng Quảng Ninh'), findsOneWidget);
-      expect(find.text('Chi phí: 100.000đ · Đã xác minh'), findsOneWidget);
       await _capturePhonePng(
         tester,
         boundaryKey,
         '07_saved_trip_reopened.png',
       );
+      if (find.text('Chi phí: 100.000đ · Đã xác minh').evaluate().isEmpty) {
+        final tripScrollable = find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          find.text('Chi phí: 100.000đ · Đã xác minh'),
+          180,
+          scrollable: tripScrollable,
+        );
+        await _pumpFrames(tester, 4);
+      }
+      expect(find.text('Tham quan Bảo tàng Quảng Ninh'), findsOneWidget);
+      expect(find.text('Chi phí: 100.000đ · Đã xác minh'), findsOneWidget);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -280));
       await _pumpFrames(tester, 4);
       expect(find.text('Chi phí: Chưa biết giá'), findsNWidgets(2));

@@ -1430,85 +1430,77 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                                   ),
                                 ),
                               ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                OutlinedButton.icon(
-                                  key: Key(
-                                    'wandy_photo_view_place_${message.id}_$i',
-                                  ),
-                                  onPressed: () =>
-                                      _openPlaceDetail(items[i].placeId),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    side: BorderSide(
-                                      color: AppColors.primary
-                                          .withValues(alpha: 0.45),
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.place_outlined,
-                                    size: 12,
-                                    color: AppColors.primary,
-                                  ),
-                                  label: const Text(
-                                    'Xem địa điểm',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
+                            OutlinedButton.icon(
+                              key: Key(
+                                'wandy_photo_view_place_${message.id}_$i',
+                              ),
+                              onPressed: () =>
+                                  _openPlaceDetail(items[i].placeId),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
                                 ),
-                                const SizedBox(width: 6),
-                                OutlinedButton.icon(
-                                  key: Key(
-                                    'wandy_photo_directions_${message.id}_$i',
-                                  ),
-                                  onPressed: () => _openPlaceDirections(
-                                    placeId: items[i].placeId,
-                                    placeName: items[i].placeName,
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    side: BorderSide(
-                                      color: AppColors.primary
-                                          .withValues(alpha: 0.45),
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.directions_outlined,
-                                    size: 12,
-                                    color: AppColors.primary,
-                                  ),
-                                  label: const Text(
-                                    'Chỉ đường',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                side: BorderSide(
+                                  color:
+                                      AppColors.primary.withValues(alpha: 0.45),
                                 ),
-                              ],
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.place_outlined,
+                                size: 12,
+                                color: AppColors.primary,
+                              ),
+                              label: const Text(
+                                'Xem địa điểm',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              key: Key(
+                                'wandy_photo_directions_${message.id}_$i',
+                              ),
+                              onPressed: () => _openPlaceDirections(
+                                placeId: items[i].placeId,
+                                placeName: items[i].placeName,
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                side: BorderSide(
+                                  color:
+                                      AppColors.primary.withValues(alpha: 0.45),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.directions_outlined,
+                                size: 12,
+                                color: AppColors.primary,
+                              ),
+                              label: const Text(
+                                'Chỉ đường',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
                             ),
                           ],
                         ),

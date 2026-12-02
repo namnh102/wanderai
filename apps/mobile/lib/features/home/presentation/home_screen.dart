@@ -638,15 +638,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                                     ),
                                                     const SizedBox(width: 3),
                                                   ],
-                                                  Text(
-                                                    selectionCue,
-                                                    maxLines: 1,
-                                                    style: AppTypography.caption
-                                                        .copyWith(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color: AppColors.primary,
+                                                  Flexible(
+                                                    child: Text(
+                                                      selectionCue,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: AppTypography
+                                                          .caption
+                                                          .copyWith(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color:
+                                                            AppColors.primary,
+                                                      ),
                                                     ),
                                                   ),
                                                 ],
