@@ -3374,5 +3374,184 @@ describe('TripsService & Trip DTO Validation', () => {
 
       expect(resCrossCityCtx.body.data.days[0].items[0].placeId).toBeNull();
     });
+
+    it('GET /trips/:id includes latitude and longitude in item.place (and preserves null when place lacks coordinates or item has no placeId)', async () => {
+      const destId = 'd1111111-1111-4111-8111-111111111111';
+      const poiWithCoordsId = '8f2b5a69-1293-4efe-8fc5-3a74193edd0f';
+      const poiWithoutCoordsId = 'dddddddd-1111-4111-8111-111111111111';
+      const now = new Date('2026-12-01T00:00:00.000Z');
+
+      const rawStore = inMemoryPrisma as unknown as {
+        places: Map<string, Record<string, unknown>>;
+        placeSources: Array<Record<string, unknown>>;
+      };
+
+      rawStore.places.set(poiWithCoordsId, {
+        id: poiWithCoordsId,
+        destinationId: destId,
+        categoryId: 'c2222222-2222-4222-8222-222222222222',
+        name: 'Bảo tàng Quảng Ninh',
+        nameEn: null,
+        description: null,
+        address: 'Đường Trần Quốc Nghiễn, Hạ Long',
+        latitude: 20.950412,
+        longitude: 107.099231,
+        priceMin: null,
+        priceMax: null,
+        openingHours: null,
+        coverImage: null,
+        images: [],
+        rating: null,
+        reviewCount: 0,
+        deletedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      rawStore.placeSources.push({
+        id: 'ps-coords-btqn',
+        placeId: poiWithCoordsId,
+        sourceName: 'osm',
+        sourceId: 'way/123456',
+        rawName: 'Bảo tàng Quảng Ninh',
+        confidenceScore: 1.0,
+        rawData: { tags: { name: 'Bảo tàng Quảng Ninh' } },
+        createdAt: now,
+      });
+
+      rawStore.places.set(poiWithoutCoordsId, {
+        id: poiWithoutCoordsId,
+        destinationId: destId,
+        categoryId: 'c2222222-2222-4222-8222-222222222222',
+        name: 'Điểm chưa có tọa độ',
+        nameEn: null,
+        description: null,
+        address: 'Hạ Long',
+        latitude: null,
+        longitude: null,
+        priceMin: null,
+        priceMax: null,
+        openingHours: null,
+        coverImage: null,
+        images: [],
+        rating: null,
+        reviewCount: 0,
+        deletedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      rawStore.placeSources.push({
+        id: 'ps-coords-missing',
+        placeId: poiWithoutCoordsId,
+        sourceName: 'osm',
+        sourceId: 'node/999999',
+        rawName: 'Điểm chưa có tọa độ',
+        confidenceScore: 1.0,
+        rawData: { tags: { name: 'Điểm chưa có tọa độ' } },
+        createdAt: now,
+      });
+
+      // Also verify TripsService.findById passes latitude & longitude in Prisma select clause
+      prismaMock.trip.findFirst.mockResolvedValueOnce({
+        id: '11111111-1111-4111-8111-111111111111',
+        userId: '22222222-2222-4222-8222-222222222222',
+        members: [],
+        itineraries: [],
+      });
+      await tripsService.findById(
+        '11111111-1111-4111-8111-111111111111',
+        '22222222-2222-4222-8222-222222222222',
+      );
+      expect(prismaMock.trip.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            itineraries: expect.objectContaining({
+              include: expect.objectContaining({
+                items: expect.objectContaining({
+                  include: {
+                    place: {
+                      select: {
+                        id: true,
+                        name: true,
+                        address: true,
+                        coverImage: true,
+                        latitude: true,
+                        longitude: true,
+                      },
+                    },
+                  },
+                }),
+              }),
+            }),
+          }),
+        }),
+      );
+
+      // End-to-end HTTP check through TripsController -> TripsService -> GET /trips/:id
+      const tripRes = await request(app.getHttpServer())
+        .post('/trips')
+        .send({
+          title: 'Kiểm tọa độ item.place',
+          destinationId: destId,
+        })
+        .expect(201);
+      const tripId = tripRes.body.data.id as string;
+
+      await request(app.getHttpServer())
+        .post(`/trips/${tripId}/itinerary/bulk`)
+        .send({
+          replaceExisting: true,
+          days: [
+            {
+              dayNumber: 1,
+              title: 'Ngày 1',
+              items: [
+                {
+                  orderIndex: 1,
+                  startTime: '09:00',
+                  endTime: '10:30',
+                  activity: 'Tham quan Bảo tàng Quảng Ninh',
+                  placeId: poiWithCoordsId,
+                  transportMode: 'walking',
+                  estimatedCost: 40000,
+                },
+                {
+                  orderIndex: 2,
+                  startTime: '10:45',
+                  endTime: '11:30',
+                  activity: 'Ghé điểm chưa có tọa độ',
+                  placeId: poiWithoutCoordsId,
+                  estimatedCost: null,
+                },
+                {
+                  orderIndex: 3,
+                  startTime: '12:00',
+                  endTime: '13:00',
+                  activity: 'Nghỉ ăn trưa tự do',
+                  estimatedCost: null,
+                },
+              ],
+            },
+          ],
+        })
+        .expect(201);
+
+      const getRes = await request(app.getHttpServer())
+        .get(`/trips/${tripId}`)
+        .expect(200);
+      const savedItems = getRes.body.data.itineraries[0].items;
+      expect(savedItems[0].place).toMatchObject({
+        id: poiWithCoordsId,
+        name: 'Bảo tàng Quảng Ninh',
+        latitude: 20.950412,
+        longitude: 107.099231,
+      });
+      expect(savedItems[1].place).toMatchObject({
+        id: poiWithoutCoordsId,
+        name: 'Điểm chưa có tọa độ',
+        latitude: null,
+        longitude: null,
+      });
+      expect(savedItems[2].place).toBeNull();
+    });
   });
 });

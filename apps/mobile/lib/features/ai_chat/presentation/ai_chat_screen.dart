@@ -10,6 +10,7 @@ import '../../../core/widgets/responsive_wrapper.dart';
 import '../../map/data/place_model.dart';
 import '../../map/providers/map_provider.dart';
 import '../../places/data/navigation_service.dart';
+import '../../places/presentation/widgets/directions_action_sheet.dart';
 import '../../trips/data/trip_models.dart';
 import '../../trips/providers/trip_provider.dart';
 import '../data/chat_models.dart';
@@ -173,8 +174,28 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       }
     });
 
+    final canPopRoute = GoRouter.maybeOf(context)?.canPop() ??
+        Navigator.maybeOf(context)?.canPop() ??
+        false;
+
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: canPopRoute
+            ? IconButton(
+                key: const Key('ai_chat_back'),
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'Quay lại',
+                onPressed: () {
+                  final router = GoRouter.maybeOf(context);
+                  if (router != null && router.canPop()) {
+                    router.pop();
+                  } else {
+                    Navigator.maybeOf(context)?.maybePop();
+                  }
+                },
+              )
+            : null,
         title: Row(
           children: [
             Container(
@@ -258,6 +279,38 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (chatState.activePlaceId != null &&
+                              chatState.activePlaceId!.trim().isNotEmpty) ...[
+                            TextButton.icon(
+                              key: const Key('ai_chat_active_place_directions'),
+                              onPressed: () => _openPlaceDirections(
+                                placeId: chatState.activePlaceId!,
+                                placeName: chatState.activePlaceName ?? '',
+                              ),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(
+                                Icons.directions_outlined,
+                                size: 14,
+                                color: AppColors.primary,
+                              ),
+                              label: const Text(
+                                'Chỉ đường',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
                           IconButton(
                             key: const Key('ai_chat_clear_active_place'),
                             icon: const Icon(Icons.close, size: 16),
@@ -492,6 +545,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       !message.isError &&
                       message.retrievalStatus == RetrievalStatus.empty)
                     _buildUngroundedNotice(),
+                  if (!isUser && !message.isError && message.photos.isEmpty)
+                    _buildMessagePoiDirectionsRow(message, chatState),
                   if (!isUser && !message.isError && message.canPlanTrip)
                     _buildPlanForTripAction(message, chatState, cs),
                 ],
@@ -808,6 +863,87 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final normalized = placeId.trim();
     if (normalized.isEmpty || !mounted) return;
     context.push('/places/$normalized');
+  }
+
+  Future<void> _openPlaceDirections({
+    required String placeId,
+    required String placeName,
+  }) async {
+    final normalized = placeId.trim();
+    if (normalized.isEmpty || !mounted) return;
+    await openUnifiedDirectionsFlow(
+      context,
+      ref,
+      destinationName: placeName,
+      placeId: normalized,
+    );
+  }
+
+  Widget _buildMessagePoiDirectionsRow(
+    ChatMessage message,
+    ChatState chatState,
+  ) {
+    final msgPlaceId = (message.photoPlaceId?.trim().isNotEmpty == true)
+        ? message.photoPlaceId!.trim()
+        : (message.videoTrace?.placeId?.trim().isNotEmpty == true)
+            ? message.videoTrace!.placeId!.trim()
+            : (message.planningContext?.placeId?.trim().isNotEmpty == true)
+                ? message.planningContext!.placeId!.trim()
+                : (chatState.activePlaceId?.trim().isNotEmpty == true)
+                    ? chatState.activePlaceId!.trim()
+                    : null;
+    if (msgPlaceId == null || message.photoStatus == 'needs_place_selection') {
+      return const SizedBox.shrink();
+    }
+    final msgPlaceName = (message.photoPlaceName?.trim().isNotEmpty == true)
+        ? message.photoPlaceName!.trim()
+        : (message.videoTrace?.placeName.trim().isNotEmpty == true)
+            ? message.videoTrace!.placeName.trim()
+            : (message.planningContext?.placeName?.trim().isNotEmpty == true)
+                ? message.planningContext!.placeName!.trim()
+                : (chatState.activePlaceName ?? '');
+
+    return Padding(
+      key: Key('wandy_message_poi_actions_${message.id}'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          OutlinedButton.icon(
+            key: Key('wandy_message_directions_${message.id}'),
+            onPressed: () => _openPlaceDirections(
+              placeId: msgPlaceId,
+              placeName: msgPlaceName,
+            ),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide(
+                color: AppColors.primary.withValues(alpha: 0.45),
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            icon: const Icon(
+              Icons.directions_outlined,
+              size: 13,
+              color: AppColors.primary,
+            ),
+            label: const Text(
+              'Chỉ đường',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _selectCandidatePlaceAndAskPhotos({
@@ -1270,40 +1406,85 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                                   ),
                                 ),
                               ),
-                            OutlinedButton.icon(
-                              key: Key(
-                                'wandy_photo_view_place_${message.id}_$i',
-                              ),
-                              onPressed: () =>
-                                  _openPlaceDetail(items[i].placeId),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                OutlinedButton.icon(
+                                  key: Key(
+                                    'wandy_photo_view_place_${message.id}_$i',
+                                  ),
+                                  onPressed: () =>
+                                      _openPlaceDetail(items[i].placeId),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    side: BorderSide(
+                                      color: AppColors.primary
+                                          .withValues(alpha: 0.45),
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.place_outlined,
+                                    size: 12,
+                                    color: AppColors.primary,
+                                  ),
+                                  label: const Text(
+                                    'Xem địa điểm',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
                                 ),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                side: BorderSide(
-                                  color:
-                                      AppColors.primary.withValues(alpha: 0.45),
+                                const SizedBox(width: 6),
+                                OutlinedButton.icon(
+                                  key: Key(
+                                    'wandy_photo_directions_${message.id}_$i',
+                                  ),
+                                  onPressed: () => _openPlaceDirections(
+                                    placeId: items[i].placeId,
+                                    placeName: items[i].placeName,
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    side: BorderSide(
+                                      color: AppColors.primary
+                                          .withValues(alpha: 0.45),
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.directions_outlined,
+                                    size: 12,
+                                    color: AppColors.primary,
+                                  ),
+                                  label: const Text(
+                                    'Chỉ đường',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
                                 ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.place_outlined,
-                                size: 12,
-                                color: AppColors.primary,
-                              ),
-                              label: const Text(
-                                'Xem địa điểm',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primary,
-                                ),
-                              ),
+                              ],
                             ),
                           ],
                         ),
