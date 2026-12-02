@@ -27,6 +27,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _loading = false;
   String? _inlineError;
   AppStateBannerTone _inlineTone = AppStateBannerTone.error;
+  int _attemptSeq = 0;
 
   @override
   void dispose() {
@@ -38,7 +39,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   Future<void> _register() async {
+    if (_loading) return;
     if (!_formKey.currentState!.validate()) return;
+    final attemptId = ++_attemptSeq;
     setState(() {
       _loading = true;
       _inlineError = null;
@@ -54,7 +57,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           _passCtrl.text,
         );
 
-    if (!mounted) return;
+    if (!mounted || attemptId != _attemptSeq) return;
     setState(() {
       _loading = false;
       if (!ok) {
@@ -70,6 +73,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   void _cancelRegister(String redirectPath) {
+    _attemptSeq++;
+    ref.read(authProvider.notifier).cancelPendingAuth();
     ref.read(authProvider.notifier).clearError();
     ref.read(postLoginRedirectProvider.notifier).state = null;
     ref.read(guestBrowseModeProvider.notifier).state = true;

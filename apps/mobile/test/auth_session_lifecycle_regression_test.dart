@@ -530,6 +530,122 @@ void main() {
     );
 
     testWidgets(
+      'BUG-02 regression: when A cancels login and user is typing B on LoginScreen, late A response (200 OK or 401) is ignored including on error banner, while B wrong-password still displays B error properly',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final lateLoginA200 = Completer<ResponseBody>();
+        final backend = _RealPathBackendSimulator()
+          ..pendingLoginForUserA = lateLoginA200;
+
+        final container = _buildRealPathContainer(backend);
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(_buildRealApp(container));
+        await _pumpFrames(tester);
+        expect(find.byType(LoginScreen), findsOneWidget);
+
+        // 1. Start login A -> cancel -> begin typing Account B while staying on LoginScreen
+        await tester.enterText(
+          find.byKey(const Key('login_email_input')),
+          'a@gomate.vn',
+        );
+        await tester.enterText(
+          find.byKey(const Key('login_password_input')),
+          'PassA123!',
+        );
+        await tester.tap(find.byKey(const Key('login_submit_button')));
+        await _pumpFrames(tester, 2);
+        await tester.tap(find.byKey(const Key('login_abort_inflight_button')));
+        await _pumpFrames(tester, 2);
+
+        await tester.enterText(
+          find.byKey(const Key('login_email_input')),
+          'b@gomate.vn',
+        );
+        await tester.enterText(
+          find.byKey(const Key('login_password_input')),
+          'WrongPassForB!',
+        );
+        await _pumpFrames(tester, 1);
+
+        // 2. Late 200 OK response for cancelled Account A arrives while typing B -> ZERO banner & stays on LoginScreen
+        lateLoginA200.complete(
+          backend._json(200, {
+            'success': true,
+            'data': {
+              'access_token': backend.currentAccessA(),
+              'refresh_token': backend.currentRefreshA(),
+            },
+          }),
+        );
+        await _pumpFrames(tester, 6);
+
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.byKey(const Key('login_error_banner')), findsNothing);
+        expect(find.text('Đăng nhập thất bại.'), findsNothing);
+        expect(container.read(authProvider).status, AuthStatus.unauthenticated);
+        expect(container.read(authProvider).errorMessage, isNull);
+
+        // 3. Also verify late 401 failure from cancelled Account A while typing B -> ZERO banner
+        final lateLoginA401 = Completer<ResponseBody>();
+        backend.pendingLoginForUserA = lateLoginA401;
+        await tester.enterText(
+          find.byKey(const Key('login_email_input')),
+          'a@gomate.vn',
+        );
+        await tester.tap(find.byKey(const Key('login_submit_button')));
+        await _pumpFrames(tester, 2);
+        await tester.tap(find.byKey(const Key('login_abort_inflight_button')));
+        await _pumpFrames(tester, 2);
+
+        await tester.enterText(
+          find.byKey(const Key('login_email_input')),
+          'b@gomate.vn',
+        );
+        await tester.enterText(
+          find.byKey(const Key('login_password_input')),
+          'WrongPassForB!',
+        );
+
+        lateLoginA401.complete(
+          backend._json(401, {
+            'success': false,
+            'statusCode': 401,
+            'errorCode': 'INVALID_CREDENTIALS',
+            'message': 'Email hoặc mật khẩu không đúng',
+          }),
+        );
+        await _pumpFrames(tester, 6);
+
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.byKey(const Key('login_error_banner')), findsNothing);
+        expect(container.read(authProvider).errorMessage, isNull);
+
+        // 4. Now Account B actually submits with a wrong password -> B's error banner MUST appear!
+        backend.pendingLoginForUserA = null;
+        await tester.tap(find.byKey(const Key('login_submit_button')));
+        await _pumpFrames(tester, 6);
+
+        expect(find.byKey(const Key('login_error_banner')), findsOneWidget);
+        expect(
+          find.textContaining('Email hoặc mật khẩu không'),
+          findsOneWidget,
+        );
+
+        // 5. Account B fixes password and logs in cleanly
+        await tester.enterText(
+          find.byKey(const Key('login_password_input')),
+          'PassB123!',
+        );
+        await tester.tap(find.byKey(const Key('login_submit_button')));
+        await _pumpFrames(tester, 10);
+
+        expect(find.byType(HomeScreen), findsOneWidget);
+        expect(find.textContaining('Xin chào, Nguyễn Thị B'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
       'Account A -> Logout -> Login Account B updates display name, API identity, and trips cleanly before and after app reopen',
       (tester) async {
         final backend = _RealPathBackendSimulator();

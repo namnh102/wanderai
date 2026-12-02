@@ -29,6 +29,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   SocialAuthProvider? _socialLoading;
   String? _inlineError;
   AppStateBannerTone _inlineTone = AppStateBannerTone.error;
+  int _attemptSeq = 0;
 
   @override
   void dispose() {
@@ -47,6 +48,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   void _abortInflightAuth() {
+    _attemptSeq++;
     ref.read(authProvider.notifier).cancelPendingAuth();
     setState(() {
       _loading = false;
@@ -56,7 +58,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _login() async {
+    if (_isBusy) return;
     if (!_formKey.currentState!.validate()) return;
+    final attemptId = ++_attemptSeq;
     setState(() {
       _loading = true;
       _inlineError = null;
@@ -71,7 +75,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           _passCtrl.text,
         );
 
-    if (!mounted) return;
+    if (!mounted || attemptId != _attemptSeq) return;
     setState(() {
       _loading = false;
       if (!ok) {
@@ -87,6 +91,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _socialLogin(SocialAuthProvider provider) async {
+    if (_isBusy) return;
+    final attemptId = ++_attemptSeq;
     setState(() {
       _socialLoading = provider;
       _inlineError = null;
@@ -100,7 +106,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ? await ref.read(authProvider.notifier).signInWithGoogle()
         : await ref.read(authProvider.notifier).signInWithFacebook();
 
-    if (!mounted) return;
+    if (!mounted || attemptId != _attemptSeq) return;
     setState(() {
       _socialLoading = null;
       if (result.isError) {
@@ -114,6 +120,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   void _cancelLogin(String redirectPath) {
+    _attemptSeq++;
+    ref.read(authProvider.notifier).cancelPendingAuth();
     ref.read(authProvider.notifier).clearError();
     ref.read(postLoginRedirectProvider.notifier).state = null;
     ref.read(guestBrowseModeProvider.notifier).state = true;
