@@ -159,25 +159,44 @@ class WandyPlanningContext {
       'mười': 10,
     };
     final tierRe = RegExp(
-      r'\b(\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s+(người\s*cao\s*tuổi|người\s*già|người\s*lớn|sinh\s*viên|học\s*viên|học\s*sinh|trẻ\s*em|bé)\b',
+      r'\b(\d{1,2}|một|mot|hai|ba|bốn|bon|năm|nam|sáu|sau|bảy|bay|tám|tam|chín|chin|mười|muoi)\s+(người\s*cao\s*tuổi|nguoi\s*cao\s*tuoi|người\s*già|nguoi\s*gia|người\s*lớn|nguoi\s*lon|sinh\s*viên|sinh\s*vien|học\s*viên|hoc\s*vien|học\s*sinh|hoc\s*sinh|trẻ\s*em|tre\s*em|bé)\b',
       caseSensitive: false,
     );
     final tierCounts = <String, int>{};
     for (final m in tierRe.allMatches(lower)) {
       final qtyStr = m.group(1)!.toLowerCase();
-      final qty = int.tryParse(qtyStr) ?? wordNums[qtyStr];
+      final qty = int.tryParse(qtyStr) ??
+          wordNums[qtyStr] ??
+          const {
+            'mot': 1,
+            'bon': 4,
+            'nam': 5,
+            'sau': 6,
+            'bay': 7,
+            'tam': 8,
+            'chin': 9,
+            'muoi': 10,
+          }[qtyStr];
       if (qty == null || qty <= 0) continue;
       final roleRaw = m.group(2)!.replaceAll(RegExp(r'\s+'), ' ').trim();
       String canonLabel = roleRaw;
-      if (roleRaw.contains('người lớn')) {
+      if (roleRaw.contains('người lớn') || roleRaw.contains('nguoi lon')) {
         canonLabel = 'người lớn';
-      } else if (roleRaw.contains('sinh viên') || roleRaw.contains('học viên')) {
+      } else if (roleRaw.contains('sinh viên') ||
+          roleRaw.contains('sinh vien') ||
+          roleRaw.contains('học viên') ||
+          roleRaw.contains('hoc vien')) {
         canonLabel = 'sinh viên';
       } else if (roleRaw.contains('học sinh') ||
+          roleRaw.contains('hoc sinh') ||
           roleRaw.contains('trẻ em') ||
+          roleRaw.contains('tre em') ||
           roleRaw == 'bé') {
         canonLabel = 'trẻ em';
-      } else if (roleRaw.contains('cao tuổi') || roleRaw.contains('người già')) {
+      } else if (roleRaw.contains('cao tuổi') ||
+          roleRaw.contains('cao tuoi') ||
+          roleRaw.contains('người già') ||
+          roleRaw.contains('nguoi gia')) {
         canonLabel = 'người cao tuổi';
       }
       tierCounts[canonLabel] = (tierCounts[canonLabel] ?? 0) + qty;

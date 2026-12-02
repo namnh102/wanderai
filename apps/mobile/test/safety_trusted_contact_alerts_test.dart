@@ -862,8 +862,12 @@ void main() {
               home: Scaffold(
                 body: NotificationAutoSyncHost(
                   enabled: true,
-                  child: _MountCountingHomeStub(
-                    onInit: () => homeMountCount++,
+                  child: Navigator(
+                    onGenerateRoute: (_) => MaterialPageRoute<void>(
+                      builder: (_) => _MountCountingHomeStub(
+                        onInit: () => homeMountCount++,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -912,6 +916,27 @@ void main() {
           expect(ackSemantics.hasFlag(SemanticsFlag.isEnabled), isTrue);
           expect(
             ackSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+            isTrue,
+          );
+          // Also verify rootSemanticsNode traversal is NOT wiped by nested ShellRoute Navigator's RenderBlockSemantics!
+          final rootNode =
+              tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!;
+          final treeLabels = <String>[];
+          void walk(SemanticsNode n) {
+            final d = n.getSemanticsData();
+            if (d.label.isNotEmpty) treeLabels.add(d.label);
+            n.visitChildren((c) {
+              walk(c);
+              return true;
+            });
+          }
+          walk(rootNode);
+          expect(
+            treeLabels.any((l) => l.contains('Cảnh báo SOS khẩn cấp từ')),
+            isTrue,
+          );
+          expect(
+            treeLabels.any((l) => l.contains('Xác nhận đã xem')),
             isTrue,
           );
         }

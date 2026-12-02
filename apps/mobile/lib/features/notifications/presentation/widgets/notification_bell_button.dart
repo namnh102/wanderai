@@ -283,8 +283,9 @@ class _NotificationAutoSyncHostState
         children: [
           if (activeBanner != null)
             Semantics(
-              sortKey: const OrdinalSortKey(0.0, name: 'shell_sos_region'),
+              container: true,
               explicitChildNodes: true,
+              sortKey: const OrdinalSortKey(0.0, name: 'shell_sos_region'),
               child: FocusTraversalOrder(
                 order: const NumericFocusOrder(0.0),
                 child: _GlobalIncomingSosBanner(
@@ -303,6 +304,8 @@ class _NotificationAutoSyncHostState
             ),
           Expanded(
             child: Semantics(
+              container: true,
+              explicitChildNodes: true,
               sortKey: const OrdinalSortKey(1.0, name: 'shell_sos_region'),
               child: FocusTraversalOrder(
                 order: const NumericFocusOrder(1.0),
