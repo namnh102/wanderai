@@ -6,12 +6,24 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_error_state.dart';
 import '../../../core/widgets/app_loading.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../notifications/presentation/widgets/notification_bell_button.dart';
 import '../data/trip_models.dart';
 import '../providers/trip_provider.dart';
 
 class TripListScreen extends ConsumerWidget {
   const TripListScreen({super.key});
+
+  Future<void> _reloadTrips(WidgetRef ref) async {
+    final authState = ref.read(authProvider);
+    if (authState.isOfflineUnverified) {
+      final ok = await ref.read(authProvider.notifier).retrySessionRestore();
+      if (!ok && ref.read(authProvider).status != AuthStatus.authenticated) {
+        return;
+      }
+    }
+    await ref.read(tripListProvider.notifier).loadTrips();
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,7 +52,7 @@ class TripListScreen extends ConsumerWidget {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () => ref.read(tripListProvider.notifier).loadTrips(),
+        onRefresh: () => _reloadTrips(ref),
         child: _buildContent(context, ref, state, cs),
       ),
     );
@@ -62,7 +74,7 @@ class TripListScreen extends ConsumerWidget {
             ? 'Không có kết nối mạng'
             : 'Không thể tải dữ liệu',
         message: state.errorMessage!,
-        onRetry: () => ref.read(tripListProvider.notifier).loadTrips(),
+        onRetry: () => _reloadTrips(ref),
       );
     }
 

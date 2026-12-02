@@ -49,17 +49,43 @@ class AuthActionResult {
 class AuthState {
   final AuthStatus status;
   final String? errorMessage;
+  final int sessionEpoch;
+  final String? userId;
+  final bool isOfflineUnverified;
+  final bool isRestoring;
 
-  const AuthState({required this.status, this.errorMessage});
+  const AuthState({
+    required this.status,
+    this.errorMessage,
+    this.sessionEpoch = 0,
+    this.userId,
+    this.isOfflineUnverified = false,
+    this.isRestoring = false,
+  });
 
   const AuthState.unknown()
       : status = AuthStatus.unknown,
-        errorMessage = null;
-  const AuthState.authenticated()
-      : status = AuthStatus.authenticated,
-        errorMessage = null;
-  const AuthState.unauthenticated({this.errorMessage})
-      : status = AuthStatus.unauthenticated;
+        errorMessage = null,
+        sessionEpoch = 0,
+        userId = null,
+        isOfflineUnverified = false,
+        isRestoring = true;
+
+  const AuthState.authenticated({
+    this.sessionEpoch = 0,
+    this.userId,
+    this.isOfflineUnverified = false,
+    this.isRestoring = false,
+    this.errorMessage,
+  }) : status = AuthStatus.authenticated;
+
+  const AuthState.unauthenticated({
+    this.errorMessage,
+    this.sessionEpoch = 0,
+  })  : status = AuthStatus.unauthenticated,
+        userId = null,
+        isOfflineUnverified = false,
+        isRestoring = false;
 }
 
 /// Single source of truth for authentication.
@@ -78,21 +104,102 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _init();
   }
 
+  bool get _usesConcreteAuthRepo => _repo.runtimeType == AuthRepository;
+
   Future<void> _init() async {
     final initEpoch = _epoch.current;
-    final hasToken = await _repo.restoreSession();
+    if (!_usesConcreteAuthRepo) {
+      final hasToken = await _repo.restoreSession();
+      if (!mounted || _epoch.current != initEpoch) return;
+      state = hasToken
+          ? AuthState.authenticated(sessionEpoch: initEpoch)
+          : AuthState.unauthenticated(sessionEpoch: initEpoch);
+      return;
+    }
+
+    final result = await _repo.restoreSessionDetailed();
     if (!mounted || _epoch.current != initEpoch) return;
-    if (hasToken) {
-      state = const AuthState.authenticated();
-    } else {
-      state = const AuthState.unauthenticated();
+    _applyRestoreResult(result, epoch: initEpoch);
+  }
+
+  void _applyRestoreResult(SessionRestoreResult result, {required int epoch}) {
+    switch (result.status) {
+      case SessionRestoreStatus.authenticated:
+        state = AuthState.authenticated(
+          sessionEpoch: epoch,
+          userId: result.userId,
+          isOfflineUnverified: false,
+          isRestoring: false,
+        );
+      case SessionRestoreStatus.offlineUnverified:
+        state = AuthState.authenticated(
+          sessionEpoch: epoch,
+          userId: result.userId,
+          isOfflineUnverified: true,
+          isRestoring: false,
+          errorMessage: result.message,
+        );
+      case SessionRestoreStatus.invalidOrRevoked:
+        state = AuthState.unauthenticated(
+          sessionEpoch: epoch,
+          errorMessage: result.message,
+        );
+      case SessionRestoreStatus.unauthenticated:
+        state = AuthState.unauthenticated(sessionEpoch: epoch);
+    }
+  }
+
+  /// Re-validates the stored session after cold-start network loss (`Thử lại`).
+  Future<bool> retrySessionRestore() async {
+    final currentEpoch = _epoch.current;
+    if (!_usesConcreteAuthRepo) {
+      final ok = await _repo.restoreSession();
+      if (!mounted || _epoch.current != currentEpoch) return false;
+      state = ok
+          ? AuthState.authenticated(sessionEpoch: currentEpoch)
+          : AuthState.unauthenticated(sessionEpoch: currentEpoch);
+      return ok;
+    }
+
+    if (state.status == AuthStatus.authenticated) {
+      state = AuthState.authenticated(
+        sessionEpoch: currentEpoch,
+        userId: state.userId,
+        isOfflineUnverified: state.isOfflineUnverified,
+        isRestoring: true,
+        errorMessage: state.errorMessage,
+      );
+    }
+
+    final result = await _repo.restoreSessionDetailed();
+    if (!mounted || _epoch.current != currentEpoch) return false;
+
+    if (result.status == SessionRestoreStatus.invalidOrRevoked) {
+      final nextEpoch = _epoch.advance();
+      state = AuthState.unauthenticated(
+        sessionEpoch: nextEpoch,
+        errorMessage: result.message,
+      );
+      return false;
+    }
+
+    _applyRestoreResult(result, epoch: currentEpoch);
+    return result.status == SessionRestoreStatus.authenticated;
+  }
+
+  /// Cancels any in-flight login/register/OAuth attempt so its late response
+  /// cannot overwrite credentials or mutate UI state.
+  void cancelPendingAuth() {
+    final nextEpoch = _epoch.advance();
+    if (state.status != AuthStatus.authenticated) {
+      state = AuthState.unauthenticated(sessionEpoch: nextEpoch);
     }
   }
 
   void clearError() {
     if (state.status == AuthStatus.unauthenticated &&
         state.errorMessage != null) {
-      state = const AuthState.unauthenticated();
+      state = AuthState.unauthenticated(sessionEpoch: _epoch.current);
     }
   }
 
@@ -102,11 +209,24 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       await _repo.login(LoginRequest(email: email, password: password));
       if (!mounted || _epoch.current != attemptEpoch) return false;
-      state = const AuthState.authenticated();
+      state = AuthState.authenticated(
+        sessionEpoch: attemptEpoch,
+        userId: _repo.currentUserId,
+      );
       return true;
     } on DioException catch (e) {
       if (!mounted || _epoch.current != attemptEpoch) return false;
-      state = AuthState.unauthenticated(errorMessage: _mapError(e));
+      state = AuthState.unauthenticated(
+        sessionEpoch: attemptEpoch,
+        errorMessage: _mapError(e),
+      );
+      return false;
+    } catch (_) {
+      if (!mounted || _epoch.current != attemptEpoch) return false;
+      state = AuthState.unauthenticated(
+        sessionEpoch: attemptEpoch,
+        errorMessage: 'Không thể đăng nhập lúc này. Vui lòng thử lại.',
+      );
       return false;
     }
   }
@@ -119,11 +239,24 @@ class AuthNotifier extends StateNotifier<AuthState> {
         RegisterRequest(name: name, email: email, password: password),
       );
       if (!mounted || _epoch.current != attemptEpoch) return false;
-      state = const AuthState.authenticated();
+      state = AuthState.authenticated(
+        sessionEpoch: attemptEpoch,
+        userId: _repo.currentUserId,
+      );
       return true;
     } on DioException catch (e) {
       if (!mounted || _epoch.current != attemptEpoch) return false;
-      state = AuthState.unauthenticated(errorMessage: _mapError(e));
+      state = AuthState.unauthenticated(
+        sessionEpoch: attemptEpoch,
+        errorMessage: _mapError(e),
+      );
+      return false;
+    } catch (_) {
+      if (!mounted || _epoch.current != attemptEpoch) return false;
+      state = AuthState.unauthenticated(
+        sessionEpoch: attemptEpoch,
+        errorMessage: 'Không thể tạo tài khoản lúc này. Vui lòng thử lại.',
+      );
       return false;
     }
   }
@@ -157,10 +290,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     switch (socialResult) {
       case SocialAuthCancelled():
-        state = const AuthState.unauthenticated();
+        state = AuthState.unauthenticated(sessionEpoch: attemptEpoch);
         return const AuthActionResult.cancelled();
       case SocialAuthFailure(:final message, :final errorCode):
-        state = AuthState.unauthenticated(errorMessage: message);
+        state = AuthState.unauthenticated(
+          sessionEpoch: attemptEpoch,
+          errorMessage: message,
+        );
         return AuthActionResult.error(message: message, errorCode: errorCode);
       case SocialAuthSuccess(:final token):
         try {
@@ -172,7 +308,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
           if (!mounted || _epoch.current != attemptEpoch) {
             return const AuthActionResult.cancelled();
           }
-          state = const AuthState.authenticated();
+          state = AuthState.authenticated(
+            sessionEpoch: attemptEpoch,
+            userId: _repo.currentUserId,
+          );
           return const AuthActionResult.success();
         } on DioException catch (e) {
           if (!mounted || _epoch.current != attemptEpoch) {
@@ -180,7 +319,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
           }
           final details = ApiErrorDetails.fromDioException(e);
           final msg = _mapError(e);
-          state = AuthState.unauthenticated(errorMessage: msg);
+          state = AuthState.unauthenticated(
+            sessionEpoch: attemptEpoch,
+            errorMessage: msg,
+          );
           return AuthActionResult.error(
             message: msg,
             errorCode: details.errorCode,
@@ -191,7 +333,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
             return const AuthActionResult.cancelled();
           }
           const msg = 'Không thể hoàn tất đăng nhập. Vui lòng thử lại.';
-          state = const AuthState.unauthenticated(errorMessage: msg);
+          state = AuthState.unauthenticated(
+            sessionEpoch: attemptEpoch,
+            errorMessage: msg,
+          );
           return const AuthActionResult.error(message: msg);
         }
     }
@@ -271,14 +416,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
           .catchError((_) {});
     }
     if (!mounted || _epoch.current != logoutEpoch) return;
-    state = const AuthState.unauthenticated();
+    state = AuthState.unauthenticated(sessionEpoch: logoutEpoch);
   }
 
   /// Syncs unauthenticated UI state after automatic 401/403 refresh failure.
   void handleSessionExpired() {
     if (state.status == AuthStatus.authenticated) {
-      _epoch.advance();
-      state = const AuthState.unauthenticated(
+      final expiredEpoch = _epoch.advance();
+      state = AuthState.unauthenticated(
+        sessionEpoch: expiredEpoch,
         errorMessage: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
       );
     }
@@ -316,6 +462,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
             'Không thể xác thực với nhà cung cấp lúc này. Vui lòng thử lại.';
     }
 
+    if (details.statusCode == 429) {
+      return 'Bạn đã thử quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.';
+    }
     if (details.statusCode == 401) {
       return details.message ?? 'Email hoặc mật khẩu không đúng.';
     }
@@ -338,7 +487,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
 /// Riverpod provider for AuthRepository.
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   final dio = ref.read(apiClientProvider);
-  return AuthRepository(dio);
+  final epochController = ref.read(sessionEpochControllerProvider);
+  return AuthRepository(dio, sessionEpoch: epochController);
 });
 
 /// Riverpod provider for auth state — single source of truth.

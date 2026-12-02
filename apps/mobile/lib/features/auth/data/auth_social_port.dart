@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,22 +42,107 @@ abstract class AuthSocialPort {
 }
 
 class SdkAuthSocialPort implements AuthSocialPort {
-  static const String _googleServerClientId = String.fromEnvironment(
+  static const String _envGoogleServerClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',
     defaultValue: '',
   );
+  static const String _envFacebookAppId = String.fromEnvironment(
+    'FACEBOOK_APP_ID',
+    defaultValue: '',
+  );
+  static const String _placeholderFacebookAppId = '0000000000000000';
+
+  final String _googleServerClientId;
+  final String _facebookAppId;
+  final TargetPlatform? _platformOverride;
 
   Future<void>? _googleInitFuture;
+
+  SdkAuthSocialPort({
+    String? googleServerClientId,
+    String? facebookAppId,
+    TargetPlatform? platformOverride,
+  })  : _googleServerClientId =
+            (googleServerClientId ?? _envGoogleServerClientId).trim(),
+        _facebookAppId = (facebookAppId ?? _envFacebookAppId).trim(),
+        _platformOverride = platformOverride;
+
+  TargetPlatform get _platform => _platformOverride ?? defaultTargetPlatform;
+
+  bool get isGoogleConfiguredForPlatform {
+    if (_platform == TargetPlatform.android) {
+      return _googleServerClientId.isNotEmpty;
+    }
+    return true;
+  }
+
+  bool get isFacebookConfiguredForPlatform {
+    if (_platform == TargetPlatform.android ||
+        _platform == TargetPlatform.iOS) {
+      return _facebookAppId.isNotEmpty &&
+          _facebookAppId != _placeholderFacebookAppId;
+    }
+    return _facebookAppId.isNotEmpty;
+  }
+
+  static String mapGoogleSdkError(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty) {
+      return 'Đăng nhập Google thất bại. Vui lòng thử lại.';
+    }
+    final low = text.toLowerCase();
+    if (low.contains('serverclientid') ||
+        low.contains('10:') ||
+        low.contains('12500') ||
+        low.contains('developer error') ||
+        low.contains('configuration')) {
+      return 'Đăng nhập Google chưa được cấu hình cho bản dựng này. Vui lòng dùng Email và mật khẩu.';
+    }
+    if (low.contains('network') || low.contains('7:')) {
+      return 'Không có kết nối mạng tới Google. Vui lòng kiểm tra kết nối và thử lại.';
+    }
+    final hasVietnamese = RegExp(r'[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]', caseSensitive: false).hasMatch(text);
+    return hasVietnamese ? text : 'Đăng nhập Google thất bại. Vui lòng thử lại.';
+  }
+
+  static String mapFacebookSdkError(String? raw) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty) {
+      return 'Đăng nhập Facebook thất bại. Vui lòng thử lại.';
+    }
+    final low = text.toLowerCase();
+    if (low.contains('invalid app id') ||
+        low.contains('0000000000000000') ||
+        low.contains('client token') ||
+        low.contains('key hash') ||
+        low.contains('configuration')) {
+      return 'Đăng nhập Facebook chưa được cấu hình cho bản dựng này. Vui lòng dùng Email và mật khẩu.';
+    }
+    if (low.contains('network') || low.contains('connection')) {
+      return 'Không có kết nối mạng tới Facebook. Vui lòng kiểm tra kết nối và thử lại.';
+    }
+    final hasVietnamese = RegExp(r'[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]', caseSensitive: false).hasMatch(text);
+    return hasVietnamese
+        ? text
+        : 'Đăng nhập Facebook thất bại. Vui lòng thử lại.';
+  }
 
   Future<void> _ensureGoogleInitialized() {
     return _googleInitFuture ??= GoogleSignIn.instance.initialize(
       serverClientId:
-          _googleServerClientId.trim().isEmpty ? null : _googleServerClientId,
+          _googleServerClientId.isEmpty ? null : _googleServerClientId,
     );
   }
 
   @override
   Future<SocialAuthResult> signInWithGoogle() async {
+    if (!isGoogleConfiguredForPlatform) {
+      return const SocialAuthFailure(
+        'Đăng nhập Google chưa được cấu hình trên môi trường này. Vui lòng dùng Email và mật khẩu.',
+        errorCode: 'OAUTH_PROVIDER_ERROR',
+      );
+    }
+
     try {
       await _ensureGoogleInitialized();
       if (!GoogleSignIn.instance.supportsAuthenticate()) {
@@ -84,9 +170,7 @@ class SdkAuthSocialPort implements AuthSocialPort {
         return const SocialAuthCancelled();
       }
       return SocialAuthFailure(
-        e.description?.trim().isNotEmpty == true
-            ? e.description!.trim()
-            : 'Đăng nhập Google thất bại. Vui lòng thử lại.',
+        mapGoogleSdkError(e.description),
         errorCode: 'OAUTH_PROVIDER_ERROR',
       );
     } on MissingPluginException {
@@ -99,9 +183,7 @@ class SdkAuthSocialPort implements AuthSocialPort {
         return const SocialAuthCancelled();
       }
       return SocialAuthFailure(
-        e.message?.trim().isNotEmpty == true
-            ? e.message!.trim()
-            : 'Đăng nhập Google thất bại. Vui lòng thử lại.',
+        mapGoogleSdkError(e.message),
         errorCode: 'OAUTH_PROVIDER_ERROR',
       );
     } catch (_) {
@@ -114,6 +196,13 @@ class SdkAuthSocialPort implements AuthSocialPort {
 
   @override
   Future<SocialAuthResult> signInWithFacebook() async {
+    if (!isFacebookConfiguredForPlatform) {
+      return const SocialAuthFailure(
+        'Đăng nhập Facebook chưa được cấu hình trên môi trường này. Vui lòng dùng Email và mật khẩu.',
+        errorCode: 'OAUTH_PROVIDER_ERROR',
+      );
+    }
+
     try {
       final result = await FacebookAuth.instance.login(
         permissions: const ['email', 'public_profile'],
@@ -137,9 +226,7 @@ class SdkAuthSocialPort implements AuthSocialPort {
           );
         case LoginStatus.failed:
           return SocialAuthFailure(
-            result.message?.trim().isNotEmpty == true
-                ? result.message!.trim()
-                : 'Đăng nhập Facebook thất bại. Vui lòng thử lại.',
+            mapFacebookSdkError(result.message),
             errorCode: 'OAUTH_PROVIDER_ERROR',
           );
       }
@@ -153,9 +240,7 @@ class SdkAuthSocialPort implements AuthSocialPort {
         return const SocialAuthCancelled();
       }
       return SocialAuthFailure(
-        e.message?.trim().isNotEmpty == true
-            ? e.message!.trim()
-            : 'Đăng nhập Facebook thất bại. Vui lòng thử lại.',
+        mapFacebookSdkError(e.message),
         errorCode: 'OAUTH_PROVIDER_ERROR',
       );
     } catch (_) {
@@ -168,12 +253,16 @@ class SdkAuthSocialPort implements AuthSocialPort {
 
   @override
   Future<void> signOutAll() async {
-    try {
-      await GoogleSignIn.instance.signOut();
-    } catch (_) {}
-    try {
-      await FacebookAuth.instance.logOut();
-    } catch (_) {}
+    if (_googleInitFuture != null) {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+    }
+    if (isFacebookConfiguredForPlatform) {
+      try {
+        await FacebookAuth.instance.logOut();
+      } catch (_) {}
+    }
   }
 }
 

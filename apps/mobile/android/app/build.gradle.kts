@@ -27,6 +27,18 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        val fbAppId = (project.findProperty("FACEBOOK_APP_ID") as String?)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "0000000000000000"
+        val fbClientToken = (project.findProperty("FACEBOOK_CLIENT_TOKEN") as String?)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "00000000000000000000000000000000"
+        resValue("string", "facebook_app_id", fbAppId)
+        resValue("string", "facebook_client_token", fbClientToken)
+        resValue("string", "fb_login_protocol_scheme", "fb$fbAppId")
     }
 
     buildTypes {
