@@ -5,6 +5,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/vietnamese_labels.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/rating_view.dart';
@@ -29,11 +30,11 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final catColor = AppColors.forCategory(place.categoryName);
-    final catLabel = place.categoryName != null
-        ? placeCategoryLabel(place.categoryName!)
-        : 'Địa điểm';
+    final catLabel = humanizeCategoryVi(place.categoryName);
     final computedDist =
         place.distanceKm ?? distanceFromUserKm(userPosition, place.latitude, place.longitude);
+    final hasPhoto =
+        place.coverImage != null && place.coverImage!.startsWith('http');
 
     return AppCard(
       onTap: onTap,
@@ -44,31 +45,45 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
           ClipRRect(
             borderRadius: AppRadius.mdRadius,
             child: Container(
-              width: 56,
-              height: 56,
-              color: catColor.withValues(alpha: 0.12),
-              child: place.coverImage != null &&
-                      place.coverImage!.startsWith('http')
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    catColor.withValues(alpha: 0.18),
+                    catColor.withValues(alpha: 0.08),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              child: hasPhoto
                   ? CachedNetworkImage(
                       imageUrl: place.coverImage!,
                       fit: BoxFit.cover,
-                      memCacheWidth: 168,
-                      memCacheHeight: 168,
-                      placeholder: (_, __) => Icon(
-                        placeCategoryIcon(place.categoryName),
-                        color: catColor,
-                        size: 24,
+                      memCacheWidth: 192,
+                      memCacheHeight: 192,
+                      placeholder: (_, __) => Center(
+                        child: Icon(
+                          placeCategoryIcon(place.categoryName),
+                          color: catColor,
+                          size: 26,
+                        ),
                       ),
-                      errorWidget: (_, __, ___) => Icon(
-                        placeCategoryIcon(place.categoryName),
-                        color: catColor,
-                        size: 24,
+                      errorWidget: (_, __, ___) => Center(
+                        child: Icon(
+                          placeCategoryIcon(place.categoryName),
+                          color: catColor,
+                          size: 26,
+                        ),
                       ),
                     )
-                  : Icon(
-                      placeCategoryIcon(place.categoryName),
-                      color: catColor,
-                      size: 24,
+                  : Center(
+                      child: Icon(
+                        placeCategoryIcon(place.categoryName),
+                        color: catColor,
+                        size: 26,
+                      ),
                     ),
             ),
           ),
@@ -83,7 +98,10 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
                     Expanded(
                       child: Text(
                         place.name,
-                        style: AppTypography.h3.copyWith(fontSize: 15),
+                        style: AppTypography.h3.copyWith(
+                          fontSize: 15,
+                          height: 1.34,
+                        ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -117,26 +135,88 @@ class HomeVerifiedPlaceTile extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      place.destinationName != null && place.destinationName!.isNotEmpty
-                          ? '$catLabel · ${place.destinationName}'
+                      place.destinationName != null &&
+                              place.destinationName!.isNotEmpty
+                          ? '${place.destinationName} · $catLabel'
                           : catLabel,
-                      style: AppTypography.caption,
+                      style: AppTypography.caption.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                    if (place.isVerified) AppBadge.verified(),
+                    if (place.isVerified)
+                      AppBadge(
+                        key: Key('place_tile_verified_scope_${place.id}'),
+                        label: place.listVerificationBadgeLabel,
+                        icon: place.hasVerifiedPrice
+                            ? Icons.verified_rounded
+                            : Icons.where_to_vote_outlined,
+                        color: AppColors.primary,
+                        backgroundColor: AppColors.primaryContainer,
+                      ),
+                    if (!hasPhoto && !place.hasVerifiedPrice)
+                      AppBadge(
+                        key: Key('place_tile_missing_media_price_${place.id}'),
+                        label: 'Thiếu ảnh & giá',
+                        icon: Icons.info_outline_rounded,
+                        color: AppColors.textSecondary,
+                        backgroundColor: AppColors.surfaceContainer,
+                      ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                if (place.dualHoursDecisionNotice != null) ...[
+                  const SizedBox(height: 5),
+                  Container(
+                    key: Key('place_tile_hours_conflict_${place.id}'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          AppColors.warningContainer.withValues(alpha: 0.72),
+                      borderRadius: AppRadius.smRadius,
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.schedule_rounded,
+                            size: 13,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            place.dualHoursDecisionNotice!,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.warning,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 5),
                 Text(
                   place.addressDisplay,
-                  style: AppTypography.bodyS.copyWith(
-                    color: place.hasAddress
-                        ? AppColors.textSecondary
-                        : AppColors.textTertiary,
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.textSecondary,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 5),
                 RatingView(
                   rating: place.rating,
                   reviewCount: place.reviewCount,

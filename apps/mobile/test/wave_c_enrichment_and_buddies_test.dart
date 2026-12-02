@@ -190,6 +190,10 @@ void main() {
           findsOneWidget,
         );
 
+        await tester.ensureVisible(
+          find.byKey(const Key('place_detail_write_review')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('place_detail_write_review')));
         expect(writeReviewTapped, isTrue);
 

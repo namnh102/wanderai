@@ -32,7 +32,26 @@ class AppTheme {
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,
+      fontFamily: AppTypography.primaryFontFamily,
+      fontFamilyFallback: AppTypography.fontFallback,
       scaffoldBackgroundColor: AppColors.background,
+      textTheme: const TextTheme(
+        displayLarge: AppTypography.display,
+        displayMedium: AppTypography.h1,
+        displaySmall: AppTypography.h2,
+        headlineLarge: AppTypography.h1,
+        headlineMedium: AppTypography.h2,
+        headlineSmall: AppTypography.h3,
+        titleLarge: AppTypography.h2,
+        titleMedium: AppTypography.h3,
+        titleSmall: AppTypography.label,
+        bodyLarge: AppTypography.bodyL,
+        bodyMedium: AppTypography.bodyM,
+        bodySmall: AppTypography.caption,
+        labelLarge: AppTypography.button,
+        labelMedium: AppTypography.label,
+        labelSmall: AppTypography.caption,
+      ),
       colorScheme: const ColorScheme(
         brightness: Brightness.light,
         primary: AppColors.primary,

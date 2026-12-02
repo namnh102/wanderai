@@ -2,7 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/vietnamese_labels.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_error_state.dart';
 import '../../../core/widgets/app_loading.dart';
@@ -101,7 +104,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           'Ngân sách ${formatDotVndAmount(opts.budgetOverride!)}đ',
         if (opts.interestsOverride != null &&
             opts.interestsOverride!.isNotEmpty)
-          opts.interestsOverride!.join(', '),
+          opts.interestsOverride!.map(humanizeInterestVi).join(', '),
       ];
       if (parts.isNotEmpty) {
         return parts.join(' • ');
@@ -125,7 +128,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           if (extracted.totalBudget != null)
             'Ngân sách ${formatDotVndAmount(extracted.totalBudget!)}đ',
           if (extracted.interests.isNotEmpty)
-            extracted.interests.join(', '),
+            extracted.interests.map(humanizeInterestVi).join(', '),
         ];
         if (extractedParts.isNotEmpty) {
           return extractedParts.join(' • ');
@@ -489,10 +492,54 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         '$effectiveTimeStart - $effectiveTimeEnd',
       if (effectiveBudget != null)
         'Ngân sách ${formatDotVndAmount(effectiveBudget)}đ',
-      if (effectiveInterests.isNotEmpty) effectiveInterests.join(', '),
+      if (effectiveInterests.isNotEmpty)
+        effectiveInterests.map(humanizeInterestVi).join(', '),
     ];
+    final clusterBudgetAmount =
+        effectiveBudget ?? plan.budgetAnalysis.totalBudget;
 
     final previewEntries = <Widget>[
+      Container(
+        key: const Key('ai_plan_constraints_cluster'),
+        padding: const EdgeInsets.all(10),
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: BoxDecoration(
+          color: AppColors.warmSurface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.softBorder),
+        ),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _buildConstraintPill(
+              icon: Icons.schedule_outlined,
+              label: 'Khung giờ',
+              value: (effectiveTimeStart != null && effectiveTimeEnd != null)
+                  ? '$effectiveTimeStart – $effectiveTimeEnd'
+                  : '${plan.totalDays} ngày',
+            ),
+            _buildConstraintPill(
+              icon: Icons.groups_outlined,
+              label: 'Đoàn khách',
+              value: (effectivePartyDesc != null &&
+                      effectivePartyDesc.isNotEmpty)
+                  ? effectivePartyDesc
+                  : 'Chưa tách hạng vé',
+            ),
+            _buildConstraintPill(
+              icon: Icons.payments_outlined,
+              label: 'Ngân sách',
+              value: clusterBudgetAmount != null
+                  ? formatVndCurrencyAmount(
+                      clusterBudgetAmount,
+                      previewCurrency,
+                    )
+                  : 'Chưa đặt',
+            ),
+          ],
+        ),
+      ),
       if (wandyHandoff != null)
         Container(
           key: const Key('ai_plan_wandy_handoff_banner'),
@@ -696,18 +743,34 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             ),
             if (c4ProvenanceSummary != null &&
                 c4ProvenanceSummary.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                c4ProvenanceSummary,
-                key: const Key('ai_plan_c4_budget_summary_line'),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: plan.budgetAnalysis.isOverBudget
-                      ? cs.error
-                      : (hasUnknownCosts
-                          ? Colors.orange.shade900
-                          : cs.primary),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.surface.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: plan.budgetAnalysis.isOverBudget
+                        ? cs.error.withValues(alpha: 0.35)
+                        : (hasUnknownCosts
+                            ? AppColors.warning.withValues(alpha: 0.35)
+                            : cs.primary.withValues(alpha: 0.3)),
+                  ),
+                ),
+                child: Text(
+                  c4ProvenanceSummary,
+                  key: const Key('ai_plan_c4_budget_summary_line'),
+                  style: AppTypography.label.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: plan.budgetAnalysis.isOverBudget
+                        ? cs.error
+                        : (hasUnknownCosts ? AppColors.warning : cs.primary),
+                  ),
                 ),
               ),
             ],
@@ -877,74 +940,104 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     },
                   ),
                 ),
-                SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: AppButton(
-                            text: 'Hủy',
-                            variant: AppButtonVariant.secondary,
-                            onPressed: isSubmittingApply
-                                ? null
-                                : () => Navigator.pop(ctx),
+                Container(
+                  decoration: const BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border(top: BorderSide(color: AppColors.softBorder)),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 10, 0, 14),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: AppButton(
+                              text: 'Hủy',
+                              variant: AppButtonVariant.secondary,
+                              onPressed: isSubmittingApply
+                                  ? null
+                                  : () => Navigator.pop(ctx),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: AppButton(
-                            key: const Key('ai_plan_apply_button'),
-                            text: 'Áp dụng vào chuyến đi',
-                            icon: Icons.check,
-                            isLoading: isSubmittingApply,
-                            onPressed: isSubmittingApply
-                                ? null
-                                : () async {
-                                    if (isSubmittingApply) return;
-                                    setModalState(() {
-                                      isSubmittingApply = true;
-                                    });
-                                    final success = await ref
-                                        .read(tripDetailProvider.notifier)
-                                        .saveAiPlan(
-                                          widget.tripId,
-                                          plan,
-                                          replaceExisting: true,
-                                          idempotencyKey: applyIdempotencyKey,
-                                        );
-                                    if (ctx.mounted) {
-                                      Navigator.pop(ctx);
-                                    }
-                                    if (mounted) {
-                                      if (success) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                                'Đã áp dụng lịch trình AI thành công!'),
-                                          ),
-                                        );
-                                      } else {
-                                        final err = ref
-                                                .read(tripDetailProvider)
-                                                .errorMessage ??
-                                            'Lỗi khi lưu lịch trình';
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          SnackBar(
-                                            key: const Key(
-                                                'trip_itinerary_error_snackbar'),
-                                            content: Text(err),
-                                          ),
-                                        );
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: AppButton(
+                              key: const Key('ai_plan_apply_button'),
+                              text: 'Áp dụng vào chuyến đi',
+                              icon: Icons.check,
+                              isLoading: isSubmittingApply,
+                              onPressed: isSubmittingApply
+                                  ? null
+                                  : () async {
+                                      if (isSubmittingApply) return;
+                                      setModalState(() {
+                                        isSubmittingApply = true;
+                                      });
+                                      final success = await ref
+                                          .read(tripDetailProvider.notifier)
+                                          .saveAiPlan(
+                                            widget.tripId,
+                                            plan,
+                                            replaceExisting: true,
+                                            idempotencyKey: applyIdempotencyKey,
+                                          );
+                                      if (ctx.mounted) {
+                                        Navigator.pop(ctx);
                                       }
-                                    }
-                                  },
+                                      if (mounted) {
+                                        final safeBottom =
+                                            MediaQuery.paddingOf(context)
+                                                .bottom;
+                                        if (success) {
+                                          ScaffoldMessenger.of(context)
+                                            ..removeCurrentSnackBar()
+                                            ..showSnackBar(
+                                              SnackBar(
+                                                behavior:
+                                                    SnackBarBehavior.floating,
+                                                margin: EdgeInsets.fromLTRB(
+                                                  16,
+                                                  0,
+                                                  16,
+                                                  16 + safeBottom,
+                                                ),
+                                                content: const Text(
+                                                  'Đã áp dụng lịch trình AI thành công!',
+                                                ),
+                                              ),
+                                            );
+                                        } else {
+                                          final err = ref
+                                                  .read(tripDetailProvider)
+                                                  .errorMessage ??
+                                              'Lỗi khi lưu lịch trình';
+                                          ScaffoldMessenger.of(context)
+                                            ..removeCurrentSnackBar()
+                                            ..showSnackBar(
+                                              SnackBar(
+                                                key: const Key(
+                                                  'trip_itinerary_error_snackbar',
+                                                ),
+                                                behavior:
+                                                    SnackBarBehavior.floating,
+                                                margin: EdgeInsets.fromLTRB(
+                                                  16,
+                                                  0,
+                                                  16,
+                                                  16 + safeBottom,
+                                                ),
+                                                content: Text(err),
+                                              ),
+                                            );
+                                        }
+                                      }
+                                    },
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1279,15 +1372,22 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 4,
         title: Text(
           trip.title,
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
+          style: AppTypography.h3.copyWith(
+            fontSize: 15,
+            height: 1.22,
+          ),
         ),
         actions: [
           IconButton(
             key: const Key('trip_detail_open_groups_button'),
-            icon: const Icon(Icons.groups_outlined),
+            icon: const Icon(Icons.groups_outlined, size: 21),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
             tooltip: 'Nhóm đồng hành',
             onPressed: () => context.push(
               isOwner ? '/groups?tripId=${trip.id}' : '/groups',
@@ -1296,7 +1396,9 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           if (isOwner) ...[
             IconButton(
               key: const Key('trip_detail_edit_button'),
-              icon: const Icon(Icons.edit_outlined),
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
               tooltip: 'Chỉnh sửa',
               onPressed: () {
                 Navigator.push(
@@ -1309,14 +1411,18 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             ),
             IconButton(
               key: const Key('trip_detail_delete_button'),
-              icon: const Icon(Icons.delete_outline),
+              icon: const Icon(Icons.delete_outline, size: 20),
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
               tooltip: 'Xóa chuyến đi',
               onPressed: _handleDelete,
             ),
           ],
         ],
       ),
-      body: CustomScrollView(
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(
@@ -1388,7 +1494,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                               Expanded(
                                 child: _buildInfoColumn(
                                   'Phong cách',
-                                  trip.travelStyle ?? 'Tự do',
+                                  humanizeTravelStyleVi(trip.travelStyle),
                                   Icons.explore_outlined,
                                   cs,
                                 ),
@@ -1399,13 +1505,17 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                             const SizedBox(height: 12),
                             Wrap(
                               spacing: 6,
+                              runSpacing: 6,
                               children: trip.interests
-                                  .map((tag) => Chip(
-                                        label: Text(tag,
-                                            style:
-                                                const TextStyle(fontSize: 11)),
-                                        visualDensity: VisualDensity.compact,
-                                      ))
+                                  .map(
+                                    (tag) => Chip(
+                                      label: Text(
+                                        humanizeInterestVi(tag),
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                  )
                                   .toList(),
                             ),
                           ],
@@ -1626,25 +1736,52 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         ),
                     ],
                   ),
-                  if (trip.costSummaryText != null &&
-                      trip.costSummaryText!.trim().isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        trip.costSummaryText!.trim(),
-                        key: const Key('trip_saved_cost_provenance_summary'),
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: trip.costSummaryText!.contains('vượt ngân sách')
-                              ? cs.error
-                              : ((trip.costProvenanceBreakdown
-                                              ?.unknownCostItemCount ??
-                                          0) >
-                                      0
-                                  ? Colors.orange.shade900
-                                  : cs.primary),
+                  if (_resolveSavedTripCostSummary(trip) != null)
+                    Container(
+                      key: const Key('saved_trip_cost_summary_card'),
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryContainer.withValues(alpha: 0.3),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.28),
                         ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.receipt_long_outlined,
+                            size: 16,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _resolveSavedTripCostSummary(trip)!,
+                              key: const Key(
+                                'trip_saved_cost_provenance_summary',
+                              ),
+                              style: AppTypography.label.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: _resolveSavedTripCostSummary(trip)!
+                                        .contains('vượt ngân sách')
+                                    ? cs.error
+                                    : ((trip.costProvenanceBreakdown
+                                                    ?.unknownCostItemCount ??
+                                                0) >
+                                            0
+                                        ? AppColors.warning
+                                        : AppColors.primaryDeep),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   if (isOwner &&
@@ -1801,11 +1938,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               ),
             ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpacing.md,
               0,
               AppSpacing.md,
-              AppSpacing.xl,
+              AppSpacing.xxl + MediaQuery.paddingOf(context).bottom,
             ),
             sliver: SliverToBoxAdapter(
               child: TripMembersAndInvitesCard(trip: trip, isOwner: isOwner),
@@ -1813,6 +1950,107 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           ),
         ],
       ),
+      ),
+    );
+  }
+
+  Widget _buildConstraintPill({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.softBorder),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: AppColors.primary),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: AppTypography.caption.copyWith(fontSize: 10.5),
+                ),
+                Text(
+                  value,
+                  style: AppTypography.label.copyWith(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _resolveSavedTripCostSummary(TripModel trip) {
+    final serverText = trip.costSummaryText?.trim();
+    if (serverText != null && serverText.isNotEmpty) {
+      return serverText;
+    }
+    if (trip.costProvenanceBreakdown != null) {
+      final bd = trip.costProvenanceBreakdown!;
+      final knownTotal =
+          bd.verifiedPlaceCostTotal + bd.unverifiedAiEstimatedCostTotal;
+      final over = trip.totalBudget != null &&
+          trip.totalBudget! > 0 &&
+          knownTotal > trip.totalBudget!;
+      return formatC4ProvenanceSummary(
+        breakdown: bd,
+        totalBudget: trip.totalBudget,
+        isOverBudget: over,
+        knownCostTotal: knownTotal,
+      );
+    }
+    final allItems = trip.itineraries.expand((d) => d.items).toList();
+    if (allItems.isEmpty) return null;
+    var verifiedTotal = 0;
+    var verifiedCount = 0;
+    var verifiedFreeCount = 0;
+    var estimatedTotal = 0;
+    var estimatedCount = 0;
+    var unknownCount = 0;
+    for (final item in allItems) {
+      if (item.estimatedCost == null) {
+        unknownCount++;
+      } else if (item.costStatus == 'VERIFIED' || item.costSourceVerified) {
+        verifiedCount++;
+        verifiedTotal += item.estimatedCost!;
+        if (item.estimatedCost == 0) verifiedFreeCount++;
+      } else {
+        estimatedCount++;
+        estimatedTotal += item.estimatedCost!;
+      }
+    }
+    final knownTotal = verifiedTotal + estimatedTotal;
+    final over = trip.totalBudget != null &&
+        trip.totalBudget! > 0 &&
+        knownTotal > trip.totalBudget!;
+    return formatC4ProvenanceSummary(
+      breakdown: CostProvenanceBreakdownModel(
+        verifiedPlaceCostTotal: verifiedTotal,
+        verifiedPlaceCostItemCount: verifiedCount,
+        verifiedFreeItemCount: verifiedFreeCount,
+        unverifiedAiEstimatedCostTotal: estimatedTotal,
+        unverifiedAiEstimatedItemCount: estimatedCount,
+        unknownCostItemCount: unknownCount,
+      ),
+      totalBudget: trip.totalBudget,
+      isOverBudget: over,
+      knownCostTotal: knownTotal,
     );
   }
 
@@ -2154,7 +2392,14 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     : item.costStatus == 'ESTIMATED'
                         ? 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ · Tạm tính'
                         : 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ',
-            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            style: AppTypography.caption.copyWith(
+              fontWeight: FontWeight.w600,
+              color: item.estimatedCost == null
+                  ? AppColors.warning
+                  : (item.costStatus == 'VERIFIED'
+                      ? AppColors.primary
+                      : AppColors.textSecondary),
+            ),
           ),
           if (item.notes != null && item.notes!.isNotEmpty)
             Text(
@@ -2431,10 +2676,18 @@ class _AiPlanPromptDialogState extends State<_AiPlanPromptDialog> {
               'Wandy sẽ sử dụng thông tin chuyến đi (điểm đến, ngày, ngân sách, sở thích) để lên lịch trình tối ưu nhất.',
             ),
             const SizedBox(height: 12),
+            Text(
+              'Yêu cầu thêm (tùy chọn)',
+              style: AppTypography.label.copyWith(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
             AppTextField(
               key: const Key('trip_ai_plan_prompt_input'),
               controller: _noteController,
-              labelText: 'Yêu cầu thêm (tùy chọn)',
+              maxLines: 2,
               hintText: 'VD: Ưu tiên quán ăn ngon, chụp ảnh...',
             ),
           ],

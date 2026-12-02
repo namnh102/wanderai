@@ -90,10 +90,13 @@ class _AppTextFieldState extends State<AppTextField> {
         (widget.obscureText && widget.showPasswordToggle
             ? IconButton(
                 tooltip: _obscured ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                color: AppColors.textSecondary,
                 icon: Icon(
                   _obscured
                       ? Icons.visibility_off_outlined
                       : Icons.visibility_outlined,
+                  size: 20,
                 ),
                 onPressed: widget.enabled
                     ? () => setState(() => _obscured = !_obscured)
@@ -122,12 +125,15 @@ class _AppTextFieldState extends State<AppTextField> {
       maxLines: effectiveMaxLines,
       minLines: effectiveObscure ? null : widget.minLines,
       textCapitalization: widget.textCapitalization,
+      scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 128),
       style: AppTypography.bodyM.copyWith(color: AppColors.textPrimary),
       decoration: InputDecoration(
         labelText: widget.labelText,
         hintText: widget.hintText,
         helperText: widget.helperText,
+        helperMaxLines: 2,
         errorText: widget.errorText,
+        errorMaxLines: 2,
         prefixIcon: widget.prefixIcon,
         suffixIcon: effectiveSuffix,
         alignLabelWithHint: (effectiveMaxLines ?? 1) > 1,

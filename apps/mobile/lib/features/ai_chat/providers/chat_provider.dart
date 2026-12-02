@@ -415,12 +415,26 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   /// Clear in-memory conversation and best-effort clear server session.
-  void clearConversation({bool syncRemote = true}) {
+  /// Preserves active POI/trip context by default so tapping "Xóa cuộc trò chuyện"
+  /// starts a fresh thread about the currently anchored place without dropping it.
+  void clearConversation({
+    bool syncRemote = true,
+    bool preserveActivePlace = true,
+  }) {
     final previousSessionId = state.sessionId;
+    final keptPlaceId = preserveActivePlace ? state.activePlaceId : null;
+    final keptPlaceName = preserveActivePlace ? state.activePlaceName : null;
+    final keptTripId = preserveActivePlace ? state.selectedTripId : null;
+    final keptTripTitle = preserveActivePlace ? state.selectedTripTitle : null;
     _authEpoch++;
     _placeContextEpoch++;
     _inFlightCount = 0;
-    state = const ChatState();
+    state = ChatState(
+      activePlaceId: keptPlaceId,
+      activePlaceName: keptPlaceName,
+      selectedTripId: keptTripId,
+      selectedTripTitle: keptTripTitle,
+    );
     if (syncRemote &&
         previousSessionId != null &&
         previousSessionId.isNotEmpty) {
@@ -485,6 +499,10 @@ final chatRepositoryProvider = Provider<ChatRepository>((ref) {
 });
 
 final pendingChatPromptProvider = StateProvider<String?>((ref) => null);
+
+/// Records the last in-app route before switching to the `/ai` Wandy tab
+/// so tapping Back (or system Back) on `/ai` returns to the user's previous screen.
+final wandyReturnLocationProvider = StateProvider<String?>((ref) => null);
 
 final pendingWandyPlanHandoffProvider =
     StateProvider<PendingWandyPlanHandoff?>((ref) => null);

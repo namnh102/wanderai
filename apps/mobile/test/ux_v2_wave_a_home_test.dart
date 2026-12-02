@@ -297,7 +297,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('Xin chào, Minh Anh 👋'), findsOneWidget);
+      expect(find.text('Xin chào, Minh Anh'), findsOneWidget);
       expect(find.byKey(const Key('home_recommendation_entry')), findsOneWidget);
       expect(find.text('Theo sở thích của bạn: Ẩm thực & Đặc sản, Văn hóa & Lịch sử'), findsOneWidget);
       expect(find.byKey(const Key('home_dest_da-nang')), findsOneWidget);
@@ -417,7 +417,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      await tester.tap(find.text('✦ Lịch trình Đà Nẵng 3N2Đ'));
+      await tester.tap(find.text('Lịch trình Đà Nẵng 3N2Đ'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 

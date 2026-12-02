@@ -6,6 +6,7 @@ const String kEmptyVerifiedPoiPhotosText =
 
 final RegExp _localPhotoQueryRe = RegExp(
   r'(xem\s*ảnh|xem\s*anh|xem\s*hình|xem\s*hinh|'
+  r'ảnh\s*và\s*video|anh\s*va\s*video|video\s*và\s*ảnh|video\s*va\s*anh|'
   r'có\s*ảnh|co\s*anh|có\s*hình|co\s*hinh|'
   r'ảnh\s*ở\s*đây|anh\s*o\s*day|ảnh\s*nơi\s*này|anh\s*noi\s*nay|'
   r'ảnh\s*địa\s*điểm|anh\s*dia\s*diem|ảnh\s*thực\s*tế|anh\s*thuc\s*te|'

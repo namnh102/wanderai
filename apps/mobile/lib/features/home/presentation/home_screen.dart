@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/vietnamese_labels.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
@@ -40,6 +41,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final ScrollController _scrollController = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +55,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         await ref.read(homeProvider.notifier).loadNearby(pos);
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _onRefresh() async {
@@ -76,6 +85,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _openWandyWithPrompt(String prompt) {
+    ref.read(wandyReturnLocationProvider.notifier).state = '/';
     ref.read(pendingChatPromptProvider.notifier).state = prompt;
     context.go('/ai');
   }
@@ -201,9 +211,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
 
     final filteredDestinations = homeState.filteredDestinations;
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final double cardExtent = textScale > 1.15 ? 248.0 : 216.0;
-    final double carouselHeight = textScale > 1.15 ? 240.0 : 210.0;
+    final scaler = MediaQuery.textScalerOf(context);
+    final double cardExtent = 92.0 + scaler.scale(130.0);
+    final double carouselHeight = 92.0 + scaler.scale(124.0);
+    final double trendingCarouselHeight = 104.0 + scaler.scale(96.0);
 
     return RefreshIndicator(
       onRefresh: _onRefresh,
@@ -223,6 +234,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               : filteredDestinations;
 
           return CustomScrollView(
+            key: const PageStorageKey<String>('home_discover_scroll_view'),
+            controller: _scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
@@ -272,7 +285,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
                       _WandyHeroCard(
-                        onTapCard: () => context.go('/ai'),
+                        onTapCard: () {
+                          ref.read(wandyReturnLocationProvider.notifier).state =
+                              '/';
+                          context.go('/ai');
+                        },
                         onTapPrompt: _openWandyWithPrompt,
                       ),
                       const SizedBox(height: AppSpacing.mdSmall),
@@ -332,6 +349,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: SizedBox(
                     height: carouselHeight,
                     child: ListView.separated(
+                      key: const PageStorageKey<String>(
+                        'home_destinations_carousel',
+                      ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.md,
                       ),
@@ -342,7 +362,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       itemBuilder: (ctx, index) {
                         final d = visibleDestinations[index];
                         return SizedBox(
-                          width: 162,
+                          width: 168,
                           child: HomeDestinationCard(
                             key: Key('home_dest_${d.slug}'),
                             destination: d,
@@ -407,8 +427,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         SizedBox(
-                          height: 176,
+                          height: trendingCarouselHeight,
                           child: ListView.separated(
+                            key: const PageStorageKey<String>(
+                              'home_trending_carousel',
+                            ),
                             padding: const EdgeInsets.symmetric(
                               horizontal: AppSpacing.md,
                             ),
@@ -420,8 +443,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               final p = homeState.trendingPlaces[idx];
                               final color =
                                   AppColors.forCategory(p.categoryName);
+                              final catLabel =
+                                  humanizeCategoryVi(p.categoryName);
+                              final hasPhoto = p.coverImage != null &&
+                                  p.coverImage!.startsWith('http');
+                              final hasRating = p.rating != null;
+                              final hasHoursConflict = p.hasDualHoursConflict;
+                              final selectionCue = hasHoursConflict
+                                  ? 'Lưu ý 2 mốc giờ'
+                                  : (hasRating
+                                      ? '${p.rating!.toStringAsFixed(1)} (${p.reviewCount})'
+                                      : (!hasPhoto && !p.hasVerifiedPrice
+                                          ? 'Định danh OSM · Thiếu ảnh & giá'
+                                          : (p.hasVerifiedPrice
+                                              ? 'Đã xác minh giá'
+                                              : (p.isVerified
+                                                  ? 'Định danh vị trí OSM'
+                                                  : 'Xem chi tiết'))));
+                              final IconData? cueIcon = hasHoursConflict
+                                  ? Icons.schedule_rounded
+                                  : (hasRating
+                                      ? Icons.star_rounded
+                                      : (p.isVerified
+                                          ? (p.hasVerifiedPrice
+                                              ? Icons.verified_rounded
+                                              : Icons.where_to_vote_outlined)
+                                          : null));
+                              final Color cueIconColor = hasHoursConflict
+                                  ? AppColors.warning
+                                  : (hasRating
+                                      ? AppColors.warning
+                                      : AppColors.primary);
                               return SizedBox(
-                                width: 224,
+                                width: 236,
                                 child: AppCard(
                                   key: Key('home_trending_${p.id}'),
                                   padding: EdgeInsets.zero,
@@ -435,70 +489,194 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                             const BorderRadius.vertical(
                                           top: Radius.circular(16),
                                         ),
-                                        child: Container(
-                                          height: 98,
+                                        child: SizedBox(
+                                          height: 104,
                                           width: double.infinity,
-                                          color: color.withValues(alpha: 0.14),
-                                          child: p.coverImage != null &&
-                                                  p.coverImage!
-                                                      .startsWith('http')
-                                              ? CachedNetworkImage(
-                                                  imageUrl: p.coverImage!,
-                                                  fit: BoxFit.cover,
-                                                  memCacheWidth: 448,
-                                                  memCacheHeight: 196,
-                                                  placeholder: (_, __) => Icon(
-                                                    placeCategoryIcon(
-                                                        p.categoryName),
-                                                    color: color,
-                                                    size: 32,
+                                          child: Stack(
+                                            fit: StackFit.expand,
+                                            children: [
+                                              DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    colors: [
+                                                      color.withValues(
+                                                          alpha: 0.2),
+                                                      color.withValues(
+                                                          alpha: 0.08),
+                                                    ],
+                                                    begin: Alignment.topLeft,
+                                                    end: Alignment.bottomRight,
                                                   ),
-                                                  errorWidget: (_, __, ___) =>
-                                                      Icon(
-                                                    placeCategoryIcon(
-                                                        p.categoryName),
-                                                    color: color,
-                                                    size: 32,
-                                                  ),
-                                                )
-                                              : Icon(
-                                                  placeCategoryIcon(
-                                                      p.categoryName),
-                                                  color: color,
-                                                  size: 32,
                                                 ),
+                                                child: hasPhoto
+                                                    ? CachedNetworkImage(
+                                                        imageUrl:
+                                                            p.coverImage!,
+                                                        fit: BoxFit.cover,
+                                                        memCacheWidth: 472,
+                                                        memCacheHeight: 208,
+                                                        placeholder: (_, __) =>
+                                                            Center(
+                                                          child: Icon(
+                                                            placeCategoryIcon(
+                                                                p.categoryName),
+                                                            color: color,
+                                                            size: 32,
+                                                          ),
+                                                        ),
+                                                        errorWidget:
+                                                            (_, __, ___) =>
+                                                                Center(
+                                                          child: Icon(
+                                                            placeCategoryIcon(
+                                                                p.categoryName),
+                                                            color: color,
+                                                            size: 32,
+                                                          ),
+                                                        ),
+                                                      )
+                                                    : Center(
+                                                        child: Column(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                              placeCategoryIcon(
+                                                                p.categoryName,
+                                                              ),
+                                                              color: color,
+                                                              size: 30,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 4,
+                                                            ),
+                                                            Text(
+                                                              'Chưa có ảnh',
+                                                              style:
+                                                                  AppTypography
+                                                                      .caption
+                                                                      .copyWith(
+                                                                fontSize: 11,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                                color: color,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                              ),
+                                              Positioned(
+                                                top: 8,
+                                                left: 8,
+                                                child: Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 3,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: AppColors.surface
+                                                        .withValues(
+                                                            alpha: 0.92),
+                                                    borderRadius:
+                                                        AppRadius.pillRadius,
+                                                  ),
+                                                  child: Text(
+                                                    catLabel,
+                                                    style: AppTypography.caption
+                                                        .copyWith(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: color,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.all(AppSpacing.sm),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              p.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style:
-                                                  AppTypography.label.copyWith(
-                                                fontWeight: FontWeight.w700,
+                                      Expanded(
+                                        child: Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            AppSpacing.sm + 2,
+                                            AppSpacing.sm,
+                                            AppSpacing.sm + 2,
+                                            AppSpacing.sm,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  p.name,
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: AppTypography.label
+                                                      .copyWith(
+                                                    fontSize: 13.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    height: 1.32,
+                                                  ),
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              [
-                                                if (p.categoryName != null)
-                                                  placeCategoryLabel(
-                                                      p.categoryName!),
-                                                if (p.destinationName != null)
-                                                  p.destinationName!,
-                                              ].join(' · '),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: AppTypography.bodyS,
-                                            ),
-                                          ],
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      (p.destinationName !=
+                                                                  null &&
+                                                              p.destinationName!
+                                                                  .isNotEmpty)
+                                                          ? p.destinationName!
+                                                          : catLabel,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style:
+                                                          AppTypography.caption,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  if (cueIcon != null) ...[
+                                                    Icon(
+                                                      cueIcon,
+                                                      size: 13,
+                                                      color: cueIconColor,
+                                                    ),
+                                                    const SizedBox(width: 3),
+                                                  ],
+                                                  Flexible(
+                                                    child: Text(
+                                                      selectionCue,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: AppTypography
+                                                          .caption
+                                                          .copyWith(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color:
+                                                            AppColors.primary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -644,19 +822,31 @@ class _GreetingHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final greeting = (displayName != null && displayName!.isNotEmpty)
-        ? 'Xin chào, $displayName 👋'
-        : 'Xin chào bạn 👋';
+        ? 'Xin chào, $displayName'
+        : 'Xin chào bạn';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          greeting,
-          style: AppTypography.h1.copyWith(
-            fontSize: 23,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
-          ),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                greeting,
+                style: AppTypography.h1.copyWith(
+                  fontSize: 23,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Icon(
+              Icons.waving_hand_rounded,
+              color: AppColors.accentCoral,
+              size: 21,
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
@@ -756,13 +946,13 @@ class _WandyHeroCard extends StatelessWidget {
                   runSpacing: AppSpacing.sm,
                   children: [
                     _HeroPromptChip(
-                      label: '✦ Lịch trình Đà Nẵng 3N2Đ',
+                      label: 'Lịch trình Đà Nẵng 3N2Đ',
                       onTap: () => onTapPrompt(
                         'Gợi ý lịch trình khám phá Đà Nẵng 3 ngày 2 đêm',
                       ),
                     ),
                     _HeroPromptChip(
-                      label: '✦ Văn hóa Hà Nội',
+                      label: 'Văn hóa Hà Nội',
                       onTap: () => onTapPrompt(
                         'Gợi ý các địa điểm văn hóa nổi bật tại Hà Nội',
                       ),
@@ -800,13 +990,26 @@ class _HeroPromptChip extends StatelessWidget {
             horizontal: AppSpacing.mdSmall,
             vertical: 7,
           ),
-          child: Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.auto_awesome_rounded,
+                size: 13,
+                color: Colors.white,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -828,7 +1031,10 @@ class _RecommendationEntryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final String subtitle;
     if (interests.isNotEmpty) {
-      final labels = interests.take(2).map(interestDisplayLabel).join(', ');
+      final labels = interests
+          .take(2)
+          .map((slug) => humanizeInterestVi(interestDisplayLabel(slug)))
+          .join(', ');
       subtitle = interests.length > 2
           ? 'Theo sở thích của bạn: $labels...'
           : 'Theo sở thích của bạn: $labels';
