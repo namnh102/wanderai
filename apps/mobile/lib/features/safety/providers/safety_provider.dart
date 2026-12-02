@@ -1,15 +1,28 @@
+import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_error.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../places/data/navigation_service.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../data/safety_models.dart';
 import '../data/safety_repository.dart';
+import '../data/safety_trusted_alert_client.dart';
 
 /// Optional explicit scope override for isolated unit/widget testing.
 final safetyScopeOverrideProvider = Provider<String?>((ref) => null);
 
 /// Initial sandbox mode setting when no persisted user preference exists yet.
 final safetyInitialSandboxModeProvider = Provider<bool>((ref) => true);
+
+final bool _isFlutterTestEnv =
+    Platform.environment.containsKey('FLUTTER_TEST');
+
+/// Auto-refresh interval for live SOS milestone & trusted link polling while foregrounded.
+final safetyPollIntervalProvider = Provider<Duration?>((ref) {
+  if (_isFlutterTestEnv) return null;
+  return const Duration(seconds: 2);
+});
 
 class SafetyState {
   final bool isLoading;
@@ -23,6 +36,8 @@ class SafetyState {
   final List<PersonalSafetyContact> contacts;
   final List<SafetyCheckinNote> notes;
   final List<SafetyEventLogEntry> events;
+  final List<IncomingTrustedLinkRequest> incomingLinks;
+  final List<IncomingSafetyAlert> incomingAlerts;
   final SafetyNetworkSendStatus? lastActionStatus;
   final String? lastActionBannerMessage;
   final String? errorMessage;
@@ -39,6 +54,8 @@ class SafetyState {
     required this.contacts,
     required this.notes,
     required this.events,
+    this.incomingLinks = const [],
+    this.incomingAlerts = const [],
     this.lastActionStatus,
     this.lastActionBannerMessage,
     this.errorMessage,
@@ -60,11 +77,16 @@ class SafetyState {
       contacts: const [],
       notes: const [],
       events: const [],
+      incomingLinks: const [],
+      incomingAlerts: const [],
     );
   }
 
   bool get hasPersonalData =>
       contacts.isNotEmpty || notes.isNotEmpty || events.isNotEmpty;
+
+  List<IncomingSafetyAlert> get unacknowledgedAlerts =>
+      incomingAlerts.where((a) => a.isUnacknowledged).toList();
 
   List<EmergencyDirectoryEntry> get directory => directoryBundle.entries;
 
@@ -92,6 +114,8 @@ class SafetyState {
     List<PersonalSafetyContact>? contacts,
     List<SafetyCheckinNote>? notes,
     List<SafetyEventLogEntry>? events,
+    List<IncomingTrustedLinkRequest>? incomingLinks,
+    List<IncomingSafetyAlert>? incomingAlerts,
     SafetyNetworkSendStatus? lastActionStatus,
     String? lastActionBannerMessage,
     String? errorMessage,
@@ -110,6 +134,8 @@ class SafetyState {
       contacts: contacts ?? this.contacts,
       notes: notes ?? this.notes,
       events: events ?? this.events,
+      incomingLinks: incomingLinks ?? this.incomingLinks,
+      incomingAlerts: incomingAlerts ?? this.incomingAlerts,
       lastActionStatus: clearLastAction
           ? null
           : (lastActionStatus ?? this.lastActionStatus),
@@ -125,22 +151,28 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
   final Ref _ref;
   final SafetyRepository _repo;
   final SafetyNetworkClient _networkClient;
+  final SafetyTrustedAlertClient _trustedAlertClient;
   final bool _defaultSandboxMode;
   final String? _scopeOverride;
 
   bool _inFlightLock = false;
   bool _isMutationInFlight = false;
+  bool _liveSyncInFlight = false;
   int _sessionEpoch = 0;
   int _loadSeq = 0;
   int _idCounter = 0;
+  final Set<String> _reportedDisplayedEventIds = <String>{};
 
   SafetyNotifier(
     this._ref,
     this._repo,
     this._networkClient, {
+    SafetyTrustedAlertClient trustedAlertClient =
+        const DisabledSafetyTrustedAlertClient(),
     bool defaultSandboxMode = true,
     String? scopeOverride,
-  })  : _defaultSandboxMode = defaultSandboxMode,
+  })  : _trustedAlertClient = trustedAlertClient,
+        _defaultSandboxMode = defaultSandboxMode,
         _scopeOverride = scopeOverride,
         super(SafetyState.initial(isSandboxMode: defaultSandboxMode));
 
@@ -166,6 +198,60 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
     );
   }
 
+  List<PersonalSafetyContact> _mergeContacts(
+    List<PersonalSafetyContact> local,
+    List<PersonalSafetyContact> server,
+  ) {
+    final localUnsynced = local.where((c) => c.serverId == null).toList();
+    final localByServerId = {
+      for (final c in local)
+        if (c.serverId != null && c.serverId!.isNotEmpty) c.serverId!: c,
+    };
+    final mergedServer = server.map((srv) {
+      final prev = srv.serverId != null ? localByServerId[srv.serverId!] : null;
+      return prev != null ? srv.copyWith(id: prev.id) : srv;
+    }).toList();
+    return [...mergedServer, ...localUnsynced];
+  }
+
+  List<SafetyEventLogEntry> _mergeEvents(
+    List<SafetyEventLogEntry> local,
+    List<SafetyEventLogEntry> server,
+  ) {
+    final serverById = {
+      for (final ev in server)
+        if (ev.serverId != null && ev.serverId!.isNotEmpty) ev.serverId!: ev,
+    };
+    final seenServerIds = <String>{};
+    final updatedLocal = <SafetyEventLogEntry>[];
+
+    for (final loc in local) {
+      final sid = loc.serverId;
+      if (sid != null && serverById.containsKey(sid)) {
+        seenServerIds.add(sid);
+        final srv = serverById[sid]!;
+        updatedLocal.add(
+          loc.copyWith(
+            milestones: srv.milestones,
+            recipients: srv.recipients,
+            resendCount: srv.resendCount,
+            lastResentAt: srv.lastResentAt,
+          ),
+        );
+      } else {
+        updatedLocal.add(loc);
+      }
+    }
+
+    final brandNewFromServer = server
+        .where((s) => s.serverId != null && !seenServerIds.contains(s.serverId))
+        .toList();
+
+    final combined = [...brandNewFromServer, ...updatedLocal];
+    combined.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return combined;
+  }
+
   Future<void> load({bool checkConnectivity = true}) async {
     final epoch = _sessionEpoch;
     final seq = ++_loadSeq;
@@ -184,8 +270,9 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
     final snapshot = await _repo.loadUserStore(scopeKey);
     if (!mounted || seq != _loadSeq || epoch != _sessionEpoch) return;
 
-    final isOnline =
-        checkConnectivity ? await _networkClient.checkReachability() : !state.isOffline;
+    final isOnline = checkConnectivity
+        ? await _networkClient.checkReachability()
+        : !state.isOffline;
 
     if (!mounted || seq != _loadSeq || epoch != _sessionEpoch) return;
 
@@ -200,6 +287,65 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
       events: snapshot.events,
       isSandboxMode: snapshot.isSandboxMode ?? _defaultSandboxMode,
     );
+
+    if (isOnline && _isAuthenticated && _trustedAlertClient.isEnabled) {
+      await syncLiveSafetyState(silent: true);
+    }
+  }
+
+  Future<void> syncLiveSafetyState({bool silent = true}) async {
+    if (!_isAuthenticated || !_trustedAlertClient.isEnabled) return;
+    if (_liveSyncInFlight) return;
+    final epoch = _sessionEpoch;
+    _liveSyncInFlight = true;
+    try {
+      final scopeKey = await _ensureActiveScope();
+      if (!mounted || epoch != _sessionEpoch) return;
+
+      final results = await Future.wait<dynamic>([
+        _trustedAlertClient.fetchServerContacts(),
+        _trustedAlertClient.fetchIncomingLinks(),
+        _trustedAlertClient.fetchServerEmergencyEvents(),
+        _trustedAlertClient.fetchIncomingAlerts(),
+      ]);
+      if (!mounted || epoch != _sessionEpoch) return;
+
+      final srvContacts = results[0] as List<PersonalSafetyContact>;
+      final incomingLinks = results[1] as List<IncomingTrustedLinkRequest>;
+      final srvEvents = results[2] as List<SafetyEventLogEntry>;
+      final incomingAlerts = results[3] as List<IncomingSafetyAlert>;
+
+      final mergedContacts = _mergeContacts(state.contacts, srvContacts);
+      final mergedEvents = _mergeEvents(state.events, srvEvents);
+
+      await _repo.saveUserStore(
+        scopeKey,
+        _currentSnapshot().copyWith(
+          contacts: mergedContacts,
+          events: mergedEvents,
+        ),
+      );
+      if (!mounted || epoch != _sessionEpoch) return;
+
+      state = state.copyWith(
+        scopeKey: scopeKey,
+        isOffline: false,
+        contacts: mergedContacts,
+        events: mergedEvents,
+        incomingLinks: incomingLinks,
+        incomingAlerts: incomingAlerts,
+      );
+    } catch (e) {
+      if (!silent && mounted && epoch == _sessionEpoch) {
+        final msg = e is DioException
+            ? (ApiErrorDetails.fromDioException(e).message ??
+                'Không thể đồng bộ dữ liệu an toàn.')
+            : 'Không thể đồng bộ dữ liệu an toàn.';
+        state = state.copyWith(errorMessage: msg);
+      }
+    } finally {
+      _liveSyncInFlight = false;
+    }
   }
 
   Future<void> refreshConnectivity() async {
@@ -208,6 +354,9 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
     final online = await _networkClient.checkReachability();
     if (!mounted || seq != _loadSeq || epoch != _sessionEpoch) return;
     state = state.copyWith(isOffline: !online);
+    if (online && _isAuthenticated && _trustedAlertClient.isEnabled) {
+      await syncLiveSafetyState(silent: true);
+    }
   }
 
   Future<void> setSandboxMode(bool enabled) async {
@@ -226,6 +375,7 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
     required String name,
     required String phone,
     required String relation,
+    String? linkedEmail,
   }) async {
     final epoch = _sessionEpoch;
     if (_isMutationInFlight || state.isSavingData) {
@@ -235,6 +385,7 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
     final cleanName = name.trim();
     final cleanPhone = phone.trim();
     final cleanRelation = relation.trim().isEmpty ? 'family' : relation.trim();
+    final cleanEmail = linkedEmail?.trim().toLowerCase();
 
     if (cleanName.isEmpty || cleanPhone.isEmpty) {
       state = state.copyWith(
@@ -256,6 +407,47 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
     try {
       final scopeKey = await _ensureActiveScope();
       if (!mounted || epoch != _sessionEpoch) return false;
+
+      if (cleanEmail != null &&
+          cleanEmail.isNotEmpty &&
+          _isAuthenticated &&
+          _trustedAlertClient.isEnabled) {
+        try {
+          final created = await _trustedAlertClient.createContactWithLink(
+            name: cleanName,
+            phone: cleanPhone,
+            relation: cleanRelation,
+            linkedEmail: cleanEmail,
+          );
+          if (!mounted || epoch != _sessionEpoch) return false;
+          final contact = created.copyWith(
+            id: _nextId('contact'),
+            statusMessage:
+                'Đã gửi lời mời liên kết tới $cleanEmail (chờ đồng ý)',
+          );
+          final updatedContacts = [...state.contacts, contact];
+          await _repo.saveUserStore(
+            scopeKey,
+            _currentSnapshot().copyWith(contacts: updatedContacts),
+          );
+          if (!mounted || epoch != _sessionEpoch) return false;
+          state = state.copyWith(
+            isSavingData: false,
+            scopeKey: scopeKey,
+            contacts: updatedContacts,
+            lastActionStatus: SafetyNetworkSendStatus.sentOnline,
+            lastActionBannerMessage:
+                'Đã lưu "$cleanName" và gửi yêu cầu đồng ý nhận cảnh báo tới $cleanEmail.',
+          );
+          return true;
+        } on DioException catch (e) {
+          if (!mounted || epoch != _sessionEpoch) return false;
+          final msg = ApiErrorDetails.fromDioException(e).message ??
+              'Không thể liên kết tài khoản người liên hệ.';
+          state = state.copyWith(isSavingData: false, errorMessage: msg);
+          return false;
+        }
+      }
 
       final networkResult = await _networkClient.createContact(
         name: cleanName,
@@ -307,6 +499,272 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
           state = state.copyWith(isSavingData: false);
         }
       }
+    }
+  }
+
+  Future<bool> linkContactAccount({
+    required String contactId,
+    required String email,
+  }) async {
+    final epoch = _sessionEpoch;
+    final cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail.isEmpty) {
+      state = state.copyWith(
+        errorMessage: 'Vui lòng nhập email tài khoản GoMate của người liên hệ.',
+      );
+      return false;
+    }
+    if (!_isAuthenticated || !_trustedAlertClient.isEnabled) {
+      state = state.copyWith(
+        errorMessage: 'Vui lòng đăng nhập để liên kết tài khoản tin cậy.',
+      );
+      return false;
+    }
+
+    final idx = state.contacts.indexWhere((c) => c.id == contactId);
+    if (idx < 0 || state.contacts[idx].serverId == null) {
+      state = state.copyWith(
+        errorMessage:
+            'Liên hệ này chưa đồng bộ lên máy chủ nên chưa thể liên kết tài khoản.',
+      );
+      return false;
+    }
+    final target = state.contacts[idx];
+
+    state = state.copyWith(isSavingData: true, clearError: true);
+    try {
+      final updatedSrv = await _trustedAlertClient.linkContactAccount(
+        serverContactId: target.serverId!,
+        email: cleanEmail,
+      );
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final scopeKey = await _ensureActiveScope();
+      final updatedContacts = List<PersonalSafetyContact>.from(state.contacts);
+      updatedContacts[idx] = updatedSrv.copyWith(
+        id: target.id,
+        statusMessage: 'Đang chờ $cleanEmail xác nhận đồng ý',
+      );
+      await _repo.saveUserStore(
+        scopeKey,
+        _currentSnapshot().copyWith(contacts: updatedContacts),
+      );
+      if (!mounted || epoch != _sessionEpoch) return false;
+      state = state.copyWith(
+        isSavingData: false,
+        contacts: updatedContacts,
+        lastActionStatus: SafetyNetworkSendStatus.sentOnline,
+        lastActionBannerMessage:
+            'Đã gửi yêu cầu liên kết nhận cảnh báo tới $cleanEmail.',
+      );
+      return true;
+    } on DioException catch (e) {
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final msg = ApiErrorDetails.fromDioException(e).message ??
+          'Không thể gửi yêu cầu liên kết tài khoản.';
+      state = state.copyWith(isSavingData: false, errorMessage: msg);
+      return false;
+    } catch (_) {
+      if (!mounted || epoch != _sessionEpoch) return false;
+      state = state.copyWith(
+        isSavingData: false,
+        errorMessage: 'Không thể gửi yêu cầu liên kết tài khoản.',
+      );
+      return false;
+    }
+  }
+
+  Future<bool> revokeContactLink(String contactId) async {
+    final epoch = _sessionEpoch;
+    if (!_isAuthenticated || !_trustedAlertClient.isEnabled) return false;
+
+    final idx = state.contacts.indexWhere(
+      (c) => c.id == contactId || c.serverId == contactId,
+    );
+    final serverContactId =
+        idx >= 0 ? (state.contacts[idx].serverId ?? contactId) : contactId;
+
+    state = state.copyWith(isSavingData: true, clearError: true);
+    try {
+      final updatedSrv =
+          await _trustedAlertClient.revokeContactLink(serverContactId);
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final scopeKey = await _ensureActiveScope();
+      var updatedContacts = List<PersonalSafetyContact>.from(state.contacts);
+      if (idx >= 0) {
+        updatedContacts[idx] = updatedSrv.copyWith(
+          id: state.contacts[idx].id,
+          statusMessage: 'Đã thu hồi liên kết nhận cảnh báo',
+        );
+        await _repo.saveUserStore(
+          scopeKey,
+          _currentSnapshot().copyWith(contacts: updatedContacts),
+        );
+      }
+      await syncLiveSafetyState(silent: true);
+      if (!mounted || epoch != _sessionEpoch) return false;
+      state = state.copyWith(
+        isSavingData: false,
+        lastActionStatus: SafetyNetworkSendStatus.sentOnline,
+        lastActionBannerMessage:
+            'Đã thu hồi liên kết cảnh báo của "${updatedSrv.name}".',
+      );
+      return true;
+    } on DioException catch (e) {
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final msg = ApiErrorDetails.fromDioException(e).message ??
+          'Không thể thu hồi liên kết lúc này.';
+      state = state.copyWith(isSavingData: false, errorMessage: msg);
+      return false;
+    } finally {
+      if (mounted && epoch == _sessionEpoch) {
+        state = state.copyWith(isSavingData: false);
+      }
+    }
+  }
+
+  Future<bool> acceptIncomingLink(String contactId) async {
+    final epoch = _sessionEpoch;
+    if (!_isAuthenticated || !_trustedAlertClient.isEnabled) return false;
+    state = state.copyWith(isSavingData: true, clearError: true);
+    try {
+      await _trustedAlertClient.acceptContactLink(contactId);
+      await syncLiveSafetyState(silent: true);
+      if (!mounted || epoch != _sessionEpoch) return false;
+      state = state.copyWith(
+        isSavingData: false,
+        lastActionStatus: SafetyNetworkSendStatus.sentOnline,
+        lastActionBannerMessage:
+            'Đã đồng ý nhận cảnh báo khẩn cấp từ người liên hệ này.',
+      );
+      return true;
+    } on DioException catch (e) {
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final msg = ApiErrorDetails.fromDioException(e).message ??
+          'Không thể xác nhận liên kết.';
+      state = state.copyWith(isSavingData: false, errorMessage: msg);
+      return false;
+    } finally {
+      if (mounted && epoch == _sessionEpoch) {
+        state = state.copyWith(isSavingData: false);
+      }
+    }
+  }
+
+  Future<bool> declineIncomingLink(String contactId) async {
+    final epoch = _sessionEpoch;
+    if (!_isAuthenticated || !_trustedAlertClient.isEnabled) return false;
+    state = state.copyWith(isSavingData: true, clearError: true);
+    try {
+      await _trustedAlertClient.declineContactLink(contactId);
+      await syncLiveSafetyState(silent: true);
+      if (!mounted || epoch != _sessionEpoch) return false;
+      state = state.copyWith(
+        isSavingData: false,
+        lastActionStatus: SafetyNetworkSendStatus.sentOnline,
+        lastActionBannerMessage: 'Đã từ chối lời mời liên kết tin cậy.',
+      );
+      return true;
+    } on DioException catch (e) {
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final msg = ApiErrorDetails.fromDioException(e).message ??
+          'Không thể từ chối liên kết.';
+      state = state.copyWith(isSavingData: false, errorMessage: msg);
+      return false;
+    } finally {
+      if (mounted && epoch == _sessionEpoch) {
+        state = state.copyWith(isSavingData: false);
+      }
+    }
+  }
+
+  Future<bool> resendEmergencyEvent(String eventId) async {
+    final epoch = _sessionEpoch;
+    if (!_isAuthenticated || !_trustedAlertClient.isEnabled) return false;
+    state = state.copyWith(isSavingData: true, clearError: true);
+    try {
+      final updatedEvent =
+          await _trustedAlertClient.resendEmergencyEvent(eventId);
+      await syncLiveSafetyState(silent: true);
+      if (!mounted || epoch != _sessionEpoch) return false;
+      state = state.copyWith(
+        isSavingData: false,
+        lastActionStatus: SafetyNetworkSendStatus.sentOnline,
+        lastActionBannerMessage:
+            'Đã gửi lại cùng sự kiện $eventId (lần gửi lại #${updatedEvent.resendCount}).',
+      );
+      return true;
+    } on DioException catch (e) {
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final msg = ApiErrorDetails.fromDioException(e).message ??
+          'Không thể gửi lại sự kiện khẩn cấp.';
+      state = state.copyWith(isSavingData: false, errorMessage: msg);
+      return false;
+    } finally {
+      if (mounted && epoch == _sessionEpoch) {
+        state = state.copyWith(isSavingData: false);
+      }
+    }
+  }
+
+  Future<void> markIncomingAlertDisplayed(String eventId) async {
+    if (!_isAuthenticated || !_trustedAlertClient.isEnabled) return;
+    if (_reportedDisplayedEventIds.contains(eventId)) return;
+    _reportedDisplayedEventIds.add(eventId);
+    final epoch = _sessionEpoch;
+    try {
+      await _trustedAlertClient.markAlertDisplayed(eventId);
+      if (!mounted || epoch != _sessionEpoch) return;
+      final now = DateTime.now();
+      final updatedAlerts = state.incomingAlerts.map((a) {
+        if (a.eventId == eventId &&
+            a.deliveryStatus == EmergencyRecipientStatus.pendingDisplay) {
+          return a.copyWith(
+            deliveryStatus: EmergencyRecipientStatus.displayed,
+            displayedAt: a.displayedAt ?? now,
+          );
+        }
+        return a;
+      }).toList();
+      state = state.copyWith(incomingAlerts: updatedAlerts);
+    } catch (_) {
+      // Allow retry on next foreground render if network transiently failed
+      _reportedDisplayedEventIds.remove(eventId);
+    }
+  }
+
+  Future<bool> acknowledgeIncomingAlert(String eventId) async {
+    final epoch = _sessionEpoch;
+    if (!_isAuthenticated || !_trustedAlertClient.isEnabled) return false;
+    try {
+      await _trustedAlertClient.acknowledgeAlert(eventId);
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final now = DateTime.now();
+      final updatedAlerts = state.incomingAlerts.map((a) {
+        if (a.eventId == eventId) {
+          return a.copyWith(
+            deliveryStatus: EmergencyRecipientStatus.acknowledged,
+            displayedAt: a.displayedAt ?? now,
+            acknowledgedAt: now,
+          );
+        }
+        return a;
+      }).toList();
+      state = state.copyWith(
+        incomingAlerts: updatedAlerts,
+        lastActionStatus: SafetyNetworkSendStatus.sentOnline,
+        lastActionBannerMessage:
+            'Đã xác nhận đã xem cảnh báo SOS (sự kiện $eventId).',
+      );
+      await syncLiveSafetyState(silent: true);
+      return true;
+    } on DioException catch (e) {
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final msg = ApiErrorDetails.fromDioException(e).message ??
+          'Không thể xác nhận đã xem cảnh báo.';
+      state = state.copyWith(errorMessage: msg);
+      return false;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -511,6 +969,8 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
       late final SafetyNetworkSendStatus sendStatus;
       late final String statusMessage;
       String? serverId;
+      EmergencyEventMilestones? parsedMilestones;
+      List<EmergencyRecipientProgress> parsedRecipients = const [];
       bool offlineObserved = false;
 
       if (isSandbox) {
@@ -526,6 +986,14 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
 
           serverId = networkResult.serverId;
           offlineObserved = networkResult.isOfflineError;
+          if (networkResult.rawData != null &&
+              networkResult.rawData!['milestones'] is Map) {
+            parsedMilestones = EmergencyEventMilestones.fromJson(
+              Map<String, dynamic>.from(
+                networkResult.rawData!['milestones'] as Map,
+              ),
+            );
+          }
 
           if (networkResult.status == SafetyNetworkSendStatus.sentOnline) {
             sendStatus = SafetyNetworkSendStatus.sandboxSimulated;
@@ -580,6 +1048,25 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
         statusMessage = networkResult.message;
         serverId = networkResult.serverId;
         offlineObserved = networkResult.isOfflineError;
+
+        final raw = networkResult.rawData;
+        if (raw != null) {
+          if (raw['milestones'] is Map) {
+            parsedMilestones = EmergencyEventMilestones.fromJson(
+              Map<String, dynamic>.from(raw['milestones'] as Map),
+            );
+          }
+          if (raw['recipients'] is List) {
+            parsedRecipients = (raw['recipients'] as List)
+                .whereType<Map>()
+                .map(
+                  (r) => EmergencyRecipientProgress.fromJson(
+                    Map<String, dynamic>.from(r),
+                  ),
+                )
+                .toList();
+          }
+        }
       }
 
       final entry = SafetyEventLogEntry(
@@ -594,6 +1081,8 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
         sendStatus: sendStatus,
         statusMessage: statusMessage,
         createdAt: DateTime.now(),
+        milestones: parsedMilestones,
+        recipients: parsedRecipients,
       );
 
       final updatedEvents = [entry, ...state.events];
@@ -628,6 +1117,8 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
     _loadSeq++;
     _inFlightLock = false;
     _isMutationInFlight = false;
+    _liveSyncInFlight = false;
+    _reportedDisplayedEventIds.clear();
     state = SafetyState.initial(
       directoryBundle: state.directoryBundle,
       isSandboxMode: _defaultSandboxMode,
@@ -655,12 +1146,14 @@ final safetyProvider =
     StateNotifierProvider<SafetyNotifier, SafetyState>((ref) {
   final repo = ref.watch(safetyRepositoryProvider);
   final networkClient = ref.watch(safetyNetworkClientProvider);
+  final trustedAlertClient = ref.watch(safetyTrustedAlertClientProvider);
   final defaultSandbox = ref.watch(safetyInitialSandboxModeProvider);
   final scopeOverride = ref.watch(safetyScopeOverrideProvider);
   return SafetyNotifier(
     ref,
     repo,
     networkClient,
+    trustedAlertClient: trustedAlertClient,
     defaultSandboxMode: defaultSandbox,
     scopeOverride: scopeOverride,
   );
