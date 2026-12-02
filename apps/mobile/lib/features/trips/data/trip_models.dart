@@ -202,6 +202,8 @@ class ItineraryItemModel {
   final String? placeId;
   final String? placeName;
   final String? placeAddress;
+  final double? placeLatitude;
+  final double? placeLongitude;
   final int orderIndex;
   final String? startTime;
   final String? endTime;
@@ -220,6 +222,8 @@ class ItineraryItemModel {
     this.placeId,
     this.placeName,
     this.placeAddress,
+    this.placeLatitude,
+    this.placeLongitude,
     required this.orderIndex,
     this.startTime,
     this.endTime,
@@ -233,6 +237,16 @@ class ItineraryItemModel {
     this.transportMode,
   });
 
+  bool get hasPlaceCoordinates =>
+      placeLatitude != null &&
+      placeLongitude != null &&
+      placeLatitude!.isFinite &&
+      placeLongitude!.isFinite &&
+      placeLatitude! >= -90 &&
+      placeLatitude! <= 90 &&
+      placeLongitude! >= -180 &&
+      placeLongitude! <= 180;
+
   factory ItineraryItemModel.fromJson(Map<String, dynamic> json) {
     final place = json['place'] as Map<String, dynamic>?;
     return ItineraryItemModel(
@@ -241,6 +255,10 @@ class ItineraryItemModel {
       placeId: (json['placeId'] as String?) ?? (place?['id'] as String?),
       placeName: place?['name'] as String?,
       placeAddress: place?['address'] as String?,
+      placeLatitude: (place?['latitude'] as num?)?.toDouble() ??
+          (json['placeLatitude'] as num?)?.toDouble(),
+      placeLongitude: (place?['longitude'] as num?)?.toDouble() ??
+          (json['placeLongitude'] as num?)?.toDouble(),
       orderIndex: json['orderIndex'] as int? ?? 1,
       startTime: json['startTime'] as String?,
       endTime: json['endTime'] as String?,
@@ -257,6 +275,8 @@ class ItineraryItemModel {
 
   ItineraryItemModel copyWith({
     int? orderIndex,
+    double? placeLatitude,
+    double? placeLongitude,
   }) {
     return ItineraryItemModel(
       id: id,
@@ -264,6 +284,8 @@ class ItineraryItemModel {
       placeId: placeId,
       placeName: placeName,
       placeAddress: placeAddress,
+      placeLatitude: placeLatitude ?? this.placeLatitude,
+      placeLongitude: placeLongitude ?? this.placeLongitude,
       orderIndex: orderIndex ?? this.orderIndex,
       startTime: startTime,
       endTime: endTime,

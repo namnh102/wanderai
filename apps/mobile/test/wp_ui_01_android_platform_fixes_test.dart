@@ -271,6 +271,8 @@ void main() {
 
       await tester.tap(find.byKey(const Key('place_detail_directions')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('directions_sheet_launch_button')));
+      await tester.pumpAndSettle();
 
       expect(
         launched.map((u) => u.toString()).toList(),
@@ -311,6 +313,8 @@ void main() {
       expect(find.text(externalLinkOpenFailedText), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('place_detail_directions')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('directions_sheet_launch_button')));
       await tester.pumpAndSettle();
       expect(find.text(directionsOpenFailedText), findsOneWidget);
     });
