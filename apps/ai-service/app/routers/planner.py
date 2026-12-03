@@ -1,4 +1,5 @@
 """AI Trip Planner — Generates structured itineraries using TripContext and Gemini."""
+import asyncio
 import json
 import logging
 import math
@@ -366,7 +367,8 @@ async def create_plan(
                 started_offset_ms = round((time.perf_counter() - t_fastapi_start) * 1000, 2)
                 t_call_start = time.perf_counter()
                 try:
-                    response = _client.models.generate_content(
+                    response = await asyncio.to_thread(
+                        _client.models.generate_content,
                         model=settings.PLANNER_MODEL,
                         contents=prompt,
                         config=types.GenerateContentConfig(
@@ -411,7 +413,7 @@ async def create_plan(
                             call_dur_ms,
                             backoff_sec,
                         )
-                        slept_ms = _sleep_for_retry(backoff_sec)
+                        slept_ms = await asyncio.to_thread(_sleep_for_retry, backoff_sec)
                         retry_count += 1
                         retry_wait_ms = round(retry_wait_ms + slept_ms, 2)
                         continue

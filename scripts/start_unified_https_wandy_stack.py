@@ -273,10 +273,20 @@ def main() -> None:
     log_line(f"[UNIFIED STACK READY] url={https_url} be=:{BE_PORT} ai=:{AI_PORT} sha={git_sha}")
 
     # Continuous self-healing monitor loop
+    ai_fail_streak = 0
     while True:
         time.sleep(4.0)
-        ai_ok, _ = http_ok(f"http://127.0.0.1:{AI_PORT}/health")
-        if not ai_ok:
+        ai_dead = ai_proc is not None and ai_proc.poll() is not None
+        ai_ok, _ = (False, None) if ai_dead else http_ok(f"http://127.0.0.1:{AI_PORT}/health", timeout_s=12.0)
+        if ai_ok:
+            ai_fail_streak = 0
+        else:
+            ai_fail_streak += 1
+        if ai_dead or ai_fail_streak >= 2:
+            ai_fail_streak = 0
+            git_sha = subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"], cwd=str(REPO_ROOT), text=True
+            ).strip()
             log_line(f"[SELF-HEAL] FastAPI :{AI_PORT} unreachable -> restarting automatically...")
             ensure_wsl_db_and_redis()
             if ai_proc and ai_proc.poll() is None:
