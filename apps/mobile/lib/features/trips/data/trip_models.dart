@@ -999,6 +999,7 @@ class PreservedPlanContextModel {
 }
 
 class AiPlanPreviewModel {
+  final String? requestId;
   final String tripId;
   final String destination;
   final int totalDays;
@@ -1016,6 +1017,7 @@ class AiPlanPreviewModel {
   final List<AiPlanDayModel> days;
 
   const AiPlanPreviewModel({
+    this.requestId,
     required this.tripId,
     required this.destination,
     required this.totalDays,
@@ -1053,6 +1055,7 @@ class AiPlanPreviewModel {
         (json['totalDays'] as int?) ?? (parsedDays.isNotEmpty ? parsedDays.length : 1);
 
     return AiPlanPreviewModel(
+      requestId: (json['requestId'] as String?)?.trim(),
       tripId: json['tripId'] as String? ?? '',
       destination: json['destination'] as String? ?? '',
       totalDays: totalDaysVal,
@@ -1083,9 +1086,12 @@ class AiPlanPreviewModel {
     bool replaceExisting = true,
     String? clientRequestId,
   }) {
+    final resolvedBudget =
+        preservedContext?.totalBudget ?? budgetAnalysis.totalBudget;
     return BulkSaveItineraryRequest(
       replaceExisting: replaceExisting,
       clientRequestId: clientRequestId,
+      totalBudget: resolvedBudget,
       days: days.map((d) => d.toBulkDayJson()).toList(),
     );
   }
@@ -1094,11 +1100,13 @@ class AiPlanPreviewModel {
 class BulkSaveItineraryRequest {
   final bool replaceExisting;
   final String? clientRequestId;
+  final int? totalBudget;
   final List<Map<String, dynamic>> days;
 
   const BulkSaveItineraryRequest({
     this.replaceExisting = true,
     this.clientRequestId,
+    this.totalBudget,
     required this.days,
   });
 
@@ -1106,6 +1114,7 @@ class BulkSaveItineraryRequest {
         'replaceExisting': replaceExisting,
         if (clientRequestId != null && clientRequestId!.trim().isNotEmpty)
           'clientRequestId': clientRequestId!.trim(),
+        if (totalBudget != null && totalBudget! >= 0) 'totalBudget': totalBudget,
         'days': days,
       };
 }

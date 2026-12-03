@@ -1018,3 +1018,140 @@ def enforce_poi_grounding_guardrails(
             out = out + "\n\n" + "\n".join(append_notes)
 
     return out
+
+
+_MULTI_ASPECT_HOURS_RE = re.compile(
+    r"(giờ\s*mở\s*cửa|gio\s*mo\s*cua|giờ\s*đóng\s*cửa|gio\s*dong\s*cua|giờ\s*hoạt\s*động|gio\s*hoat\s*dong|"
+    r"khung\s*giờ|mở\s*cửa|mo\s*cua|đóng\s*cửa|dong\s*cua|mấy\s*giờ|may\s*gio|\b(?:[01]?\d|2[0-3])[:h][0-5]\d\b)",
+    re.IGNORECASE,
+)
+
+_MULTI_ASPECT_PRICE_RE = re.compile(
+    r"(bảng\s*giá|bang\s*gia|giá\s*vé|gia\s*ve|giá\s*cả|gia\s*ca|mức\s*giá|muc\s*gia|thực\s*đơn|thuc\s*don|"
+    r"\bmenu\b|chi\s*phí|chi\s*phi|bao\s*nhiêu\s*tiền|bao\s*nhieu\s*tien|vé\s*vào|vé\s*tham\s*quan|giá\s*bao\s*nhiêu)",
+    re.IGNORECASE,
+)
+
+_MULTI_ASPECT_REVIEW_RE = re.compile(
+    r"(đánh\s*giá|danh\s*gia|nhận\s*xét|nhan\s*xet|\breview\b)",
+    re.IGNORECASE,
+)
+
+_MULTI_ASPECT_ADDRESS_RE = re.compile(
+    r"(địa\s*chỉ|dia\s*chi|ở\s*đâu|o\s*dau|số\s*mấy|đường\s*nào)",
+    re.IGNORECASE,
+)
+
+
+def detect_poi_non_media_aspects(message: str) -> Dict[str, bool]:
+    """Identify whether a POI question asks for operational/factual fields alongside photos/videos."""
+    msg = message or ""
+    return {
+        "hours": bool(_MULTI_ASPECT_HOURS_RE.search(msg)),
+        "price": bool(_MULTI_ASPECT_PRICE_RE.search(msg)),
+        "reviews": bool(_MULTI_ASPECT_REVIEW_RE.search(msg)),
+        "address": bool(_MULTI_ASPECT_ADDRESS_RE.search(msg)),
+    }
+
+
+def format_multi_aspect_poi_media_reply(
+    message: str,
+    dossier: Dict[str, Any],
+    photo_result: Optional[Dict[str, Any]] = None,
+    video_reply_text: Optional[str] = None,
+) -> str:
+    """Build a complete, truthful multi-aspect reply when photos/videos are requested together with hours/price/reviews/address."""
+    aspects = detect_poi_non_media_aspects(message)
+    place_name = (dossier.get("place_name") or (photo_result or {}).get("place_name") or "địa điểm này").strip()
+    city = dossier.get("city")
+    loc_label = f" ({city})" if city else ""
+    checked_label = dossier.get("checked_date_vi") or dossier.get("checked_date")
+    src_name = dossier.get("primary_source_name") or ("OpenStreetMap" if dossier.get("primary_source_url") else None)
+    src_url = dossier.get("primary_source_url")
+
+    sections: List[str] = [
+        f"Dưới đây là thông tin đối chiếu từ kho dữ liệu GoMate cho **{place_name}**{loc_label}:"
+    ]
+
+    # 1. Photos aspect
+    if photo_result is not None:
+        photos = list(photo_result.get("photos") or [])
+        if photo_result.get("photo_status") == "ok" and photos:
+            sections.append(
+                f"1. **Hình ảnh thực tế:** Có **{len(photos[:3])} ảnh đã xác minh** từ dữ liệu nguồn của **{place_name}** "
+                "(hiển thị kèm chú thích, tác giả và nguồn gốc bên dưới)."
+            )
+        else:
+            sections.append(
+                f"1. **Hình ảnh thực tế:** Hiện **đang thiếu ảnh đã xác minh** — GoMate chưa có ảnh đã xác minh cho **{place_name}** trong dữ liệu hiện có."
+            )
+
+    next_idx = 2 if photo_result is not None else 1
+
+    if video_reply_text:
+        sections.append(f"{next_idx}. **Video trải nghiệm:** {video_reply_text}")
+        next_idx += 1
+
+    # 2. Opening hours aspect
+    if aspects["hours"]:
+        hours_sources = dossier.get("opening_hours_sources") or []
+        if len(hours_sources) >= 2:
+            hs_text = "; ".join(
+                f"**{hs['source_name']}** ({hs['source_url']}): **{hs['recorded_hours']}** (đóng cửa **{hs['closing_time']}**, kiểm tra {format_checked_date_vi(hs['checked_date'])})"
+                for hs in hours_sources
+            )
+            sections.append(
+                f"{next_idx}. **Giờ mở cửa:** Ghi nhận hai nguồn có mốc đóng cửa lệch nhau — {hs_text}. Bạn nên liên hệ xác nhận trước khi ghé muộn."
+            )
+        elif dossier.get("opening_hours"):
+            prov_note = f" *(theo {src_name}: {src_url})*" if src_name and src_url else ""
+            sections.append(
+                f"{next_idx}. **Giờ mở cửa:** **{dossier['opening_hours']}**{prov_note}."
+            )
+        else:
+            sections.append(
+                f"{next_idx}. **Giờ mở cửa:** Hiện **đang thiếu thông tin giờ mở cửa đã xác minh** trong dữ liệu hiện có."
+            )
+        next_idx += 1
+
+    # 3. Price / menu aspect
+    if aspects["price"]:
+        if dossier.get("ticket_price"):
+            date_note = f", kiểm tra ngày {checked_label}" if checked_label else ""
+            prov_note = f" *(nguồn: {src_name} — {src_url}{date_note})*" if src_name and src_url else ""
+            sections.append(
+                f"{next_idx}. **Bảng giá / Giá vé:** **{dossier['ticket_price']}**{prov_note}."
+            )
+        else:
+            sections.append(
+                f"{next_idx}. **Bảng giá / Chi phí:** Hiện **đang thiếu thông tin bảng giá hoặc giá vé đã xác minh** trong dữ liệu hiện có "
+                "(hệ thống giữ trạng thái **chưa xác minh**, không tự suy đoán hay tự gán 0đ)."
+            )
+        next_idx += 1
+
+    # 4. Reviews aspect (only if requested)
+    if aspects["reviews"]:
+        rev_count = int(dossier.get("review_count") or 0)
+        if rev_count > 0:
+            sections.append(
+                f"{next_idx}. **Đánh giá của khách:** Ghi nhận **{rev_count} đánh giá xác thực** trong hệ thống."
+            )
+        else:
+            sections.append(
+                f"{next_idx}. **Đánh giá của khách:** Hiện **đang thiếu đánh giá của khách** trong dữ liệu hệ thống (0 đánh giá xác thực)."
+            )
+        next_idx += 1
+
+    # 5. Address / provenance footer
+    if aspects["address"]:
+        if dossier.get("address"):
+            sections.append(f"{next_idx}. **Địa chỉ:** **{dossier['address']}**.")
+        else:
+            sections.append(
+                f"{next_idx}. **Địa chỉ chi tiết:** Hiện **đang thiếu địa chỉ chi tiết đã xác minh** trong dữ liệu hiện có."
+            )
+    elif dossier.get("address"):
+        src_tail = f" · Nguồn đối chiếu: {src_name} ({src_url})" if src_name and src_url else ""
+        sections.append(f"* **Địa chỉ đã ghi nhận:** {dossier['address']}{src_tail}.")
+
+    return "\n\n".join(sections)

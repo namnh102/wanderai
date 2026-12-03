@@ -136,9 +136,12 @@ class TripDetailState {
   final TripModel? trip;
   final bool isLoading;
   final bool isSavingOrder;
+  final bool isApplyingPlan;
   final String? errorMessage;
+  final String? applyErrorMessage;
   final bool isGeneratingPlan;
   final AiPlanPreviewModel? generatedPlan;
+  final String? generatedPlanApplyKey;
   final String? planErrorMessage;
   final String? lastPlanPrompt;
   final AiPlanRequestOptions? lastPlanOptions;
@@ -147,9 +150,12 @@ class TripDetailState {
     this.trip,
     this.isLoading = false,
     this.isSavingOrder = false,
+    this.isApplyingPlan = false,
     this.errorMessage,
+    this.applyErrorMessage,
     this.isGeneratingPlan = false,
     this.generatedPlan,
+    this.generatedPlanApplyKey,
     this.planErrorMessage,
     this.lastPlanPrompt,
     this.lastPlanOptions,
@@ -163,10 +169,14 @@ class TripDetailState {
     TripModel? trip,
     bool? isLoading,
     bool? isSavingOrder,
+    bool? isApplyingPlan,
     String? errorMessage,
     bool clearError = false,
+    String? applyErrorMessage,
+    bool clearApplyError = false,
     bool? isGeneratingPlan,
     AiPlanPreviewModel? generatedPlan,
+    String? generatedPlanApplyKey,
     bool clearPlan = false,
     String? planErrorMessage,
     bool clearPlanError = false,
@@ -179,9 +189,16 @@ class TripDetailState {
       trip: trip ?? this.trip,
       isLoading: isLoading ?? this.isLoading,
       isSavingOrder: isSavingOrder ?? this.isSavingOrder,
+      isApplyingPlan: isApplyingPlan ?? this.isApplyingPlan,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      applyErrorMessage: clearApplyError
+          ? null
+          : (applyErrorMessage ?? this.applyErrorMessage),
       isGeneratingPlan: isGeneratingPlan ?? this.isGeneratingPlan,
       generatedPlan: clearPlan ? null : (generatedPlan ?? this.generatedPlan),
+      generatedPlanApplyKey: clearPlan
+          ? null
+          : (generatedPlanApplyKey ?? this.generatedPlanApplyKey),
       planErrorMessage:
           clearPlanError ? null : (planErrorMessage ?? this.planErrorMessage),
       lastPlanPrompt: clearLastPlanRequest
@@ -336,10 +353,14 @@ class TripDetailNotifier extends StateNotifier<TripDetailState> {
         options: options,
       );
       if (!mounted) return null;
+      final stableApplyKey =
+          'c4_apply_${tripId}_${(plan.requestId != null && plan.requestId!.isNotEmpty) ? plan.requestId! : DateTime.now().microsecondsSinceEpoch}';
       state = state.copyWith(
         isGeneratingPlan: false,
         generatedPlan: plan,
+        generatedPlanApplyKey: stableApplyKey,
         clearPlanError: true,
+        clearApplyError: true,
       );
       return plan;
     } on DioException catch (e) {
@@ -377,35 +398,52 @@ class TripDetailNotifier extends StateNotifier<TripDetailState> {
       return false;
     }
     _isSavingAiPlan = true;
-    state = state.copyWith(isLoading: true, clearError: true);
+    final effectiveApplyKey =
+        (idempotencyKey != null && idempotencyKey.trim().isNotEmpty)
+            ? idempotencyKey.trim()
+            : (state.generatedPlanApplyKey ??
+                'c4_apply_${tripId}_${plan.requestId ?? DateTime.now().microsecondsSinceEpoch}');
+    state = state.copyWith(
+      isApplyingPlan: true,
+      generatedPlan: plan,
+      generatedPlanApplyKey: effectiveApplyKey,
+      clearApplyError: true,
+      clearError: true,
+    );
     try {
       final updated = await _repo.bulkSaveItinerary(
         tripId,
         plan.toBulkSaveRequest(
           replaceExisting: replaceExisting,
-          clientRequestId: idempotencyKey,
+          clientRequestId: effectiveApplyKey,
         ),
-        idempotencyKey: idempotencyKey,
+        idempotencyKey: effectiveApplyKey,
       );
       if (!mounted) return false;
       state = state.copyWith(
         trip: updated,
-        isLoading: false,
+        isApplyingPlan: false,
         clearPlan: true,
+        clearApplyError: true,
+        clearError: true,
       );
       return true;
     } on DioException catch (e) {
       if (!mounted) return false;
+      final mapped = _mapError(e);
       state = state.copyWith(
-        isLoading: false,
-        errorMessage: _mapError(e),
+        isApplyingPlan: false,
+        applyErrorMessage: mapped,
+        errorMessage: mapped,
       );
       return false;
     } catch (_) {
       if (!mounted) return false;
+      const fallback = 'Lỗi khi lưu lịch trình vào chuyến đi. Vui lòng thử lại.';
       state = state.copyWith(
-        isLoading: false,
-        errorMessage: 'Lỗi khi lưu lịch trình vào chuyến đi',
+        isApplyingPlan: false,
+        applyErrorMessage: fallback,
+        errorMessage: fallback,
       );
       return false;
     } finally {
@@ -414,7 +452,11 @@ class TripDetailNotifier extends StateNotifier<TripDetailState> {
   }
 
   void clearGeneratedPlan() {
-    state = state.copyWith(clearPlan: true, clearPlanError: true);
+    state = state.copyWith(
+      clearPlan: true,
+      clearPlanError: true,
+      clearApplyError: true,
+    );
   }
 
   String _mapError(DioException e) {

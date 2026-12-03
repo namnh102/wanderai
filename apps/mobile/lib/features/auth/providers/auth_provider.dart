@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/network/network_reachability_probe.dart';
 import '../data/auth_models.dart';
 import '../data/auth_repository.dart';
 import '../data/auth_social_port.dart';
@@ -93,13 +94,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
   final AuthRepository _repo;
   final AuthSocialPort? _socialPort;
   final SessionEpochController _epoch;
+  final NetworkReachabilityProbe _reachabilityProbe;
 
   AuthNotifier(
     this._repo, {
     AuthSocialPort? socialPort,
     SessionEpochController? epochController,
+    NetworkReachabilityProbe? reachabilityProbe,
   })  : _socialPort = socialPort,
         _epoch = epochController ?? SessionEpochController(),
+        _reachabilityProbe =
+            reachabilityProbe ?? const DefaultNetworkReachabilityProbe(),
         super(const AuthState.unknown()) {
     _init();
   }
@@ -216,9 +221,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return true;
     } on DioException catch (e) {
       if (!mounted || _epoch.current != attemptEpoch) return false;
+      final mapped = await _mapErrorAsync(e);
+      if (!mounted || _epoch.current != attemptEpoch) return false;
       state = AuthState.unauthenticated(
         sessionEpoch: attemptEpoch,
-        errorMessage: _mapError(e),
+        errorMessage: mapped,
       );
       return false;
     } catch (_) {
@@ -246,9 +253,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return true;
     } on DioException catch (e) {
       if (!mounted || _epoch.current != attemptEpoch) return false;
+      final mapped = await _mapErrorAsync(e);
+      if (!mounted || _epoch.current != attemptEpoch) return false;
       state = AuthState.unauthenticated(
         sessionEpoch: attemptEpoch,
-        errorMessage: _mapError(e),
+        errorMessage: mapped,
       );
       return false;
     } catch (_) {
@@ -318,7 +327,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
             return const AuthActionResult.cancelled();
           }
           final details = ApiErrorDetails.fromDioException(e);
-          final msg = _mapError(e);
+          final msg = await _mapErrorAsync(e);
+          if (!mounted || _epoch.current != attemptEpoch) {
+            return const AuthActionResult.cancelled();
+          }
           state = AuthState.unauthenticated(
             sessionEpoch: attemptEpoch,
             errorMessage: msg,
@@ -326,7 +338,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           return AuthActionResult.error(
             message: msg,
             errorCode: details.errorCode,
-            isNetworkError: details.isNetworkError,
+            isNetworkError: details.isOfflineOrTransient,
           );
         } catch (_) {
           if (!mounted || _epoch.current != attemptEpoch) {
@@ -348,10 +360,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return AuthActionResult.success(message: res.message);
     } on DioException catch (e) {
       final details = ApiErrorDetails.fromDioException(e);
+      final msg = await _mapErrorAsync(e);
       return AuthActionResult.error(
-        message: _mapError(e),
+        message: msg,
         errorCode: details.errorCode,
-        isNetworkError: details.isNetworkError,
+        isNetworkError: details.isOfflineOrTransient,
       );
     } catch (_) {
       return const AuthActionResult.error(
@@ -365,11 +378,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return await _repo.validateResetToken(token.trim());
     } on DioException catch (e) {
       final details = ApiErrorDetails.fromDioException(e);
+      final msg = await _mapErrorAsync(e);
       return ResetTokenValidationResult(
         valid: false,
         errorCode: details.errorCode,
-        message: _mapError(e),
-        isNetworkError: details.isNetworkError,
+        message: msg,
+        isNetworkError: details.isOfflineOrTransient,
         isTransientError: details.isOfflineOrTransient,
       );
     } catch (_) {
@@ -393,10 +407,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return AuthActionResult.success(message: res.message);
     } on DioException catch (e) {
       final details = ApiErrorDetails.fromDioException(e);
+      final msg = await _mapErrorAsync(e);
       return AuthActionResult.error(
-        message: _mapError(e),
+        message: msg,
         errorCode: details.errorCode,
-        isNetworkError: details.isNetworkError,
+        isNetworkError: details.isOfflineOrTransient,
       );
     } catch (_) {
       return const AuthActionResult.error(
@@ -430,17 +445,65 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// Map API/network errors and canonical `HttpExceptionFilter` `errorCode`s
-  /// to user-friendly Vietnamese messages.
-  String _mapError(DioException e) {
+  static const String _offlineMessage = 'Không có kết nối mạng.';
+  static const String _serverUnreachableMessage =
+      'Không thể kết nối tới máy chủ. Vui lòng thử lại sau.';
+
+  static bool _isExplicitServerEndpointFailure(String rawLower) {
+    return rawLower.contains('connection refused') ||
+        rawLower.contains('connection reset') ||
+        rawLower.contains('handshakeexception') ||
+        rawLower.contains('certificate_verify_failed') ||
+        rawLower.contains('tlsexception');
+  }
+
+  static bool _isExplicitLocalOfflineFailure(String rawLower) {
+    return rawLower.contains('network is unreachable') ||
+        rawLower.contains('network unreachable') ||
+        rawLower.contains('no route to host') ||
+        rawLower.contains('software caused connection abort');
+  }
+
+  /// Map API/network/DNS errors and canonical `HttpExceptionFilter` `errorCode`s
+  /// to user-friendly Vietnamese messages, separating device offline from
+  /// server DNS/endpoint failures (`WANDY-MOB-03`).
+  Future<String> _mapErrorAsync(DioException e) async {
     final details = ApiErrorDetails.fromDioException(e);
-    if (details.isNetworkError) {
-      if (e.type == DioExceptionType.connectionError) {
-        return 'Không có kết nối mạng.';
-      }
-      return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+    final status = details.statusCode;
+
+    if (status == 502 ||
+        status == 503 ||
+        status == 504 ||
+        status == 521 ||
+        status == 522 ||
+        status == 523 ||
+        status == 524 ||
+        status == 530) {
+      return _serverUnreachableMessage;
     }
 
+    if (e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.sendTimeout ||
+        e.type == DioExceptionType.receiveTimeout) {
+      return _serverUnreachableMessage;
+    }
+
+    if (details.isConnectivityError || details.isNetworkError) {
+      final rawLower = '${e.error ?? ''} ${e.message ?? ''}'.toLowerCase();
+      if (_isExplicitServerEndpointFailure(rawLower)) {
+        return _serverUnreachableMessage;
+      }
+      if (_isExplicitLocalOfflineFailure(rawLower)) {
+        return _offlineMessage;
+      }
+      final hasInternet = await _reachabilityProbe.hasInternetAccess();
+      return hasInternet ? _serverUnreachableMessage : _offlineMessage;
+    }
+
+    return _mapNonNetworkError(details);
+  }
+
+  String _mapNonNetworkError(ApiErrorDetails details) {
     switch (details.errorCode) {
       case 'INVALID_CREDENTIALS':
         return details.message ?? 'Email hoặc mật khẩu không đúng.';
@@ -477,6 +540,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return msg;
       }
     }
+    if (details.statusCode != null && details.statusCode! >= 500) {
+      return _serverUnreachableMessage;
+    }
     if (details.message != null) {
       return details.message!;
     }
@@ -496,10 +562,12 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
   final repo = ref.read(authRepositoryProvider);
   final socialPort = ref.read(authSocialPortProvider);
   final epochController = ref.read(sessionEpochControllerProvider);
+  final reachabilityProbe = ref.read(networkReachabilityProbeProvider);
   final notifier = AuthNotifier(
     repo,
     socialPort: socialPort,
     epochController: epochController,
+    reachabilityProbe: reachabilityProbe,
   );
   ref.listen<int>(authSessionExpiredSignalProvider, (prev, next) {
     if (prev != next) {

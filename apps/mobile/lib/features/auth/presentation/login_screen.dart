@@ -48,6 +48,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _isNetworkMessage(String? msg) {
     if (msg == null) return false;
     return msg.contains('kết nối mạng') ||
+        msg.contains('kết nối tới máy chủ') ||
         msg.contains('kết nối máy chủ') ||
         msg.contains('gián đoạn');
   }
@@ -94,8 +95,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         final errorMsg =
             ref.read(authProvider).errorMessage ?? 'Đăng nhập thất bại.';
         _inlineError = errorMsg;
-        _inlineTone = errorMsg.contains('kết nối mạng') ||
-                errorMsg.contains('kết nối máy chủ')
+        _inlineTone = _isNetworkMessage(errorMsg)
             ? AppStateBannerTone.warning
             : AppStateBannerTone.error;
         if (_isWrongCredentialMessage(errorMsg)) {

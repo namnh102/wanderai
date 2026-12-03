@@ -36,6 +36,63 @@ import {
 const UUID_LIKE_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Unicode-safe Vietnamese budget parser (WANDY-BE-02 fix).
+ * Uses Unicode lookarounds `(?![\p{L}\p{N}_])` instead of ASCII `\b` so
+ * `"1 trẻ em"`, `"1 tre em"`, `"bé cao 1m2"`, `"1 trung tâm"` NEVER match `"1 tr"`.
+ */
+export function extractPromptBudgetVnd(rawPrompt?: string | null): number | undefined {
+  if (typeof rawPrompt !== 'string' || rawPrompt.trim().length === 0) {
+    return undefined;
+  }
+  const lower = rawPrompt.trim().toLowerCase();
+
+  // 1a. Shorthand "1tr5", "2 triệu 5" -> 1.500.000đ, 2.500.000đ
+  const mTrieuCompound = lower.match(
+    /(?<![\p{L}\p{N}_.,/])(\d{1,4})\s*(?:triệu|trieu|tr)\s*(\d{1,2})(?![\p{L}\p{N}_])/iu,
+  );
+  if (mTrieuCompound) {
+    const whole = Number(mTrieuCompound[1]);
+    const fracStr = mTrieuCompound[2];
+    const frac = Number(fracStr) / Math.pow(10, fracStr.length);
+    const val = Math.round((whole + frac) * 1_000_000);
+    if (Number.isFinite(val) && val > 0) return val;
+  }
+
+  // 1b. Standard "1 tr", "1 triệu", "1,5 triệu", "1.5 tr"
+  const mTrieu = lower.match(
+    /(?<![\p{L}\p{N}_.,/])(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:triệu|trieu|tr)(?![\p{L}\p{N}_])/iu,
+  );
+  if (mTrieu) {
+    const parsed = Number(mTrieu[1].replace(',', '.'));
+    const val = Math.round(parsed * 1_000_000);
+    if (Number.isFinite(val) && val > 0) return val;
+  }
+
+  // 2. Explicit VND ("3.000.000đ", "1.000.000 đồng", "500000 vnđ"), excluding per-person/per-entry unit prices
+  const mVnd = lower.match(
+    /(?<![\p{L}\p{N}_.,/])(\d{1,3}(?:[.,]\d{3})+|\d{5,9})\s*(?:đồng|dong|vnd|vnđ|đ)(?![\p{L}\p{N}_])(?![\s/]*(?:lượt|luot|người|nguoi|vé|ve|khách|khach))/iu,
+  );
+  if (mVnd) {
+    const digits = mVnd[1].replace(/[^\d]/g, '');
+    if (digits) {
+      const val = Number(digits);
+      if (Number.isFinite(val) && val > 0) return val;
+    }
+  }
+
+  // 3. Thousands shorthand ("500k", "800 nghìn")
+  const mK = lower.match(
+    /(?<![\p{L}\p{N}_.,/])(\d{2,5})\s*(?:nghìn|nghin|ngàn|ngan|k)(?![\p{L}\p{N}_])(?![\s/]*(?:lượt|luot|người|nguoi|vé|ve|khách|khach))/iu,
+  );
+  if (mK) {
+    const val = Number(mK[1]) * 1000;
+    if (Number.isFinite(val) && val > 0) return val;
+  }
+
+  return undefined;
+}
+
 export function normalizeVietnamesePlaceKey(raw?: string | null): string {
   if (typeof raw !== 'string') return '';
   return raw
@@ -1111,16 +1168,9 @@ export class TripsService {
       }
     }
 
-    const mTrieu = lower.match(/(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)\b/);
-    const mVnd = lower.match(/(\d{1,3}(?:[.,]\d{3})+|\d{5,9})\s*(?:đồng|vnd|vnđ|đ)\b/);
-    const mK = lower.match(/\b(\d{2,5})\s*k\b/);
-    if (mTrieu) {
-      out.budget = Math.round(Number(mTrieu[1].replace(',', '.')) * 1_000_000);
-    } else if (mVnd) {
-      const digits = mVnd[1].replace(/[^\d]/g, '');
-      if (digits) out.budget = Number(digits);
-    } else if (mK) {
-      out.budget = Number(mK[1]) * 1000;
+    const parsedBudget = extractPromptBudgetVnd(rawPrompt);
+    if (typeof parsedBudget === 'number' && parsedBudget > 0) {
+      out.budget = parsedBudget;
     }
 
     const interestPairs: Array<[string[], string]> = [
@@ -1758,7 +1808,7 @@ export class TripsService {
       (res) => {
         if (dedupeKey) {
           this._bulkSaveRecent.set(dedupeKey, {
-            expiresAt: Date.now() + 60_000,
+            expiresAt: Date.now() + 15 * 60_000,
             result: res,
           });
         }
@@ -1913,6 +1963,9 @@ export class TripsService {
         data: {
           isAiGenerated: true,
           status: TripStatus.PLANNED,
+          ...(typeof dto.totalBudget === 'number' && dto.totalBudget >= 0
+            ? { totalBudget: dto.totalBudget }
+            : {}),
         },
       });
     });

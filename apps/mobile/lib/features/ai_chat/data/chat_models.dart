@@ -251,21 +251,46 @@ class WandyPlanningContext {
     }
 
     int? budget;
-    final mTrieu =
-        RegExp(r'(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)\b').firstMatch(lower);
-    final mVnd = RegExp(
-      r'(\d{1,3}(?:[.,]\d{3})+|\d{5,9})\s*(?:đồng|vnd|vnđ|đ)\b',
+    final mTrieuCompound = RegExp(
+      r'(?<![\p{L}\p{N}_.,/])(\d{1,4})\s*(?:triệu|trieu|tr)\s*(\d{1,2})(?![\p{L}\p{N}_])',
+      caseSensitive: false,
+      unicode: true,
     ).firstMatch(lower);
-    final mK = RegExp(r'\b(\d{2,5})\s*k\b').firstMatch(lower);
-    if (mTrieu != null) {
+    final mTrieu = RegExp(
+      r'(?<![\p{L}\p{N}_.,/])(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:triệu|trieu|tr)(?![\p{L}\p{N}_])',
+      caseSensitive: false,
+      unicode: true,
+    ).firstMatch(lower);
+    final mVnd = RegExp(
+      r'(?<![\p{L}\p{N}_.,/])(\d{1,3}(?:[.,]\d{3})+|\d{5,9})\s*(?:đồng|dong|vnd|vnđ|đ)(?![\p{L}\p{N}_])(?![\s/]*(?:lượt|luot|người|nguoi|vé|ve|khách|khach))',
+      caseSensitive: false,
+      unicode: true,
+    ).firstMatch(lower);
+    final mK = RegExp(
+      r'(?<![\p{L}\p{N}_.,/])(\d{2,5})\s*(?:nghìn|nghin|ngàn|ngan|k)(?![\p{L}\p{N}_])(?![\s/]*(?:lượt|luot|người|nguoi|vé|ve|khách|khach))',
+      caseSensitive: false,
+      unicode: true,
+    ).firstMatch(lower);
+    if (mTrieuCompound != null) {
+      final whole = int.tryParse(mTrieuCompound.group(1)!);
+      final fracStr = mTrieuCompound.group(2)!;
+      final fracNum = int.tryParse(fracStr);
+      if (whole != null && fracNum != null) {
+        var scale = 1;
+        for (var i = 0; i < fracStr.length; i++) {
+          scale *= 10;
+        }
+        budget = ((whole + fracNum / scale) * 1000000).round();
+      }
+    } else if (mTrieu != null) {
       final v = double.tryParse(mTrieu.group(1)!.replaceAll(',', '.'));
-      if (v != null) budget = (v * 1000000).round();
+      if (v != null && v > 0) budget = (v * 1000000).round();
     } else if (mVnd != null) {
       final digits = mVnd.group(1)!.replaceAll(RegExp(r'[^\d]'), '');
       budget = int.tryParse(digits);
     } else if (mK != null) {
       final k = int.tryParse(mK.group(1)!);
-      if (k != null) budget = k * 1000;
+      if (k != null && k > 0) budget = k * 1000;
     }
 
     final interests = <String>[];

@@ -327,7 +327,7 @@ class AuthRepository {
         _cachedUserId = extractUserIdFromJwt(cleanAccess);
         final msg = details.isNetworkError
             ? 'Không có kết nối mạng. Vui lòng kiểm tra kết nối và thử lại.'
-            : 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+            : 'Không thể kết nối tới máy chủ. Vui lòng thử lại sau.';
         return SessionRestoreResult(
           status: SessionRestoreStatus.offlineUnverified,
           userId: _cachedUserId,

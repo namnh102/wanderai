@@ -213,3 +213,208 @@ def test_verified_poi_bounded_fallback_returns_only_provenance_facts_when_llm_ov
         assert r_hl2.status_code == 200
         b3 = r_hl2.json()
         assert "chưa xác minh" in b3["reply"].lower()
+
+
+def test_wandy_be02_budget_extraction_ignores_tre_em_and_1m2_while_keeping_1tr_controls():
+    from app.routers.chat import extract_planning_request_context
+
+    for non_budget_prompt in [
+        "Lập lịch chiều nay cho 2 người lớn + 1 trẻ em",
+        "Lập lịch chiều nay cho bé cao 1m2",
+        "Lập lịch chiều nay cho 2 người lớn + 1 trẻ em, bé cao 1m2",
+        "Lập lịch chiều nay cho 2 nguoi lon + 1 tre em, be cao 1m2",
+    ]:
+        can_plan, ctx = extract_planning_request_context(non_budget_prompt, "")
+        assert can_plan is True
+        assert ctx["total_budget"] is None, f"Unexpected budget for {non_budget_prompt}: {ctx}"
+
+    for ctrl_prompt in [
+        "Lập lịch chiều nay cho 2 người lớn + 1 trẻ em, ngân sách 1 tr",
+        "Lập lịch chiều nay cho 2 người lớn + 1 trẻ em, ngân sách 1 triệu",
+    ]:
+        can_plan, ctx = extract_planning_request_context(ctrl_prompt, "")
+        assert can_plan is True
+        assert ctx["total_budget"] == 1_000_000
+
+
+def test_wandy_be03_multi_aspect_query_answers_all_three_fields_and_preserves_photo_only():
+    provider = GeminiProvider()
+    empty_rag = RetrievalResult(status="empty", context="", chunks=[], sources=[])
+    new_day_id = "0180e390-f144-4efc-849e-00eeb6cb3992"
+    hoa_lo_id = "0938eb59-ee1c-5879-a798-58b5fdd07bce"
+
+    # 1. Nhà Hàng New Day: missing photos, missing opening hours, missing price -> all 3 stated
+    with (
+        patch("app.routers.chat.gemini_provider", provider),
+        patch("app.routers.chat.retrieve_grounding", new=AsyncMock(return_value=empty_rag)),
+        patch(
+            "app.services.lo1_poi_provenance.fetch_generic_place_record",
+            new=AsyncMock(
+                return_value={
+                    "id": new_day_id,
+                    "name": "Nhà Hàng New Day",
+                    "address": "79 Mã Mây, Hoàn Kiếm, Hà Nội",
+                    "opening_hours": None,
+                    "updated_date": "2026-12-02",
+                    "destination_name": "Hà Nội",
+                    "osm_source_id": "node/1234567",
+                }
+            ),
+        ),
+        patch(
+            "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+            new=AsyncMock(return_value=(0, [])),
+        ),
+        patch(
+            "app.tools.search_poi_photos._fetch_db_place_photo_row",
+            new=AsyncMock(
+                return_value={
+                    "id": new_day_id,
+                    "name": "Nhà Hàng New Day",
+                    "cover_image": None,
+                    "images": [],
+                    "destination_name": "Hà Nội",
+                    "source_name": "osm",
+                    "source_id": "node/1234567",
+                    "raw_data": {},
+                }
+            ),
+        ),
+        patch(
+            "app.llm.gemini._client.models.generate_content",
+            return_value=type(
+                "R",
+                (),
+                {
+                    "candidates": [
+                        type(
+                            "C",
+                            (),
+                            {
+                                "content": type(
+                                    "Cnt",
+                                    (),
+                                    {"parts": [type("P", (), {"text": "OK", "function_call": None})()]},
+                                )()
+                            },
+                        )()
+                    ]
+                },
+            )(),
+        ),
+    ):
+        res_nd = client.post(
+            "/chat",
+            json={
+                "message": "Cho tôi xem ảnh, giờ mở cửa và bảng giá",
+                "session_id": "s-be03-nd",
+                "place_id": new_day_id,
+                "place_name": "Nhà Hàng New Day",
+            },
+            headers=_headers(session_id="s-be03-nd"),
+        )
+        assert res_nd.status_code == 200
+        b_nd = res_nd.json()
+        assert b_nd["photo_status"] == "empty"
+        assert "Hình ảnh thực tế" in b_nd["reply"] and "thiếu ảnh" in b_nd["reply"]
+        assert "Giờ mở cửa" in b_nd["reply"] and "thiếu thông tin giờ mở cửa" in b_nd["reply"]
+        assert "Bảng giá" in b_nd["reply"] and "thiếu thông tin bảng giá" in b_nd["reply"]
+
+        # Photo-only question still uses concise single-intent photo reply!
+        res_photo_only = client.post(
+            "/chat",
+            json={
+                "message": "Cho tôi xem ảnh ở đây",
+                "session_id": "s-be03-nd",
+                "place_id": new_day_id,
+                "place_name": "Nhà Hàng New Day",
+            },
+            headers=_headers(session_id="s-be03-nd"),
+        )
+        assert res_photo_only.status_code == 200
+        b_po = res_photo_only.json()
+        assert "GoMate chưa có ảnh đã xác minh cho địa điểm này" in b_po["reply"]
+        assert "Bảng giá" not in b_po["reply"]
+
+    # 2. Partial-data POI (Nhà tù Hỏa Lò): has 3 verified photos + opening hours 08:00–17:00, missing price
+    with (
+        patch("app.routers.chat.gemini_provider", provider),
+        patch("app.routers.chat.retrieve_grounding", new=AsyncMock(return_value=empty_rag)),
+        patch(
+            "app.services.lo1_poi_provenance.fetch_generic_place_record",
+            new=AsyncMock(
+                return_value={
+                    "id": hoa_lo_id,
+                    "name": "Nhà tù Hỏa Lò",
+                    "address": "1 Phố Hỏa Lò, Hoàn Kiếm, Hà Nội",
+                    "opening_hours": "08:00-17:00",
+                    "updated_date": "2026-12-02",
+                    "destination_name": "Hà Nội",
+                    "osm_source_id": "way/999888",
+                }
+            ),
+        ),
+        patch(
+            "app.services.lo1_poi_provenance.fetch_trusted_review_stats",
+            new=AsyncMock(return_value=(0, [])),
+        ),
+        patch(
+            "app.tools.search_poi_photos._fetch_db_place_photo_row",
+            new=AsyncMock(
+                return_value={
+                    "id": hoa_lo_id,
+                    "name": "Nhà tù Hỏa Lò",
+                    "cover_image": "https://upload.wikimedia.org/wikipedia/commons/hl1.jpg",
+                    "images": [
+                        "https://upload.wikimedia.org/wikipedia/commons/hl1.jpg",
+                        "https://upload.wikimedia.org/wikipedia/commons/hl2.jpg",
+                        "https://upload.wikimedia.org/wikipedia/commons/hl3.jpg",
+                    ],
+                    "destination_name": "Hà Nội",
+                    "source_name": "osm",
+                    "source_id": "way/999888",
+                    "raw_data": {},
+                }
+            ),
+        ),
+        patch(
+            "app.llm.gemini._client.models.generate_content",
+            return_value=type(
+                "R",
+                (),
+                {
+                    "candidates": [
+                        type(
+                            "C",
+                            (),
+                            {
+                                "content": type(
+                                    "Cnt",
+                                    (),
+                                    {"parts": [type("P", (), {"text": "OK", "function_call": None})()]},
+                                )()
+                            },
+                        )()
+                    ]
+                },
+            )(),
+        ),
+    ):
+        res_hl = client.post(
+            "/chat",
+            json={
+                "message": "Cho tôi xem ảnh, giờ mở cửa và bảng giá",
+                "session_id": "s-be03-hl",
+                "place_id": hoa_lo_id,
+                "place_name": "Nhà tù Hỏa Lò",
+            },
+            headers=_headers(session_id="s-be03-hl"),
+        )
+        assert res_hl.status_code == 200
+        b_hl = res_hl.json()
+        assert b_hl["photo_status"] == "ok"
+        assert len(b_hl["photos"]) == 3
+        assert "3 ảnh đã xác minh" in b_hl["reply"]
+        assert "08:00-17:00" in b_hl["reply"]
+        assert "thiếu thông tin bảng giá" in b_hl["reply"]
+

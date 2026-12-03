@@ -120,6 +120,17 @@ export class BulkItineraryDto {
   @MaxLength(128)
   clientRequestId?: string;
 
+  @ApiPropertyOptional({
+    description: 'Cập nhật tổng ngân sách chuyến đi khi phương án Xem trước đổi ngân sách mục tiêu',
+    example: 3000000,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  totalBudget?: number | null;
+
   @ApiProperty({ description: 'Danh sách các ngày và hoạt động', type: [BulkItineraryDayDto] })
   @IsArray()
   @ArrayMinSize(1, { message: 'Danh sách ngày lịch trình không được để trống' })

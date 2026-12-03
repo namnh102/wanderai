@@ -1,6 +1,27 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import axios from 'axios';
+import { execSync } from 'child_process';
+
+function resolveRepoShortCommit(fallbackEnv?: string): string {
+  try {
+    const out = execSync('git rev-parse --short HEAD', {
+      cwd: __dirname,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 1500,
+    })
+      .toString('utf8')
+      .trim();
+    if (out) return out;
+  } catch {
+    // ignore and use env fallback
+  }
+  return fallbackEnv || 'staging-g1-g9-0212';
+}
+
+const RUNTIME_BACKEND_COMMIT = resolveRepoShortCommit(
+  process.env.BACKEND_GIT_COMMIT,
+);
 
 @ApiTags('Health')
 @Controller('health')
@@ -39,8 +60,10 @@ export class HealthController {
       service: 'gomate-nestjs-backend',
       aiService,
       releasePin: {
-        backendCommit: process.env.BACKEND_GIT_COMMIT || 'staging-g1-g9-0212',
-        aiServiceCommit: process.env.AI_GIT_COMMIT || 'staging-g1-g9-0212',
+        backendCommit: RUNTIME_BACKEND_COMMIT,
+        aiServiceCommit:
+          (typeof aiService.aiCommit === 'string' && aiService.aiCommit) ||
+          RUNTIME_BACKEND_COMMIT,
         compatibleMobileCommits: [
           '39a36ab (rc/4g-integration-candidate)',
           'fe7ee9b6 (PR #128)',

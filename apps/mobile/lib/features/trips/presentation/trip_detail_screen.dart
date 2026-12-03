@@ -892,8 +892,10 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     final totalCount = previewEntries.length + plan.days.length;
 
     final applyIdempotencyKey =
-        'c4_apply_${widget.tripId}_${DateTime.now().microsecondsSinceEpoch}';
+        ref.read(tripDetailProvider).generatedPlanApplyKey ??
+            'c4_apply_${widget.tripId}_${plan.requestId ?? DateTime.now().microsecondsSinceEpoch}';
     var isSubmittingApply = false;
+    String? inlineApplyError;
 
     showModalBottomSheet(
       context: context,
@@ -977,6 +979,46 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     },
                   ),
                 ),
+                if (inlineApplyError != null && inlineApplyError!.isNotEmpty)
+                  Container(
+                    key: const Key('ai_plan_preview_apply_error_banner'),
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.errorContainer,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppColors.error.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.wifi_off_rounded,
+                            size: 16,
+                            color: AppColors.error,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            inlineApplyError!,
+                            style: AppTypography.bodyS.copyWith(
+                              color: AppColors.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Container(
                   decoration: const BoxDecoration(
                     color: AppColors.surface,
@@ -1011,6 +1053,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                       if (isSubmittingApply) return;
                                       setModalState(() {
                                         isSubmittingApply = true;
+                                        inlineApplyError = null;
                                       });
                                       final success = await ref
                                           .read(tripDetailProvider.notifier)
@@ -1020,6 +1063,22 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                             replaceExisting: true,
                                             idempotencyKey: applyIdempotencyKey,
                                           );
+                                      if (!success) {
+                                        final err = ref
+                                                .read(tripDetailProvider)
+                                                .applyErrorMessage ??
+                                            ref
+                                                .read(tripDetailProvider)
+                                                .errorMessage ??
+                                            'Không thể lưu lịch trình. Vui lòng kiểm tra kết nối và thử lại.';
+                                        if (ctx.mounted) {
+                                          setModalState(() {
+                                            isSubmittingApply = false;
+                                            inlineApplyError = err;
+                                          });
+                                        }
+                                        return;
+                                      }
                                       if (ctx.mounted) {
                                         Navigator.pop(ctx);
                                       }
@@ -1027,48 +1086,23 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                         final safeBottom =
                                             MediaQuery.paddingOf(context)
                                                 .bottom;
-                                        if (success) {
-                                          ScaffoldMessenger.of(context)
-                                            ..removeCurrentSnackBar()
-                                            ..showSnackBar(
-                                              SnackBar(
-                                                behavior:
-                                                    SnackBarBehavior.floating,
-                                                margin: EdgeInsets.fromLTRB(
-                                                  16,
-                                                  0,
-                                                  16,
-                                                  16 + safeBottom,
-                                                ),
-                                                content: const Text(
-                                                  'Đã áp dụng lịch trình AI thành công!',
-                                                ),
+                                        ScaffoldMessenger.of(context)
+                                          ..removeCurrentSnackBar()
+                                          ..showSnackBar(
+                                            SnackBar(
+                                              behavior:
+                                                  SnackBarBehavior.floating,
+                                              margin: EdgeInsets.fromLTRB(
+                                                16,
+                                                0,
+                                                16,
+                                                16 + safeBottom,
                                               ),
-                                            );
-                                        } else {
-                                          final err = ref
-                                                  .read(tripDetailProvider)
-                                                  .errorMessage ??
-                                              'Lỗi khi lưu lịch trình';
-                                          ScaffoldMessenger.of(context)
-                                            ..removeCurrentSnackBar()
-                                            ..showSnackBar(
-                                              SnackBar(
-                                                key: const Key(
-                                                  'trip_itinerary_error_snackbar',
-                                                ),
-                                                behavior:
-                                                    SnackBarBehavior.floating,
-                                                margin: EdgeInsets.fromLTRB(
-                                                  16,
-                                                  0,
-                                                  16,
-                                                  16 + safeBottom,
-                                                ),
-                                                content: Text(err),
+                                              content: const Text(
+                                                'Đã áp dụng lịch trình AI thành công!',
                                               ),
-                                            );
-                                        }
+                                            ),
+                                          );
                                       }
                                     },
                             ),
@@ -1735,6 +1769,62 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                         ),
                                         onPressed: _handleGenerateAiPlan,
                                         child: const Text('Yêu cầu mới'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ] else if (state.generatedPlan != null) ...[
+                            Container(
+                              key: const Key('trip_unsaved_preview_banner'),
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: cs.surface,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: cs.primary.withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Bạn đang có phương án ${state.generatedPlan!.totalDays} ngày chưa lưu vào chuyến đi.',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: cs.onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: AppButton(
+                                          key: const Key(
+                                            'trip_reopen_unsaved_preview_button',
+                                          ),
+                                          text: 'Mở lại bản xem trước',
+                                          variant: AppButtonVariant.ai,
+                                          onPressed: () =>
+                                              _showAiPlanPreviewModal(
+                                            state.generatedPlan!,
+                                            wandyHandoff: _activeWandyHandoff,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          minimumSize: const Size(0, 48),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                          ),
+                                        ),
+                                        onPressed: _handleGenerateAiPlan,
+                                        child: const Text('Lập mới'),
                                       ),
                                     ],
                                   ),

@@ -20,7 +20,9 @@ from app.services.lo1_poi_provenance import (
     _fold_vi,
     build_active_place_grounding,
     build_verified_poi_fallback_reply,
+    detect_poi_non_media_aspects,
     enforce_poi_grounding_guardrails,
+    format_multi_aspect_poi_media_reply,
     is_alternative_places_query,
     resolve_target_place_selection,
 )
@@ -295,12 +297,29 @@ def extract_planning_request_context(message: str, reply: str = "") -> tuple[boo
             time_start = f"{sh:02d}:{sm:02d}"
             time_end = f"{eh:02d}:{em:02d}"
 
-    # 3. Total budget in VND (e.g., "500.000 đồng", "500k", "1.5 triệu")
+    # 3. Total budget in VND (WANDY-BE-02 Unicode-safe boundaries: never matches "1 trẻ em", "1 tre em", or "bé cao 1m2")
     total_budget: Optional[int] = None
-    m_trieu = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)\b", lower)
-    m_vnd = re.search(r"(\d{1,3}(?:[.,]\d{3})+|\d{5,9})\s*(?:đồng|vnd|vnđ|đ)\b", lower)
-    m_k = re.search(r"\b(\d{2,5})\s*k\b", lower)
-    if m_trieu:
+    m_trieu_compound = re.search(
+        r"(?<![\w.,/])(\d{1,4})\s*(?:triệu|trieu|tr)\s*(\d{1,2})(?![\w])",
+        lower,
+    )
+    m_trieu = re.search(
+        r"(?<![\w.,/])(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:triệu|trieu|tr)(?![\w])",
+        lower,
+    )
+    m_vnd = re.search(
+        r"(?<![\w.,/])(\d{1,3}(?:[.,]\d{3})+|\d{5,9})\s*(?:đồng|dong|vnd|vnđ|đ)(?![\w])(?![\s/]*(?:lượt|luot|người|nguoi|vé|ve|khách|khach))",
+        lower,
+    )
+    m_k = re.search(
+        r"(?<![\w.,/])(\d{2,5})\s*(?:nghìn|nghin|ngàn|ngan|k)(?![\w])(?![\s/]*(?:lượt|luot|người|nguoi|vé|ve|khách|khach))",
+        lower,
+    )
+    if m_trieu_compound:
+        whole = int(m_trieu_compound.group(1))
+        frac_str = m_trieu_compound.group(2)
+        total_budget = int(round((whole + int(frac_str) / (10 ** len(frac_str))) * 1_000_000))
+    elif m_trieu:
         total_budget = int(round(float(m_trieu.group(1).replace(",", ".")) * 1_000_000))
     elif m_vnd:
         digits = re.sub(r"[^\d]", "", m_vnd.group(1))
@@ -768,11 +787,21 @@ async def chat(
         response_photo_place_id = photo_tool_result.get("place_id")
         response_photo_place_name = photo_tool_result.get("place_name")
 
+    non_media_aspects = detect_poi_non_media_aspects(request.message)
+    has_non_media_aspect = any(non_media_aspects.values())
+
     response_videos: List[VideoRecommendationItem] = []
     response_video_trace: Optional[VideoSearchTrace] = None
     if video_tool_result is not None:
         video_reply_text = format_poi_video_reply(video_tool_result)
-        if photo_tool_result is not None:
+        if has_non_media_aspect and place_dossier is not None:
+            reply = format_multi_aspect_poi_media_reply(
+                request.message,
+                place_dossier,
+                photo_result=photo_tool_result,
+                video_reply_text=video_reply_text,
+            )
+        elif photo_tool_result is not None:
             reply = format_combined_photo_and_video_reply(
                 photo_tool_result, video_reply_text
             )
@@ -799,7 +828,14 @@ async def chat(
             json.dumps(response_video_trace.model_dump(), ensure_ascii=False),
         )
     elif photo_tool_result is not None:
-        reply = format_poi_photo_reply(photo_tool_result)
+        if has_non_media_aspect and place_dossier is not None:
+            reply = format_multi_aspect_poi_media_reply(
+                request.message,
+                place_dossier,
+                photo_result=photo_tool_result,
+            )
+        else:
+            reply = format_poi_photo_reply(photo_tool_result)
 
     raw_tool_calls = result.get("tool_calls", [])
 
