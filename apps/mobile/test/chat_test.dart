@@ -170,6 +170,8 @@ void main() {
       final state = container.read(chatProvider);
       expect(state.hasError, false);
       expect(state.status, ChatStatus.success);
+      expect(state.messages.length, 2);
+      expect(state.messages.where((m) => m.isUser).length, 1);
       expect(state.messages.any((m) => m.content == 'Tra loi thanh cong sau khi thu lai!'), true);
     });
 
@@ -283,7 +285,10 @@ void main() {
 
       final state = container.read(chatProvider);
       expect(state.hasError, true);
-      expect(state.errorMessage, contains('429'));
+      expect(state.errorKind, WandyErrorKind.rateLimited);
+      expect(state.errorMessage, contains('Câu hỏi đã được giữ lại'));
+      expect(state.errorMessage, isNot(contains('429')));
+      expect(notifier.recentSupportLogs.last.statusCode, 429);
       expect(state.messages.length, 1);
       expect(state.messages.single.isUser, true);
     });

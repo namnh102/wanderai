@@ -196,26 +196,46 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
-  String? _lastAutoPrefilledPrompt;
 
   @override
   void initState() {
     super.initState();
+    final initialDraft = ref.read(chatProvider).currentDraft;
+    if (initialDraft.isNotEmpty) {
+      _syncControllerText(initialDraft);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _applyPendingPrompt();
     });
   }
 
+  void _syncControllerText(String nextText) {
+    if (_textController.text == nextText) return;
+    _textController.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: nextText.length),
+    );
+  }
+
   void _applyPendingPrompt() {
     if (!mounted) return;
+    final modalRoute = ModalRoute.of(context);
+    if (modalRoute != null && !modalRoute.isCurrent) {
+      return;
+    }
     final pending = ref.read(pendingChatPromptProvider);
     if (pending != null && pending.trim().isNotEmpty) {
-      _lastAutoPrefilledPrompt = pending;
-      _textController.text = pending;
-      _textController.selection = TextSelection.fromPosition(
-        TextPosition(offset: _textController.text.length),
-      );
       ref.read(pendingChatPromptProvider.notifier).state = null;
+      final chatState = ref.read(chatProvider);
+      if (chatState.currentDraft.trim().isEmpty ||
+          chatState.isCurrentDraftAutoPrefilled) {
+        ref
+            .read(chatProvider.notifier)
+            .updateDraftForActiveScope(pending, isAutoPrefilled: true);
+        _syncControllerText(pending);
+      } else {
+        _syncControllerText(chatState.currentDraft);
+      }
     }
   }
 
@@ -242,6 +262,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   Future<void> _handleSend() async {
+    if (ref.read(chatProvider).isLoading) return;
     final text = _textController.text.trim();
     if (text.isEmpty) return;
 
@@ -256,14 +277,22 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final chatState = ref.watch(chatProvider);
     final cs = Theme.of(context).colorScheme;
 
-    // Listen to changes to scroll down when messages arrive
+    // Sync per-scope drafts and scroll down when visible messages change
     ref.listen<ChatState>(chatProvider, (prev, next) {
-      if (prev?.messages.length != next.messages.length) {
+      if (prev?.activeScopeKey != next.activeScopeKey) {
+        _syncControllerText(next.currentDraft);
+      } else if (next.currentDraft.isEmpty &&
+          prev != null &&
+          prev.currentDraft.isNotEmpty &&
+          _textController.text == prev.currentDraft) {
+        _textController.clear();
+      }
+      if (prev?.visibleMessages.length != next.visibleMessages.length) {
         _scrollToBottom();
       }
     });
 
-    // Consume quick-action prompt handoff from Home / Discover when /ai is already mounted in ShellRoute
+    // Consume quick-action prompt handoff from Home / Discover when foregrounded
     ref.listen<String?>(pendingChatPromptProvider, (prev, next) {
       if (next != null && next.trim().isNotEmpty) {
         _applyPendingPrompt();
@@ -364,18 +393,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             ],
           ),
           actions: [
-            if (chatState.messages.isNotEmpty)
+            if (chatState.visibleMessages.isNotEmpty)
               IconButton(
                 key: const Key('ai_chat_clear_conversation_button'),
                 icon: const Icon(Icons.delete_outline),
                 tooltip: 'Xóa cuộc trò chuyện',
                 color: AppColors.textSecondary,
                 onPressed: () {
-                  if (_lastAutoPrefilledPrompt != null &&
-                      _textController.text == _lastAutoPrefilledPrompt) {
-                    _textController.clear();
-                  }
-                  _lastAutoPrefilledPrompt = null;
+                  _textController.clear();
                   ref
                       .read(chatProvider.notifier)
                       .clearConversation(preserveActivePlace: true);
@@ -545,7 +570,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 // Message List or Empty State
                 Expanded(
                   key: const Key('ai_chat_conversation_viewport'),
-                  child: chatState.messages.isEmpty
+                  child: chatState.visibleMessages.isEmpty
                       ? _buildEmptyState(isKeyboardOpen: isKeyboardOpen)
                       : _buildMessageList(chatState, cs),
                 ),
@@ -683,6 +708,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
       shape: const RoundedRectangleBorder(borderRadius: AppRadius.pillRadius),
       onPressed: () {
+        if (ref.read(chatProvider).isLoading) return;
         _textController.text = text;
         _handleSend();
       },
@@ -690,7 +716,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   Widget _buildMessageList(ChatState chatState, ColorScheme cs) {
-    final itemCount = chatState.messages.length + (chatState.isLoading ? 1 : 0);
+    final visible = chatState.visibleMessages;
+    final itemCount = visible.length + (chatState.isLoading ? 1 : 0);
 
     return ListView.builder(
       controller: _scrollController,
@@ -700,11 +727,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       ),
       itemCount: itemCount,
       itemBuilder: (context, index) {
-        if (index == chatState.messages.length && chatState.isLoading) {
+        if (index == visible.length && chatState.isLoading) {
           return _buildLoadingBubble(cs);
         }
 
-        final message = chatState.messages[index];
+        final message = visible[index];
         return _buildMessageBubble(message, chatState, cs);
       },
     );
@@ -2236,7 +2263,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   Widget _buildErrorBanner(ChatState chatState, ColorScheme cs) {
+    final isSessionExpired =
+        chatState.errorKind == WandyErrorKind.sessionExpired;
     return Container(
+      key: const Key('ai_chat_error_banner'),
       margin: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: 4,
@@ -2255,26 +2285,52 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
-              chatState.errorMessage ?? 'Lỗi không xác định',
+              chatState.errorMessage ?? 'Chưa thể gửi câu hỏi lúc này.',
+              key: const Key('ai_chat_error_text'),
               style: AppTypography.bodyS.copyWith(color: AppColors.error),
             ),
           ),
-          TextButton(
-            onPressed: () => ref.read(chatProvider.notifier).retryLastMessage(),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: const Text(
-              'Thử lại',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: AppColors.error,
+          if (isSessionExpired)
+            TextButton(
+              key: const Key('ai_chat_relogin_button'),
+              onPressed: () {
+                GoRouter.maybeOf(context)?.go('/login');
+              },
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text(
+                'Đăng nhập lại',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.error,
+                ),
+              ),
+            )
+          else if (chatState.lastFailedMessage != null &&
+              chatState.lastFailedMessage!.isNotEmpty)
+            TextButton(
+              key: const Key('ai_chat_retry_button'),
+              onPressed: chatState.isLoading
+                  ? null
+                  : () => ref.read(chatProvider.notifier).retryLastMessage(),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text(
+                'Thử lại',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.error,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -2308,6 +2364,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   controller: _textController,
                   focusNode: _focusNode,
                   textInputAction: TextInputAction.send,
+                  onChanged: (nextValue) {
+                    ref
+                        .read(chatProvider.notifier)
+                        .updateDraftForActiveScope(
+                          nextValue,
+                          isAutoPrefilled: false,
+                        );
+                  },
                   onSubmitted: (_) => _handleSend(),
                   decoration: InputDecoration(
                     hintText: 'Hỏi Wandy về du lịch Việt Nam...',
@@ -2324,8 +2388,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                               color: AppColors.textSecondary,
                             ),
                             onPressed: () {
-                              _lastAutoPrefilledPrompt = null;
                               _textController.clear();
+                              ref
+                                  .read(chatProvider.notifier)
+                                  .updateDraftForActiveScope(
+                                    '',
+                                    isAutoPrefilled: false,
+                                  );
                               _focusNode.requestFocus();
                             },
                           )

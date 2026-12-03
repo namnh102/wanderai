@@ -442,9 +442,11 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
         final prompt = dest != null && dest.isNotEmpty
             ? 'Gợi ý thông tin và lịch trình ghé thăm ${place.name} tại $dest.'
             : 'Gợi ý thông tin và lịch trình ghé thăm ${place.name}.';
-        ref
-            .read(chatProvider.notifier)
-            .selectPlaceForChat(place.id, placeName: place.name);
+        ref.read(chatProvider.notifier).selectPlaceForChat(
+              place.id,
+              placeName: place.name,
+              suggestedPrompt: prompt,
+            );
         ref.read(pendingChatPromptProvider.notifier).state = prompt;
         final router = GoRouter.maybeOf(context);
         if (router != null &&

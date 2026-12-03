@@ -6,7 +6,10 @@ remains byte-identical to develop while /chat uses fail-closed provider & sessio
 import asyncio
 from dataclasses import dataclass, field
 import json
+import logging
+import math
 import os
+import re
 import threading
 import time
 from typing import Any, Callable, List, Optional
@@ -16,6 +19,8 @@ from google.genai import types
 from app.config import settings
 from app.llm import gemini as _legacy_gemini
 from app.prompts.system_prompt import SYSTEM_PROMPT
+
+logger = logging.getLogger("wanderai.chat_llm")
 
 # Architectural note: In-memory session storage is single-process only.
 SESSION_STORAGE_LIMITATION = (
@@ -33,11 +38,48 @@ class SessionOwnershipError(Exception):
 class LLMProviderError(Exception):
     """Typed fail-closed upstream LLM provider error."""
 
-    def __init__(self, status_code: int, error_code: str, detail: str):
+    def __init__(
+        self,
+        status_code: int,
+        error_code: str,
+        detail: str,
+        retry_after_seconds: Optional[int] = None,
+    ):
         super().__init__(detail)
         self.status_code = status_code
         self.error_code = error_code
         self.detail = detail
+        self.retry_after_seconds = retry_after_seconds
+
+    def to_structured_detail(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "errorCode": self.error_code,
+            "message": self.detail,
+        }
+        if self.retry_after_seconds is not None and self.retry_after_seconds > 0:
+            payload["retryAfterSeconds"] = self.retry_after_seconds
+        return payload
+
+
+_RETRY_DELAY_RE = re.compile(
+    r"(?:retrydelay['\"]?\s*:\s*['\"]?|retry\s+in\s+|retry-after['\"]?\s*:\s*['\"]?)(\d+(?:\.\d+)?)\s*s?\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_retry_after_seconds(exc: Exception) -> Optional[int]:
+    """Extract upstream retry delay ONLY when explicitly supplied by the provider."""
+    raw = str(exc) or ""
+    match = _RETRY_DELAY_RE.search(raw)
+    if not match:
+        return None
+    try:
+        secs = int(math.ceil(float(match.group(1))))
+        if 1 <= secs <= 3600:
+            return secs
+    except (ValueError, TypeError):
+        return None
+    return None
 
 
 @dataclass
@@ -422,6 +464,11 @@ class GeminiProvider:
                 if model_name.startswith("gemini-3")
                 else None
             )
+            per_call_timeout_s = float(os.getenv("CHAT_LLM_ATTEMPT_TIMEOUT_S", "22.0"))
+            raw_max_attempts = int(os.getenv("CHAT_LLM_MAX_ATTEMPTS", "2"))
+            bounded_max_attempts = (
+                1 if os.getenv("PYTEST_CURRENT_TEST") else max(1, min(2, raw_max_attempts))
+            )
             config = types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
                 temperature=0.7,
@@ -431,6 +478,10 @@ class GeminiProvider:
                     disable=True
                 ),
                 thinking_config=thinking_cfg,
+                http_options=types.HttpOptions(
+                    timeout=max(5000, int(per_call_timeout_s * 1000)),
+                    retry_options=types.HttpRetryOptions(attempts=1),
+                ),
             )
 
             user_turn = types.Content(role="user", parts=[types.Part(text=message)])
@@ -440,9 +491,8 @@ class GeminiProvider:
             response = None
 
             for _iteration in range(5):
-                max_attempts = 1 if os.getenv("PYTEST_CURRENT_TEST") else 3
-                per_call_timeout_s = float(os.getenv("CHAT_LLM_ATTEMPT_TIMEOUT_S", "28.0"))
-                for _attempt in range(max_attempts):
+                for _attempt in range(bounded_max_attempts):
+                    t_attempt = time.perf_counter()
                     try:
                         response = await asyncio.wait_for(
                             asyncio.get_event_loop().run_in_executor(
@@ -455,17 +505,40 @@ class GeminiProvider:
                             ),
                             timeout=per_call_timeout_s,
                         )
+                        dur_ms = round((time.perf_counter() - t_attempt) * 1000, 2)
+                        logger.info(
+                            "[WANDY_LLM_ATTEMPT] session_id=%s model=%s iter=%d attempt=%d/%d status=ok duration_ms=%.2f",
+                            session_id,
+                            model_name,
+                            _iteration + 1,
+                            _attempt + 1,
+                            bounded_max_attempts,
+                            dur_ms,
+                        )
                         break
                     except Exception as call_exc:
+                        dur_ms = round((time.perf_counter() - t_attempt) * 1000, 2)
                         up_msg = str(call_exc).upper()
-                        is_transient = (
-                            isinstance(call_exc, asyncio.TimeoutError)
-                            or "503" in up_msg
-                            or "UNAVAILABLE" in up_msg
-                            or "DEADLINE_EXCEEDED" in up_msg
+                        is_transient_overload = (
+                            ("503" in up_msg or "UNAVAILABLE" in up_msg)
+                            and "429" not in up_msg
+                            and "RESOURCE_EXHAUSTED" not in up_msg
+                            and "NOT_FOUND" not in up_msg
+                            and "404" not in up_msg
                         )
-                        if is_transient and (_attempt + 1) < max_attempts:
-                            await asyncio.sleep(2.0 * (_attempt + 1))
+                        logger.warning(
+                            "[WANDY_LLM_ATTEMPT] session_id=%s model=%s iter=%d attempt=%d/%d status=err exc_type=%s duration_ms=%.2f will_retry=%s",
+                            session_id,
+                            model_name,
+                            _iteration + 1,
+                            _attempt + 1,
+                            bounded_max_attempts,
+                            type(call_exc).__name__,
+                            dur_ms,
+                            is_transient_overload and (_attempt + 1) < bounded_max_attempts,
+                        )
+                        if is_transient_overload and (_attempt + 1) < bounded_max_attempts:
+                            await asyncio.sleep(1.5)
                             continue
                         raise
 
@@ -568,23 +641,48 @@ class GeminiProvider:
         except Exception as e:
             self._cleanup_uncommitted_new_revision(session_id, start_revision)
             msg = str(e).upper()
+            retry_after = _extract_retry_after_seconds(e)
             if "RESOURCE_EXHAUSTED" in msg or "429" in msg or "QUOTA" in msg:
+                detail_msg = (
+                    f"Hệ thống AI đang quá tải yêu cầu (429). Vui lòng thử lại sau khoảng {retry_after} giây."
+                    if retry_after
+                    else "Hệ thống AI đang quá tải yêu cầu (429). Vui lòng đợi một lát rồi thử lại."
+                )
                 raise LLMProviderError(
                     status_code=429,
-                    error_code="RATE_LIMITED",
-                    detail="Hệ thống AI đang quá tải yêu cầu (429). Vui lòng đợi một lát rồi thử lại.",
+                    error_code="PROVIDER_RATE_LIMITED",
+                    detail=detail_msg,
+                    retry_after_seconds=retry_after,
                 ) from e
             if (
-                "503" in msg
-                or "UNAVAILABLE" in msg
+                "NOT_FOUND" in msg
+                or "404" in msg
+                or "NO LONGER AVAILABLE" in msg
+                or "IS NOT SUPPORTED FOR GENERATECONTENT" in msg
+            ):
+                raise LLMProviderError(
+                    status_code=502,
+                    error_code="MODEL_CONFIG_INVALID",
+                    detail="Cấu hình mô hình AI hiện không hợp lệ hoặc không còn được hỗ trợ trên nhà cung cấp.",
+                ) from e
+            if (
+                isinstance(e, (TimeoutError, asyncio.TimeoutError))
                 or "DEADLINE_EXCEEDED" in msg
+                or "504" in msg
                 or "TIMEOUT" in msg
-                or isinstance(e, TimeoutError)
+                or "TIMED OUT" in msg
             ):
                 raise LLMProviderError(
                     status_code=503,
-                    error_code="PROVIDER_UNAVAILABLE",
-                    detail="Dịch vụ AI tạm thời không khả dụng (503). Vui lòng thử lại sau.",
+                    error_code="PROVIDER_TIMEOUT",
+                    detail="Mô hình AI phản hồi quá thời gian chờ. Câu hỏi của bạn đã được giữ lại để thử lại.",
+                ) from e
+            if "503" in msg or "UNAVAILABLE" in msg:
+                raise LLMProviderError(
+                    status_code=503,
+                    error_code="PROVIDER_OVERLOADED",
+                    detail="Mô hình AI đang có lượng truy cập cao tạm thời (503). Vui lòng thử lại sau ít giây.",
+                    retry_after_seconds=retry_after,
                 ) from e
             raise LLMProviderError(
                 status_code=502,

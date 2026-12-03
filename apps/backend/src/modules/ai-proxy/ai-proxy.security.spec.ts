@@ -207,4 +207,79 @@ describe('AI Proxy Security & Fail-Closed Contract (PROD-AI-RAG-04)', () => {
       });
     });
   });
+
+  describe('Structured errorCode & Retry-After propagation (Wandy busy fix)', () => {
+    it('maps ECONNREFUSED on AI_SERVICE_URL to 503 AI_SERVICE_UNREACHABLE', async () => {
+      const connErr = {
+        isAxiosError: true,
+        code: 'ECONNREFUSED',
+        message: 'connect ECONNREFUSED 127.0.0.1:8035',
+      };
+      mockedAxios.isAxiosError.mockReturnValue(true);
+      mockedAxios.post.mockRejectedValueOnce(connErr);
+
+      try {
+        await service.chat('Xin chào', 's1', 'user-alice');
+        fail('Expected HttpException');
+      } catch (err) {
+        const httpErr = err as HttpException;
+        expect(httpErr.getStatus()).toBe(503);
+        expect(httpErr.getResponse()).toMatchObject({
+          errorCode: 'AI_SERVICE_UNREACHABLE',
+        });
+      }
+    });
+
+    it('maps ETIMEDOUT on AI_SERVICE_URL to 504 AI_PROXY_TIMEOUT', async () => {
+      const timeoutErr = {
+        isAxiosError: true,
+        code: 'ETIMEDOUT',
+        message: 'timeout of 50000ms exceeded',
+      };
+      mockedAxios.isAxiosError.mockReturnValue(true);
+      mockedAxios.post.mockRejectedValueOnce(timeoutErr);
+
+      try {
+        await service.chat('Xin chào', 's1', 'user-alice');
+        fail('Expected HttpException');
+      } catch (err) {
+        const httpErr = err as HttpException;
+        expect(httpErr.getStatus()).toBe(504);
+        expect(httpErr.getResponse()).toMatchObject({
+          errorCode: 'AI_PROXY_TIMEOUT',
+        });
+      }
+    });
+
+    it('propagates structured detail { errorCode, message, retryAfterSeconds } from FastAPI', async () => {
+      const axiosErr = {
+        isAxiosError: true,
+        response: {
+          status: 429,
+          headers: { 'retry-after': '42' },
+          data: {
+            detail: {
+              errorCode: 'PROVIDER_RATE_LIMITED',
+              message: 'Hệ thống AI đang quá tải yêu cầu (429).',
+              retryAfterSeconds: 42,
+            },
+          },
+        },
+      };
+      mockedAxios.isAxiosError.mockReturnValue(true);
+      mockedAxios.post.mockRejectedValueOnce(axiosErr);
+
+      try {
+        await service.chat('Xin chào', 's1', 'user-alice');
+        fail('Expected HttpException');
+      } catch (err) {
+        const httpErr = err as HttpException;
+        expect(httpErr.getStatus()).toBe(429);
+        expect(httpErr.getResponse()).toMatchObject({
+          errorCode: 'PROVIDER_RATE_LIMITED',
+          retryAfterSeconds: 42,
+        });
+      }
+    });
+  });
 });

@@ -1,17 +1,43 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import axios from 'axios';
 
 @ApiTags('Health')
 @Controller('health')
 export class HealthController {
   @Get()
   @ApiOperation({ summary: 'Check API health status and pinned runtime version' })
-  check() {
+  async check() {
+    const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').trim();
+    let aiService: Record<string, unknown> = {
+      reachable: false,
+      status: 'unreachable',
+      errorCode: 'AI_SERVICE_UNREACHABLE',
+    };
+    try {
+      const aiRes = await axios.get(`${aiServiceUrl}/health`, { timeout: 1500 });
+      const aiPin = aiRes.data?.release_pin ?? {};
+      aiService = {
+        reachable: aiRes.status === 200,
+        status: aiRes.data?.status ?? 'ok',
+        chatModel: aiPin.chat_model ?? null,
+        plannerModel: aiPin.planner_model ?? null,
+        aiCommit: aiPin.ai_commit ?? null,
+      };
+    } catch {
+      aiService = {
+        reachable: false,
+        status: 'unreachable',
+        errorCode: 'AI_SERVICE_UNREACHABLE',
+      };
+    }
+
     return {
       status: 'ok',
       timestamp: new Date().toISOString(),
       version: '1.0.0',
       service: 'gomate-nestjs-backend',
+      aiService,
       releasePin: {
         backendCommit: process.env.BACKEND_GIT_COMMIT || 'staging-g1-g9-0212',
         aiServiceCommit: process.env.AI_GIT_COMMIT || 'staging-g1-g9-0212',

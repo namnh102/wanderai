@@ -1,5 +1,5 @@
-import { createHmac } from 'crypto';
-import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
+import { createHmac, randomUUID } from 'crypto';
+import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { AiProxyService, formatUpstreamDetail } from './ai-proxy.service';
@@ -154,6 +154,7 @@ export function createInternalServiceAssertion(
  */
 @Injectable()
 export class AiChatProxyService extends AiProxyService {
+  private readonly logger = new Logger(AiChatProxyService.name);
   private readonly internalConfigService: ConfigService;
   private readonly internalAiServiceUrl: string;
 
@@ -196,7 +197,10 @@ export class AiChatProxyService extends AiProxyService {
       });
     } catch {
       throw new HttpException(
-        'Dịch vụ AI chưa được cấu hình khóa xác thực nội bộ.',
+        {
+          message: 'Dịch vụ AI chưa được cấu hình khóa xác thực nội bộ.',
+          errorCode: 'AI_INTERNAL_AUTH_MISCONFIGURED',
+        },
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
@@ -213,6 +217,8 @@ export class AiChatProxyService extends AiProxyService {
     placeId?: string,
     placeName?: string,
   ) {
+    const requestId = randomUUID();
+    const startedAt = Date.now();
     const normalizedSessionId =
       typeof sessionId === 'string' && sessionId.trim().length > 0
         ? sessionId.trim()
@@ -226,17 +232,20 @@ export class AiChatProxyService extends AiProxyService {
         ? placeName.trim()
         : undefined;
     const rawTimeout = Number(
-      this.internalConfigService.get('AI_CHAT_TIMEOUT_MS', '90000'),
+      this.internalConfigService.get('AI_CHAT_TIMEOUT_MS', '50000'),
     );
     const chatTimeoutMs =
-      Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 90000;
+      Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 50000;
     const ttlSeconds = Math.max(120, Math.ceil(chatTimeoutMs / 1000) + 30);
-    const headers = this.buildSignedInternalHeaders(
-      userId ?? '',
-      'POST:/chat',
-      normalizedSessionId,
-      ttlSeconds,
-    );
+    const headers = {
+      ...this.buildSignedInternalHeaders(
+        userId ?? '',
+        'POST:/chat',
+        normalizedSessionId,
+        ttlSeconds,
+      ),
+      'X-Request-Id': requestId,
+    };
 
     try {
       const response = await axios.post(
@@ -254,30 +263,96 @@ export class AiChatProxyService extends AiProxyService {
         },
       );
 
+      const durationMs = Date.now() - startedAt;
+      const fallbackMode =
+        response.headers?.['x-wandy-fallback-mode'] ?? 'none';
+      this.logger.log(
+        `[AI_CHAT_PROXY_TRACE] requestId=${requestId} sessionId=${normalizedSessionId ?? 'new'} placeId=${normalizedPlaceId ?? 'none'} status=${response.status} fallback=${fallbackMode} durationMs=${durationMs}`,
+      );
       return response.data;
     } catch (error) {
+      const durationMs = Date.now() - startedAt;
       if (axios.isAxiosError(error) && error.response) {
+        const status = error.response.status;
         const rawDetail =
           error.response.data?.detail ?? error.response.data?.message;
+
+        if (typeof rawDetail === 'object' && rawDetail !== null) {
+          const detailObj = rawDetail as Record<string, unknown>;
+          const errorCode =
+            typeof detailObj.errorCode === 'string' &&
+            detailObj.errorCode.trim().length > 0
+              ? detailObj.errorCode.trim()
+              : status === 429
+                ? 'PROVIDER_RATE_LIMITED'
+                : status === 503
+                  ? 'PROVIDER_OVERLOADED'
+                  : 'PROVIDER_ERROR';
+          const formattedMsg = formatUpstreamDetail(
+            detailObj.message ?? rawDetail,
+            'Dịch vụ AI gặp sự cố khi xử lý tin nhắn.',
+          );
+          const retryHeader = error.response.headers?.['retry-after'];
+          const parsedHeaderRetry = retryHeader ? Number(retryHeader) : NaN;
+          const retryAfterSeconds =
+            typeof detailObj.retryAfterSeconds === 'number' &&
+            detailObj.retryAfterSeconds > 0
+              ? Math.ceil(detailObj.retryAfterSeconds)
+              : Number.isFinite(parsedHeaderRetry) && parsedHeaderRetry > 0
+                ? Math.ceil(parsedHeaderRetry)
+                : undefined;
+
+          this.logger.warn(
+            `[AI_CHAT_PROXY_TRACE] requestId=${requestId} sessionId=${normalizedSessionId ?? 'new'} placeId=${normalizedPlaceId ?? 'none'} layer=ai-service status=${status} errorCode=${errorCode} retryAfter=${retryAfterSeconds ?? 'none'} durationMs=${durationMs}`,
+          );
+          throw new HttpException(
+            {
+              message: formattedMsg,
+              errorCode,
+              ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+              requestId,
+            },
+            status,
+          );
+        }
+
+        this.logger.warn(
+          `[AI_CHAT_PROXY_TRACE] requestId=${requestId} sessionId=${normalizedSessionId ?? 'new'} placeId=${normalizedPlaceId ?? 'none'} layer=ai-service status=${status} durationMs=${durationMs}`,
+        );
         throw new HttpException(
           formatUpstreamDetail(
             rawDetail,
             'Dịch vụ AI gặp sự cố khi xử lý tin nhắn.',
           ),
-          error.response.status,
+          status,
         );
       }
       if (
         axios.isAxiosError(error) &&
         (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')
       ) {
+        this.logger.error(
+          `[AI_CHAT_PROXY_TRACE] requestId=${requestId} sessionId=${normalizedSessionId ?? 'new'} layer=backend->ai-service status=504 errorCode=AI_PROXY_TIMEOUT durationMs=${durationMs}`,
+        );
         throw new HttpException(
-          'AI phản hồi quá thời gian chờ. Vui lòng thử lại.',
+          {
+            message: 'AI phản hồi quá thời gian chờ. Vui lòng thử lại.',
+            errorCode: 'AI_PROXY_TIMEOUT',
+            requestId,
+          },
           HttpStatus.GATEWAY_TIMEOUT,
         );
       }
+      this.logger.error(
+        `[AI_CHAT_PROXY_TRACE] requestId=${requestId} sessionId=${normalizedSessionId ?? 'new'} layer=backend->ai-service status=503 errorCode=AI_SERVICE_UNREACHABLE code=${axios.isAxiosError(error) ? error.code : 'UNKNOWN'} durationMs=${durationMs}`,
+      );
       throw new HttpException(
-        'AI Service không phản hồi. Vui lòng thử lại.',
+        {
+          message:
+            'Dịch vụ trợ lý AI nội bộ không phản hồi. Vui lòng thử lại sau ít giây.',
+          errorCode: 'AI_SERVICE_UNREACHABLE',
+          requestId,
+        },
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }

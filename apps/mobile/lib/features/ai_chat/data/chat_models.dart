@@ -642,6 +642,9 @@ class ChatMessage {
   final String? photoStatus;
   final String? photoPlaceId;
   final String? photoPlaceName;
+  final String? contextPlaceId;
+  final String? contextPlaceName;
+  final String? scopeKey;
   final List<WandyPlaceCandidate> placeCandidates;
   final bool isLoadingPhotos;
 
@@ -662,6 +665,9 @@ class ChatMessage {
     this.photoStatus,
     this.photoPlaceId,
     this.photoPlaceName,
+    this.contextPlaceId,
+    this.contextPlaceName,
+    this.scopeKey,
     this.placeCandidates = const [],
     this.isLoadingPhotos = false,
   });
@@ -686,6 +692,9 @@ class ChatMessage {
     String? photoStatus,
     String? photoPlaceId,
     String? photoPlaceName,
+    String? contextPlaceId,
+    String? contextPlaceName,
+    String? scopeKey,
     List<WandyPlaceCandidate>? placeCandidates,
     bool? isLoadingPhotos,
   }) {
@@ -706,6 +715,9 @@ class ChatMessage {
       photoStatus: photoStatus ?? this.photoStatus,
       photoPlaceId: photoPlaceId ?? this.photoPlaceId,
       photoPlaceName: photoPlaceName ?? this.photoPlaceName,
+      contextPlaceId: contextPlaceId ?? this.contextPlaceId,
+      contextPlaceName: contextPlaceName ?? this.contextPlaceName,
+      scopeKey: scopeKey ?? this.scopeKey,
       placeCandidates: placeCandidates ?? this.placeCandidates,
       isLoadingPhotos: isLoadingPhotos ?? this.isLoadingPhotos,
     );

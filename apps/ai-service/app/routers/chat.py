@@ -4,19 +4,22 @@ import json
 import logging
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional
 import uuid
 
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 
 from app.security.internal_auth import InternalPrincipal, require_internal_principal
 from app.services.chat_llm import LLMProviderError, SessionOwnershipError, gemini_provider
 from app.services.lo1_poi_provenance import (
+    CURATED_LO1_POI_PROVENANCE,
     _fold_vi,
     build_active_place_grounding,
+    build_verified_poi_fallback_reply,
     enforce_poi_grounding_guardrails,
     is_alternative_places_query,
     resolve_target_place_selection,
@@ -398,9 +401,15 @@ def build_grounded_message(message: str, context: str) -> str:
 @router.post("", response_model=ChatResponse)
 async def chat(
     request: ChatRequest,
+    raw_request: Request,
+    response: Response,
     principal: InternalPrincipal = Depends(require_internal_principal),
 ):
     """Chat voi AI Wandy — yeu cau xac thuc noi bo, fail-closed khi RAG/LLM loi."""
+    t_req_start = time.perf_counter()
+    trace_id = (raw_request.headers.get("X-Request-Id") or "").strip() or str(uuid.uuid4())
+    response.headers["X-Wandy-Trace-Id"] = trace_id
+
     if request.user_id is not None and request.user_id != principal.user_id:
         raise HTTPException(
             status_code=403,
@@ -522,9 +531,18 @@ async def chat(
         grounding = _normalize_retrieval_result(raw_grounding)
 
         if grounding.status == "error":
+            logger.error(
+                "[WANDY_CHAT_E2E] trace_id=%s session_id=%s status=503 error_code=RAG_DATABASE_UNAVAILABLE duration_ms=%.2f",
+                trace_id,
+                session_id,
+                round((time.perf_counter() - t_req_start) * 1000, 2),
+            )
             raise HTTPException(
                 status_code=503,
-                detail="Kho dữ liệu tri thức du lịch tạm thời không khả dụng. Vui lòng thử lại sau.",
+                detail={
+                    "errorCode": "RAG_DATABASE_UNAVAILABLE",
+                    "message": "Kho dữ liệu tri thức du lịch tạm thời không khả dụng. Vui lòng thử lại sau.",
+                },
             )
 
         context = grounding.context if grounding.status == "ok" else ""
@@ -624,6 +642,9 @@ async def chat(
     else:
         active_tools = _TOOLS
 
+    fallback_used = False
+    fallback_error_code: Optional[str] = None
+    t_llm_start = time.perf_counter()
     try:
         result = await gemini_provider.chat_with_tools(
             message=build_grounded_message(request.message, context),
@@ -637,15 +658,82 @@ async def chat(
             detail="Không có quyền truy cập phiên trò chuyện này.",
         ) from exc
     except LLMProviderError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail=exc.detail,
-        ) from exc
+        llm_ms = round((time.perf_counter() - t_llm_start) * 1000, 2)
+        can_use_verified_poi_fallback = bool(
+            place_dossier is not None
+            and not wants_multi_poi
+            and place_dossier.get("place_id")
+            and exc.error_code != "MODEL_CONFIG_INVALID"
+            and (
+                bool((request.place_id or "").strip())
+                or prior_place is not None
+                or place_dossier.get("place_id") in CURATED_LO1_POI_PROVENANCE
+            )
+        )
+        if can_use_verified_poi_fallback and place_dossier is not None:
+            fallback_used = True
+            fallback_error_code = exc.error_code
+            fallback_text = build_verified_poi_fallback_reply(
+                request.message,
+                place_dossier,
+                error_code=exc.error_code,
+            )
+            result = {
+                "response": fallback_text,
+                "tool_calls": [
+                    {
+                        "tool": "verified_poi_db_fallback",
+                        "args": {
+                            "place_id": place_dossier.get("place_id"),
+                            "checked_date": place_dossier.get("checked_date"),
+                            "reason_code": exc.error_code,
+                        },
+                        "result": {
+                            "mode": "verified_db_only",
+                            "checked_date": place_dossier.get("checked_date"),
+                        },
+                    }
+                ],
+                "persisted": False,
+            }
+            response.headers["X-Wandy-Fallback-Mode"] = "verified_db_only"
+            logger.warning(
+                "[WANDY_CHAT_E2E] trace_id=%s session_id=%s place_id=%s status=200_fallback reason=%s llm_ms=%.2f total_ms=%.2f",
+                trace_id,
+                session_id,
+                place_dossier.get("place_id"),
+                exc.error_code,
+                llm_ms,
+                round((time.perf_counter() - t_req_start) * 1000, 2),
+            )
+        else:
+            logger.error(
+                "[WANDY_CHAT_E2E] trace_id=%s session_id=%s place_id=%s status=%d error_code=%s retry_after=%s llm_ms=%.2f total_ms=%.2f",
+                trace_id,
+                session_id,
+                (place_dossier or {}).get("place_id"),
+                exc.status_code,
+                exc.error_code,
+                exc.retry_after_seconds,
+                llm_ms,
+                round((time.perf_counter() - t_req_start) * 1000, 2),
+            )
+            err_headers = {"X-Wandy-Trace-Id": trace_id}
+            if exc.retry_after_seconds is not None and exc.retry_after_seconds > 0:
+                err_headers["Retry-After"] = str(exc.retry_after_seconds)
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=exc.to_structured_detail(),
+                headers=err_headers,
+            ) from exc
 
     raw_reply = result["response"]
-    can_plan_trip, planning_context = extract_planning_request_context(
-        request.message, raw_reply
-    )
+    if fallback_used:
+        can_plan_trip, planning_context = False, None
+    else:
+        can_plan_trip, planning_context = extract_planning_request_context(
+            request.message, raw_reply
+        )
     if (
         can_plan_trip
         and isinstance(planning_context, dict)

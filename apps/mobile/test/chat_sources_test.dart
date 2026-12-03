@@ -145,11 +145,11 @@ void main() {
       // Verify the reply content
       expect(find.text('Bảo tàng Hồ Chí Minh mở cửa từ thứ Ba đến Chủ Nhật.'), findsOneWidget);
 
-      // Verify the sources section header explicitly states retrieved-context limitation (F-03)
-      expect(
-        find.text('Nguồn dữ liệu truy xuất (chưa đối chiếu từng chi tiết trả lời):'),
-        findsOneWidget,
-      );
+      // Verify the grouped sources toggle pill (T5 decluttered UI) and expand it
+      expect(find.text('Xem 2 nguồn'), findsOneWidget);
+      await tester.tap(find.text('Xem 2 nguồn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ẩn 2 nguồn'), findsOneWidget);
 
       // Verify source chips labels formatted safely
       expect(find.textContaining('OpenStreetMap'), findsOneWidget);
@@ -220,7 +220,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(
-        find.text('Nguồn dữ liệu truy xuất (chưa đối chiếu từng chi tiết trả lời):'),
+        find.text('Nguồn đối chiếu:'),
         findsOneWidget,
       );
     });

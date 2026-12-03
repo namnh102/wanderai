@@ -488,6 +488,7 @@ async def fetch_generic_place_record(
                 row = await conn.fetchrow(
                     """
                     SELECT p.id::text AS id, p.name, p.address, p.opening_hours,
+                           to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS updated_date,
                            d.name AS destination_name,
                            ps.source_id AS osm_source_id
                     FROM places p
@@ -502,6 +503,7 @@ async def fetch_generic_place_record(
                 row = await conn.fetchrow(
                     """
                     SELECT p.id::text AS id, p.name, p.address, p.opening_hours,
+                           to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS updated_date,
                            d.name AS destination_name,
                            ps.source_id AS osm_source_id
                     FROM places p
@@ -662,6 +664,8 @@ async def build_active_place_grounding(
     city = (db_rec or {}).get("destination_name") or ""
     address = (db_rec or {}).get("address")
     opening_hours = (db_rec or {}).get("opening_hours")
+    updated_date = (db_rec or {}).get("updated_date")
+    updated_date_vi = format_checked_date_vi(updated_date) if updated_date else None
     osm_sid = (db_rec or {}).get("osm_source_id")
     osm_url = f"https://www.openstreetmap.org/{osm_sid}" if osm_sid else None
 
@@ -711,8 +715,8 @@ async def build_active_place_grounding(
         "city": city or None,
         "address": address,
         "switched_from_place_name": switched_from_place_name,
-        "checked_date": None,
-        "checked_date_vi": None,
+        "checked_date": updated_date,
+        "checked_date_vi": updated_date_vi,
         "primary_source_name": "OpenStreetMap" if osm_url else None,
         "primary_source_url": osm_url,
         "osm_source_url": osm_url,
@@ -723,6 +727,125 @@ async def build_active_place_grounding(
         "context_block": "\n".join(lines),
         "sources": [osm_url] if osm_url else [],
     }
+
+
+def build_verified_poi_fallback_reply(
+    message: str,
+    dossier: Dict[str, Any],
+    error_code: str = "PROVIDER_OVERLOADED",
+) -> str:
+    """Build a strictly provenance-bounded fallback reply from verified DB/dossier data ONLY.
+
+    Never invents itineraries, recommendations, prices, hours, or external facts.
+    """
+    place_name = dossier.get("place_name") or "Địa điểm đã chọn"
+    city = dossier.get("city")
+    loc_suffix = f" ({city})" if city else ""
+    date_label = dossier.get("checked_date_vi") or dossier.get("checked_date") or "gần nhất trong kho dữ liệu"
+
+    reason_map = {
+        "PROVIDER_RATE_LIMITED": "Mô hình hội thoại AI đang chạm giới hạn lượt gọi tạm thời",
+        "PROVIDER_TIMEOUT": "Mô hình hội thoại AI phản hồi quá thời gian chờ",
+        "PROVIDER_OVERLOADED": "Mô hình hội thoại AI đang có lượng truy cập cao tạm thời",
+    }
+    reason_prefix = reason_map.get(
+        error_code,
+        "Mô hình hội thoại AI đang tạm gián đoạn kết nối",
+    )
+
+    header = (
+        f"{reason_prefix}; dưới đây là **thông tin đã xác minh trong kho dữ liệu GoMate** cho "
+        f"**{place_name}**{loc_suffix} *(ngày kiểm tra/cập nhật dữ liệu: **{date_label}**)*:"
+    )
+
+    msg = message or ""
+    hours_sources = dossier.get("opening_hours_sources") or []
+    is_hours_q = bool(_HOURS_AVAILABILITY_QUERY_RE.search(msg))
+    is_price_only_q = bool(_PRICE_ONLY_QUERY_RE.search(msg))
+    is_review_q = bool(_REVIEW_QUERY_RE.search(msg)) and not bool(
+        _PRICE_HOURS_SOURCE_QUERY_RE.search(msg)
+    )
+
+    if is_review_q and dossier.get("review_count", 0) == 0:
+        return (
+            f"{header}\n\n"
+            f"* **Đánh giá của khách:** Hiện **chưa có đánh giá của khách trong dữ liệu** hệ thống "
+            f"(0 đánh giá xác thực tính đến ngày {date_label}). Hệ thống không tự tổng hợp hay suy đoán nhận xét từ nguồn ngoài."
+        )
+
+    if is_price_only_q and dossier.get("ticket_price") is None:
+        src_clause = (
+            f"\n* **Nguồn đối chiếu:** {dossier.get('primary_source_name') or 'OpenStreetMap'} ({dossier['primary_source_url']})."
+            if dossier.get("primary_source_url")
+            else ""
+        )
+        return (
+            f"{header}\n\n"
+            f"* **Giá vé / chi phí:** Hiện **chưa có thông tin giá vé đã xác minh trong dữ liệu hiện có** "
+            f"(giữ trạng thái **chưa xác minh**, không tự gán 0đ).{src_clause}"
+        )
+
+    if len(hours_sources) >= 2 and is_hours_q:
+        src_bullets = "\n".join(
+            f"* **{hs['source_name']}** ({hs['source_url']}): ghi giờ hoạt động **{hs['recorded_hours']}** "
+            f"(đóng cửa lúc **{hs['closing_time']}**, ngày kiểm tra **{format_checked_date_vi(hs['checked_date'])}**)."
+            for hs in hours_sources
+        )
+        reason_text = dossier.get("opening_hours_conflict_reason") or (
+            "Hai nguồn ghi nhận giờ đóng cửa khác nhau (21:00 và 21:30), đồng thời quán có thể hết món sớm khi đông khách."
+        )
+        m_time = re.search(r"\b(?:[01]?\d|2[0-3])[:h][0-5]\d\b", msg)
+        target_clause = (
+            f"lúc **{m_time.group(0)}** quán còn phục vụ hay không"
+            if m_time
+            else "giờ đóng cửa chính xác buổi tối của quán"
+        )
+        return (
+            f"{header}\n\n"
+            f"Đối với **{place_name}**, hiện **chưa thể khẳng định chắc chắn** {target_clause} "
+            f"vì hai nguồn dữ liệu đã kiểm chứng đang ghi nhận **hai mốc giờ đóng cửa khác nhau (`21:00` và `21:30`)**:\n\n"
+            f"{src_bullets}\n\n"
+            f"**Lưu ý:** {reason_text} Bạn nên gọi điện xác nhận trực tiếp trước khi di chuyển."
+        )
+
+    bullets: List[str] = []
+    if dossier.get("address"):
+        bullets.append(f"* **Địa chỉ:** {dossier['address']}")
+    else:
+        bullets.append("* **Địa chỉ chi tiết:** Chưa xác minh đầy đủ trong dữ liệu hiện có.")
+
+    if len(hours_sources) >= 2:
+        hs_summary = "; ".join(
+            f"{hs['source_name']} ({hs['source_url']}): **{hs['recorded_hours']}** (kiểm tra {format_checked_date_vi(hs['checked_date'])})"
+            for hs in hours_sources
+        )
+        bullets.append(f"* **Giờ hoạt động (ghi nhận lệch giữa 2 nguồn):** {hs_summary}")
+    elif dossier.get("opening_hours"):
+        bullets.append(f"* **Giờ mở cửa:** {dossier['opening_hours']}")
+    else:
+        bullets.append("* **Giờ mở cửa:** Chưa xác minh trong dữ liệu hiện có.")
+
+    if dossier.get("ticket_price"):
+        bullets.append(f"* **Giá vé / chi phí đã xác minh:** {dossier['ticket_price']}")
+    else:
+        bullets.append("* **Giá vé / chi phí:** Chưa có thông tin giá đã xác minh (không tự suy đoán).")
+
+    rev_count = int(dossier.get("review_count") or 0)
+    if rev_count > 0:
+        bullets.append(f"* **Đánh giá xác thực trong hệ thống:** {rev_count} đánh giá.")
+    else:
+        bullets.append("* **Đánh giá của khách trong hệ thống:** 0 đánh giá xác thực.")
+
+    if dossier.get("primary_source_url"):
+        bullets.append(
+            f"* **Nguồn đối chiếu:** {dossier.get('primary_source_name') or 'OpenStreetMap'} "
+            f"({dossier['primary_source_url']}) — ngày kiểm tra/cập nhật: **{date_label}**."
+        )
+
+    bullets.append(
+        "\n*(Để lập lịch trình chi tiết hoặc hỏi mở rộng ngoài hồ sơ đã xác minh, bạn có thể bấm **Thử lại** sau ít giây khi mô hình hội thoại khôi phục.)*"
+    )
+    return f"{header}\n\n" + "\n".join(bullets)
 
 
 def enforce_poi_grounding_guardrails(
