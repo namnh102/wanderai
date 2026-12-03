@@ -225,7 +225,15 @@ void main() {
             'currency': 'VND',
             'isOverBudget': false,
             'variance': 1960000,
-            'summaryText': 'Đã xác minh: 1.040.000đ (1 mục) • Ngân sách 3.000.000đ',
+            'summaryText': 'Đã xác minh 1.040.000đ',
+            'costProvenanceBreakdown': {
+              'verifiedPlaceCostTotal': 1040000,
+              'verifiedPlaceCostItemCount': 1,
+              'verifiedFreeItemCount': 0,
+              'unverifiedAiEstimatedCostTotal': 0,
+              'unverifiedAiEstimatedItemCount': 0,
+              'unknownCostItemCount': 0,
+            },
           },
           'scheduleViolations': <dynamic>[],
           'hasScheduleViolations': false,
@@ -304,6 +312,27 @@ void main() {
         );
         expect(find.textContaining('2 người lớn + 1 trẻ em'), findsWidgets);
         expect(find.textContaining('1.040.000'), findsWidgets);
+        // Item 3: Verify 3.000.000đ budget + verified cost + remaining balance on Preview
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('ai_plan_total_budget_text')))
+              .data,
+          'Ngân sách chuyến: 3.000.000đ',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                  find.byKey(const Key('ai_plan_budget_status_text')))
+              .data,
+          'Còn dư 1.960.000đ',
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(
+                  const Key('ai_plan_c4_budget_summary_line')))
+              .data,
+          'Đã xác minh 1.040.000đ',
+        );
 
         // 1) Network drops right when user taps "Áp dụng vào chuyến đi"
         tripRepo.failSaveOffline = true;
@@ -356,11 +385,138 @@ void main() {
         expect(find.text('Lịch trình từ Wandy AI'), findsNothing);
         expect(find.text('Đã áp dụng lịch trình AI thành công!'), findsOneWidget);
         final savedTrip = container.read(tripDetailProvider).trip!;
+        expect(savedTrip.totalBudget, 3000000);
         expect(savedTrip.itineraries.length, 1);
         expect(savedTrip.itineraries.single.items.length, 1);
         expect(
           savedTrip.itineraries.single.items.single.activity,
           'Trải nghiệm Cáp treo Nữ Hoàng Sunworld',
+        );
+        // Item 3: Verify 3.000.000đ budget + verified cost + remaining balance ALSO preserved on Saved Trip!
+        expect(
+          tester
+              .widget<Text>(
+                  find.byKey(const Key('saved_trip_budget_header_text')))
+              .data,
+          'Ngân sách chuyến: 3.000.000đ',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                  find.byKey(const Key('saved_trip_budget_balance_text')))
+              .data,
+          'Còn dư 1.960.000đ',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                  find.byKey(const Key('trip_saved_cost_provenance_summary')))
+              .data,
+          'Đã xác minh 1.040.000đ',
+        );
+      },
+    );
+
+    testWidgets(
+      'Saved Trip clearly distinguishes all 4 money categories: Ngân sách chuyến, Đã xác minh, Tạm tính, and khoản chưa biết giá',
+      (tester) async {
+        const mixedSavedTrip = TripModel(
+          id: 'trip-mixed-cost-01',
+          userId: 'user-owner-01',
+          title: 'Hạ Long 4 nhóm chi phí',
+          destinationId: 'dest-hl',
+          destinationName: 'Hạ Long',
+          totalBudget: 3000000,
+          currency: 'VND',
+          status: 'PLANNED',
+          itineraries: [
+            ItineraryModel(
+              id: 'itin-1',
+              tripId: 'trip-mixed-cost-01',
+              dayNumber: 1,
+              title: 'Ngày 1',
+              items: [
+                ItineraryItemModel(
+                  id: 'it-1',
+                  itineraryId: 'itin-1',
+                  orderIndex: 1,
+                  activity: 'Cáp treo Nữ Hoàng Sunworld',
+                  startTime: '14:00',
+                  endTime: '16:00',
+                  estimatedCost: 1040000,
+                  notes: '[Nguồn giá đã xác minh]',
+                ),
+                ItineraryItemModel(
+                  id: 'it-2',
+                  itineraryId: 'itin-1',
+                  orderIndex: 2,
+                  activity: 'Ăn vặt buổi chiều',
+                  startTime: '16:15',
+                  endTime: '17:00',
+                  estimatedCost: 150000,
+                  notes: '[Chi phí tạm tính]',
+                ),
+                ItineraryItemModel(
+                  id: 'it-3',
+                  itineraryId: 'itin-1',
+                  orderIndex: 3,
+                  activity: 'Tham quan Tháp Đồng Hồ',
+                  startTime: '17:15',
+                  endTime: '18:00',
+                  estimatedCost: null,
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final dummyPreview = AiPlanPreviewModel.fromJson({
+          'tripId': 'trip-mixed-cost-01',
+          'destination': 'Hạ Long',
+          'totalDays': 1,
+          'budgetSummary': {'totalBudget': 3000000, 'currency': 'VND'},
+          'days': const [],
+        });
+
+        final tripRepo = _StatefulIdempotentTripRepo(
+          currentTrip: mixedSavedTrip,
+          previewPlan: dummyPreview,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              tripRepositoryProvider.overrideWithValue(tripRepo),
+              currentTripViewerIdProvider.overrideWithValue('user-owner-01'),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const TripDetailScreen(tripId: 'trip-mixed-cost-01'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          tester
+              .widget<Text>(
+                  find.byKey(const Key('saved_trip_budget_header_text')))
+              .data,
+          'Ngân sách chuyến: 3.000.000đ',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                  find.byKey(const Key('saved_trip_budget_balance_text')))
+              .data,
+          'Chưa đủ căn cứ tính tiền dư',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                  find.byKey(const Key('trip_saved_cost_provenance_summary')))
+              .data,
+          'Đã xác minh 1.040.000đ · Tạm tính 150.000đ · 1 khoản chưa biết giá',
         );
       },
     );

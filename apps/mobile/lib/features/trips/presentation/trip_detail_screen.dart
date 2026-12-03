@@ -743,14 +743,16 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        if (effectiveBudget == null)
-                          Text(
-                            'Ngân sách: ${formatVndCurrencyAmount(plan.budgetAnalysis.totalBudget!, previewCurrency)}',
-                            key: const Key('ai_plan_total_budget_text'),
-                            textAlign: TextAlign.end,
-                            style: TextStyle(
-                                fontSize: 11.5, color: cs.onSurfaceVariant),
+                        Text(
+                          'Ngân sách chuyến: ${formatVndCurrencyAmount(plan.budgetAnalysis.totalBudget!, previewCurrency)}',
+                          key: const Key('ai_plan_total_budget_text'),
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurfaceVariant,
                           ),
+                        ),
                         Text(
                           plan.budgetAnalysis.isOverBudget
                               ? (hasUnknownCosts
@@ -1864,52 +1866,113 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     ],
                   ),
                   if (_resolveSavedTripCostSummary(trip) != null)
-                    Container(
-                      key: const Key('saved_trip_cost_summary_card'),
-                      width: double.infinity,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryContainer.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.28),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.receipt_long_outlined,
-                            size: 16,
-                            color: AppColors.primary,
+                    Builder(
+                      builder: (context) {
+                        final savedSummary = _resolveSavedTripCostSummary(trip)!;
+                        final savedKnownTotal = _computeSavedKnownCostTotal(trip);
+                        final savedUnknownCount =
+                            _computeSavedUnknownCostCount(trip);
+                        final hasBudget =
+                            trip.totalBudget != null && trip.totalBudget! > 0;
+                        final isOver =
+                            hasBudget && savedKnownTotal > trip.totalBudget!;
+                        final remaining = hasBudget
+                            ? (trip.totalBudget! - savedKnownTotal)
+                            : null;
+                        return Container(
+                          key: const Key('saved_trip_cost_summary_card'),
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _resolveSavedTripCostSummary(trip)!,
-                              key: const Key(
-                                'trip_saved_cost_provenance_summary',
-                              ),
-                              style: AppTypography.label.copyWith(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: _resolveSavedTripCostSummary(trip)!
-                                        .contains('vượt ngân sách')
-                                    ? cs.error
-                                    : ((trip.costProvenanceBreakdown
-                                                    ?.unknownCostItemCount ??
-                                                0) >
-                                            0
-                                        ? AppColors.warning
-                                        : AppColors.primaryDeep),
-                              ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryContainer
+                                .withValues(alpha: 0.3),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.28),
                             ),
                           ),
-                        ],
-                      ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (hasBudget) ...[
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        'Ngân sách chuyến: ${formatVndCurrencyAmount(trip.totalBudget!, trip.currency)}',
+                                        key: const Key(
+                                          'saved_trip_budget_header_text',
+                                        ),
+                                        style: AppTypography.caption.copyWith(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      isOver
+                                          ? 'Vượt ${formatVndCurrencyAmount(savedKnownTotal - trip.totalBudget!, trip.currency)}'
+                                          : (savedUnknownCount == 0 &&
+                                                  remaining != null
+                                              ? 'Còn dư ${formatVndCurrencyAmount(remaining, trip.currency)}'
+                                              : 'Chưa đủ căn cứ tính tiền dư'),
+                                      key: const Key(
+                                        'saved_trip_budget_balance_text',
+                                      ),
+                                      style: AppTypography.caption.copyWith(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isOver
+                                            ? cs.error
+                                            : (savedUnknownCount == 0
+                                                ? AppColors.primary
+                                                : AppColors.warning),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                              ],
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.receipt_long_outlined,
+                                    size: 16,
+                                    color: AppColors.primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      savedSummary,
+                                      key: const Key(
+                                        'trip_saved_cost_provenance_summary',
+                                      ),
+                                      style: AppTypography.label.copyWith(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: savedSummary
+                                                .contains('vượt ngân sách')
+                                            ? cs.error
+                                            : (savedUnknownCount > 0
+                                                ? AppColors.warning
+                                                : AppColors.primaryDeep),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   if (isOwner &&
                       !_isReordering &&
@@ -2081,6 +2144,37 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     );
   }
 
+  int _computeSavedKnownCostTotal(TripModel trip) {
+    if (trip.costProvenanceBreakdown != null) {
+      final bd = trip.costProvenanceBreakdown!;
+      return bd.verifiedPlaceCostTotal + bd.unverifiedAiEstimatedCostTotal;
+    }
+    var sum = 0;
+    for (final d in trip.itineraries) {
+      for (final item in d.items) {
+        if (item.estimatedCost != null) {
+          sum += item.estimatedCost!;
+        }
+      }
+    }
+    return sum;
+  }
+
+  int _computeSavedUnknownCostCount(TripModel trip) {
+    if (trip.costProvenanceBreakdown != null) {
+      return trip.costProvenanceBreakdown!.unknownCostItemCount;
+    }
+    var count = 0;
+    for (final d in trip.itineraries) {
+      for (final item in d.items) {
+        if (item.estimatedCost == null) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
   String? _resolveSavedTripCostSummary(TripModel trip) {
     final serverText = trip.costSummaryText?.trim();
     if (serverText != null && serverText.isNotEmpty) {
@@ -2111,7 +2205,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     for (final item in allItems) {
       if (item.estimatedCost == null) {
         unknownCount++;
-      } else if (item.costStatus == 'VERIFIED' || item.costSourceVerified) {
+      } else if (item.effectiveCostStatus == 'VERIFIED') {
         verifiedCount++;
         verifiedTotal += item.estimatedCost!;
         if (item.estimatedCost == 0) verifiedFreeCount++;
@@ -2463,10 +2557,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             ),
           Text(
             item.estimatedCost == null
-                ? (item.costStatus == 'UNKNOWN'
-                    ? 'Chi phí: Chưa biết giá'
-                    : 'Chi phí: Chưa biết')
-                : item.costStatus == 'VERIFIED'
+                ? 'Chi phí: Chưa biết giá'
+                : item.effectiveCostStatus == 'VERIFIED'
                     ? (item.estimatedCost == 0
                         ? ((item.costBadgeVi != null &&
                                 item.costBadgeVi!.trim().isNotEmpty &&
@@ -2474,14 +2566,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                             ? 'Chi phí: 0đ · ${item.costBadgeVi!.trim()}'
                             : 'Chi phí: 0đ · Miễn phí (Đã xác minh)')
                         : 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ · Đã xác minh')
-                    : item.costStatus == 'ESTIMATED'
-                        ? 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ · Tạm tính'
-                        : 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ',
+                    : 'Chi phí: ${formatDotVndAmount(item.estimatedCost!)}đ · Tạm tính',
             style: AppTypography.caption.copyWith(
               fontWeight: FontWeight.w600,
               color: item.estimatedCost == null
                   ? AppColors.warning
-                  : (item.costStatus == 'VERIFIED'
+                  : (item.effectiveCostStatus == 'VERIFIED'
                       ? AppColors.primary
                       : AppColors.textSecondary),
             ),

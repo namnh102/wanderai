@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/vietnamese_labels.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_chip.dart';
 import '../../../core/widgets/app_empty_state.dart';
@@ -47,14 +48,33 @@ class _RecommendationScreenState extends ConsumerState<RecommendationScreen> {
     return Scaffold(
       backgroundColor: AppColors.warmBackground,
       appBar: AppBar(
-        title: const Text('Gợi ý cho bạn'),
+        centerTitle: false,
+        titleSpacing: AppSpacing.xs,
+        title: const Text(
+          'Gợi ý cho bạn',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
-          IconButton(
-            key: const Key('reco_edit_preferences'),
-            icon: const Icon(Icons.tune_outlined),
-            tooltip: 'Sở thích du lịch',
-            color: AppColors.primary,
-            onPressed: () => context.push('/profile/preferences'),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 152),
+            child: TextButton.icon(
+              key: const Key('reco_edit_preferences'),
+              onPressed: () => context.push('/profile/preferences'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              icon: const Icon(Icons.tune_outlined, size: 17),
+              label: const Text(
+                'Sở thích du lịch',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ),
           ),
         ],
       ),
@@ -245,7 +265,7 @@ class _RecommendationCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      categoryLabel(item.category),
+                      humanizeCategoryVi(categoryLabel(item.category)),
                       style: AppTypography.label.copyWith(color: catColor),
                     ),
                   ],
@@ -257,7 +277,10 @@ class _RecommendationCard extends StatelessWidget {
           ),
           if (item.explanation.text.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
-            Text(item.explanation.text, style: AppTypography.bodyM),
+            Text(
+              humanizeEmbeddedCategoryTokensVi(item.explanation.text),
+              style: AppTypography.bodyM,
+            ),
           ],
           if (interests.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -273,7 +296,7 @@ class _RecommendationCard extends StatelessWidget {
                       borderRadius: AppRadius.smRadius,
                     ),
                     child: Text(
-                      interestLabel(key),
+                      humanizeInterestVi(interestLabel(key)),
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,

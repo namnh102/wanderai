@@ -112,41 +112,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Scaffold(
       backgroundColor: AppColors.warmBackground,
       appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [AppColors.primary, AppColors.primaryDeep],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+        centerTitle: false,
+        titleSpacing: AppSpacing.md,
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [AppColors.primary, AppColors.primaryDeep],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: AppRadius.smRadius,
                 ),
-                borderRadius: AppRadius.smRadius,
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.explore_rounded,
-                  color: Colors.white,
-                  size: 18,
+                child: const Center(
+                  child: Icon(
+                    Icons.explore_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Flexible(
-              child: Text(
+              const SizedBox(width: AppSpacing.sm),
+              Text(
                 'GoMate',
                 maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: AppTypography.h2.copyWith(
                   fontWeight: FontWeight.w800,
                   color: AppColors.primaryDeep,
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: showGuestAuthAction
             ? [
@@ -159,13 +162,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ]
             : [
                 const NotificationBellButton(),
-                IconButton(
-                  key: const Key('home_preferences_button'),
-                  icon: const Icon(Icons.tune_outlined),
-                  tooltip: 'Sở thích du lịch',
-                  visualDensity: VisualDensity.compact,
-                  color: AppColors.primary,
-                  onPressed: () => context.push('/profile/preferences'),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 136),
+                  child: TextButton.icon(
+                    key: const Key('home_preferences_button'),
+                    onPressed: () => context.push('/profile/preferences'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                    icon: const Icon(Icons.tune_outlined, size: 17),
+                    label: const Text(
+                      'Sở thích du lịch',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 ),
                 IconButton(
                   key: const Key('home_logout_button'),
@@ -179,7 +197,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       body: ResponsiveWrapper(
         maxWidth: 1040.0,
-        child: _buildBody(context, homeState, locationState, authState),
+        child: _buildBody(
+          context,
+          homeState,
+          locationState,
+          authState,
+          showGuestAuthAction: showGuestAuthAction,
+        ),
       ),
     );
   }
@@ -188,8 +212,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     BuildContext context,
     HomeState homeState,
     UserLocationState locationState,
-    AuthState authState,
-  ) {
+    AuthState authState, {
+    required bool showGuestAuthAction,
+  }) {
     if (homeState.isLoading && homeState.destinations.isEmpty) {
       return const _HomeLoadingSkeleton();
     }
@@ -280,11 +305,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         readOnly: true,
                         hintText: 'Tìm địa điểm, món ăn, bảo tàng, cà phê...',
                         onTap: () => showHomeSearchSheet(context),
-                        trailing: const Icon(
-                          Icons.tune_rounded,
-                          size: 18,
-                          color: AppColors.textTertiary,
-                        ),
                       ),
                       const SizedBox(height: AppSpacing.md),
                       _WandyHeroCard(
@@ -299,6 +319,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       _RecommendationEntryCard(
                         interests: homeState.userInterests,
                         onTap: () => context.push('/recommendations'),
+                        onOpenPreferences: showGuestAuthAction
+                            ? null
+                            : () => context.push('/profile/preferences'),
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       AppSectionHeader(
@@ -1156,10 +1179,12 @@ class _HeroPromptChip extends StatelessWidget {
 class _RecommendationEntryCard extends StatelessWidget {
   final List<String> interests;
   final VoidCallback onTap;
+  final VoidCallback? onOpenPreferences;
 
   const _RecommendationEntryCard({
     required this.interests,
     required this.onTap,
+    this.onOpenPreferences,
   });
 
   @override
@@ -1174,48 +1199,99 @@ class _RecommendationEntryCard extends StatelessWidget {
           ? 'Theo sở thích của bạn: $labels...'
           : 'Theo sở thích của bạn: $labels';
     } else {
-      subtitle = 'Địa điểm phù hợp với phong cách du lịch của bạn';
+      subtitle = 'Địa điểm phù hợp với sở thích và ngân sách của bạn';
     }
 
     return AppCard(
       key: const Key('home_recommendation_entry'),
       backgroundColor: AppColors.warmSurface,
       onTap: onTap,
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: const BoxDecoration(
-              color: AppColors.primaryContainer,
-              borderRadius: AppRadius.mdRadius,
-            ),
-            child: const Icon(
-              Icons.recommend_outlined,
-              color: AppColors.primary,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.mdSmall),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Gợi ý cho bạn',
-                  style: AppTypography.h3.copyWith(fontSize: 16),
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: const BoxDecoration(
+                  color: AppColors.primaryContainer,
+                  borderRadius: AppRadius.mdRadius,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: AppTypography.caption,
-                  maxLines: 2,
+                child: const Icon(
+                  Icons.recommend_outlined,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.mdSmall),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Gợi ý cho bạn',
+                      style: AppTypography.h3.copyWith(fontSize: 16),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: AppTypography.caption,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textSecondary,
+              ),
+            ],
+          ),
+          if (onOpenPreferences != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            const Divider(height: 1, color: AppColors.softBorder),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                key: const Key('home_recommendation_preferences_entry'),
+                onPressed: onOpenPreferences,
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  side: BorderSide(
+                    color: AppColors.primary.withValues(alpha: 0.4),
+                  ),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: AppRadius.pillRadius,
+                  ),
+                ),
+                icon: const Icon(
+                  Icons.tune_rounded,
+                  size: 15,
+                  color: AppColors.primary,
+                ),
+                label: Text(
+                  interests.isEmpty
+                      ? 'Thiết lập Sở thích du lịch'
+                      : 'Sở thích du lịch',
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
                 ),
-              ],
+              ),
             ),
-          ),
-          const Icon(Icons.chevron_right_rounded,
-              color: AppColors.textSecondary),
+          ],
         ],
       ),
     );

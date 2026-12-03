@@ -247,6 +247,21 @@ class ItineraryItemModel {
       placeLongitude! >= -180 &&
       placeLongitude! <= 180;
 
+  String get effectiveCostStatus {
+    if (estimatedCost == null) return 'UNKNOWN';
+    final normalized = costStatus?.trim().toUpperCase();
+    if (normalized == 'VERIFIED' ||
+        normalized == 'ESTIMATED' ||
+        normalized == 'UNKNOWN') {
+      return normalized!;
+    }
+    if (costSourceVerified || isVerifiedFree) return 'VERIFIED';
+    if ((notes ?? '').contains('[Nguồn giá đã xác minh')) {
+      return 'VERIFIED';
+    }
+    return 'ESTIMATED';
+  }
+
   factory ItineraryItemModel.fromJson(Map<String, dynamic> json) {
     final place = json['place'] as Map<String, dynamic>?;
     return ItineraryItemModel(

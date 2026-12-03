@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -9,6 +10,8 @@ import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_chip.dart';
 import '../../../core/widgets/app_loading.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
+import '../../home/providers/home_provider.dart';
+import '../../recommendations/providers/recommendation_provider.dart';
 import '../data/profile_models.dart';
 import '../providers/profile_provider.dart';
 
@@ -119,30 +122,6 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> {
                 const SizedBox(height: AppSpacing.md),
               ],
 
-              if (state.status == ProfileEditStatus.success && state.successMessage != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  decoration: BoxDecoration(
-                    color: AppColors.success.withValues(alpha: 0.1),
-                    borderRadius: AppRadius.smRadius,
-                    border: Border.all(color: AppColors.success),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.check_circle_outline, color: AppColors.success, size: 20),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Text(
-                          state.successMessage!,
-                          style: AppTypography.bodyS.copyWith(color: AppColors.success),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-              ],
-
               // 1. Travel Style
               _buildSectionTitle(context, 'Phong cách du lịch', Icons.explore_outlined),
               const SizedBox(height: AppSpacing.xs),
@@ -179,12 +158,88 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> {
               _buildDietarySelector(state.formPreferences.dietaryNeeds, notifier),
               const SizedBox(height: AppSpacing.xl),
 
+              if (state.status == ProfileEditStatus.success &&
+                  state.successMessage != null) ...[
+                Container(
+                  key: const Key('preferences_save_success_banner'),
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withValues(alpha: 0.1),
+                    borderRadius: AppRadius.smRadius,
+                    border: Border.all(color: AppColors.success),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle_outline,
+                            color: AppColors.success,
+                            size: 20,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: Text(
+                              state.successMessage!,
+                              style: AppTypography.bodyS.copyWith(
+                                color: AppColors.success,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (GoRouter.maybeOf(context) != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            key: const Key(
+                              'preferences_open_recommendations_button',
+                            ),
+                            onPressed: () =>
+                                context.pushReplacement('/recommendations'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                            icon: const Icon(
+                              Icons.recommend_outlined,
+                              size: 16,
+                            ),
+                            label: const Text(
+                              'Xem Gợi ý cho bạn →',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+
               // Save Button
               AppButton(
+                key: const Key('preferences_save_button'),
                 text: 'Lưu sở thích du lịch',
                 icon: Icons.save_outlined,
                 isLoading: state.isSaving,
-                onPressed: state.isSaving ? null : () => notifier.savePreferences(),
+                onPressed: state.isSaving
+                    ? null
+                    : () async {
+                        final saved = await notifier.savePreferences();
+                        if (!mounted || !saved) return;
+                        if (ref.exists(recommendationProvider)) {
+                          ref.invalidate(recommendationProvider);
+                        }
+                        if (ref.exists(homeProvider)) {
+                          ref.invalidate(homeProvider);
+                        }
+                      },
               ),
               const SizedBox(height: AppSpacing.xxl),
             ],

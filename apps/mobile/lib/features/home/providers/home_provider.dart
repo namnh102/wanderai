@@ -133,7 +133,7 @@ class HomeNotifier extends StateNotifier<HomeState> {
     if (status == 401) {
       return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
     }
-    return 'Không thể tải dữ liệu khám phá (mã lỗi ${status ?? 'mạng'}). Vui lòng thử lại.';
+    return 'Không thể tải dữ liệu khám phá lúc này. Vui lòng thử lại.';
   }
 
   Future<void> load({LatLng? userPosition}) async {
