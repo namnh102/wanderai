@@ -304,8 +304,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     if (pending != null && pending.trim().isNotEmpty) {
       ref.read(pendingChatPromptProvider.notifier).state = null;
       final chatState = ref.read(chatProvider);
-      if (chatState.currentDraft.trim().isEmpty ||
-          chatState.isCurrentDraftAutoPrefilled) {
+      if (chatState.visibleMessages.isEmpty &&
+          (chatState.currentDraft.trim().isEmpty ||
+              chatState.isCurrentDraftAutoPrefilled)) {
         ref
             .read(chatProvider.notifier)
             .updateDraftForActiveScope(pending, isAutoPrefilled: true);

@@ -83,7 +83,7 @@ final List<_VietnamCityPattern> _vietnamCityPatterns = <_VietnamCityPattern>[
   _VietnamCityPattern(
     'Huế',
     RegExp(
-      r'(?<![\p{L}\p{N}])(thừa\s+thiên\s+huế|tp\.?\s*huế|thành\s+phố\s+huế|cố\s+đô\s+huế|huế)(?![\p{L}\p{N}])',
+      r'(?<!nguyễn\s)(?<!nguyen\s)(?<![\p{L}\p{N}])(thừa\s+thiên\s+huế|thua\s+thien\s+hue|tp\.?\s*huế|tp\.?\s*hue|thành\s+phố\s+huế|thanh\s+pho\s+hue|cố\s+đô\s+huế|co\s+do\s+hue|huế|hue)(?![\p{L}\p{N}])',
       caseSensitive: false,
       unicode: true,
     ),
@@ -245,16 +245,57 @@ String? detectProactiveCitySwitch(
   return null;
 }
 
+/// Extracts the city explicitly resolved in Backend's verified dossier reply
+/// (e.g. `Địa chỉ đã xác minh: 7 Lê Lợi, Huế.` or `cho **Bảo tàng Hồ Chí Minh** (Huế)`),
+/// so UI labels and source chips never stay stale on an old city.
+String? detectResolvedCityInReply(String reply) {
+  if (reply.trim().isEmpty) return null;
+  final addrMatch = RegExp(
+    r'\*\*Địa\s+chỉ[^*]*:\*\*\s*([^\n]+)',
+    caseSensitive: false,
+  ).firstMatch(reply);
+  if (addrMatch != null) {
+    final addrLine = addrMatch.group(1) ?? '';
+    for (final entry in _vietnamCityPatterns) {
+      if (entry.pattern.hasMatch(addrLine)) {
+        return entry.canonicalName;
+      }
+    }
+  }
+  final headerCityMatch = RegExp(
+    r'kho\s+dữ\s+liệu\s+GoMate\**\s+cho\s+\*\*[^*]+\*\*\s*\(([^)]+)\)',
+    caseSensitive: false,
+  ).firstMatch(reply);
+  if (headerCityMatch != null) {
+    final candidate = headerCityMatch.group(1)?.trim() ?? '';
+    for (final entry in _vietnamCityPatterns) {
+      if (entry.pattern.hasMatch(candidate)) {
+        return entry.canonicalName;
+      }
+    }
+  }
+  return null;
+}
+
 String _convertInlineUrlParensToMarkdown(String line) {
-  // Convert `Source Name (https://example.com/...)` into `[Source Name](https://example.com/...)`
-  // when not already a Markdown `[label](url)` link.
-  return line.replaceAllMapped(
+  // 1. Convert `Source Name (https://example.com/...)` into `[Source Name](https://example.com/...)`
+  var out = line.replaceAllMapped(
     RegExp(
       r'(?<!\])\b([A-ZÀ-Ỹa-zà-ỹ0-9][\wÀ-ỹ\s–\-/.]{1,48}?)\s*\((https?://[^\s\)]+)\)',
       unicode: true,
     ),
     (m) => '[${m.group(1)!.trim()}](${m.group(2)!.trim()})',
   );
+  // 2. Convert `theo OpenStreetMap: https://...` or `nguồn: OpenStreetMap — https://...` into clickable `[Name](url)`
+  out = out.replaceAllMapped(
+    RegExp(
+      r'(?<!\[)\b(OpenStreetMap|Visit\s+Da\s+Nang|Wikipedia|Wikimedia\s+Commons|Wikivoyage|Bảo\s+tàng[\wÀ-ỹ\s–\-]{0,36}|Sun\s+World)\s*[:—\-]\s*(https?://[^\s\)\*]+)',
+      caseSensitive: false,
+      unicode: true,
+    ),
+    (m) => '[${m.group(1)!.trim()}](${m.group(2)!.trim().replaceFirst(RegExp(r'[.,;]+$'), '')})',
+  );
+  return out;
 }
 
 /// Ensures hours (`giờ`), price (`giá`), and photo (`ảnh`) answers or explicit
@@ -432,7 +473,17 @@ String reorderWandyReplyAnswerFirst(
     if (l.isEmpty) continue;
     final m = structuredBulletRe.firstMatch(l);
     if (m == null) {
-      if (l.startsWith('*(Lưu ý:') || l.contains('Mô hình ngôn ngữ tạm')) {
+      if (l.startsWith('*(Lưu ý:') ||
+          l.startsWith('*(Để lập lịch trình') ||
+          l.contains('Mô hình ngôn ngữ tạm') ||
+          RegExp(
+            r'^(Thông\s+tin\s+thực\s+tế\s+hiện\s+có|Dưới\s+đây\s+là\s+thông\s+tin).*:$',
+            caseSensitive: false,
+          ).hasMatch(l) ||
+          RegExp(
+            r'^Mình\s+chưa\s+có\s+nguồn\s+xác\s+minh\s+giờ\s+mở\s+cửa',
+            caseSensitive: false,
+          ).hasMatch(l)) {
         continue;
       }
       otherLines.add(_convertInlineUrlParensToMarkdown(l));
@@ -629,11 +680,17 @@ class WandyPlanningContext {
       r'(lập\s+(?:giúp\s+(?:tôi|mình)\s+)?(?:một\s+)?lịch|lịch\s*trình|lên\s+lịch|kế\s*hoạch|đi\s+.+\s+từ\s+\d{1,2}\s*(?:h|:|giờ)|đi\s+từ\s+\d{1,2}\s*(?:h|:|giờ))',
       caseSensitive: false,
     );
-    final replyHasSchedule = assistantReply.isNotEmpty &&
-        RegExp(r'lịch\s*trình', caseSensitive: false)
-            .hasMatch(assistantReply) &&
+    final cleanedReplyForScheduleCheck = assistantReply.replaceAll(
+      RegExp(r'\*\(Để lập lịch trình[^)]*\)\*', caseSensitive: false),
+      '',
+    );
+    final replyHasSchedule = cleanedReplyForScheduleCheck.isNotEmpty &&
+        RegExp(
+          r'(lịch\s*trình\s*gợi\s*ý|ngày\s*1|buổi\s*sáng|buổi\s*chiều)',
+          caseSensitive: false,
+        ).hasMatch(cleanedReplyForScheduleCheck) &&
         RegExp(r'\b\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}:\d{2}\b')
-            .hasMatch(assistantReply);
+            .hasMatch(cleanedReplyForScheduleCheck);
 
     if (requirePlanVerb && !planIntent.hasMatch(lower) && !replyHasSchedule) {
       return null;

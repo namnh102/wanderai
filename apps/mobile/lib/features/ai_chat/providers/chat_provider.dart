@@ -832,6 +832,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
           );
       final canPlan = response.canPlanTrip || resolvedPlanCtx != null;
 
+      final replyResolvedCity = detectResolvedCityInReply(response.reply);
       final effectivePlaceId =
           (response.photoPlaceId != null && response.photoPlaceId!.isNotEmpty)
               ? response.photoPlaceId
@@ -843,11 +844,18 @@ class ChatNotifier extends StateNotifier<ChatState> {
       final effectivePlaceCity = (response.photoPlaceCity != null &&
               response.photoPlaceCity!.isNotEmpty)
           ? response.photoPlaceCity
-          : (boundPlaceCity ?? boundAreaName);
+          : (replyResolvedCity ?? boundPlaceCity ?? boundAreaName);
 
-      // If user was in an area switch (e.g. Huế) and backend resolved a specific POI in that area,
-      // keep the scope aligned with that resolved POI + city.
-      if (scope.boundPlaceId == null &&
+      // If backend resolved a different city in its verified dossier (e.g. Huế instead of Đà Nẵng),
+      // align the active scope context so the UI banner & next turn never stay stale on the old city.
+      if (replyResolvedCity != null &&
+          scope.boundPlaceCity != null &&
+          replyResolvedCity != scope.boundPlaceCity) {
+        scope.boundPlaceId = null;
+        scope.boundPlaceName = null;
+        scope.boundPlaceCity = null;
+        scope.boundAreaName = replyResolvedCity;
+      } else if (scope.boundPlaceId == null &&
           scope.boundAreaName != null &&
           effectivePlaceId != null &&
           effectivePlaceId.isNotEmpty &&
@@ -1178,11 +1186,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
             : null;
     final targetKey = scopeKeyForPlace(normalizedId);
     final targetScope = _scopeFor(targetKey);
+    final hasExistingMessagesInScope =
+        state.messages.any((m) => scopeKeyForMessage(m) == targetKey);
     targetScope.boundPlaceId = normalizedId;
     targetScope.boundPlaceName = normalizedName;
     targetScope.boundPlaceCity = normalizedCity;
     targetScope.boundAreaName = null;
-    if (suggestedPrompt != null &&
+    if (!hasExistingMessagesInScope &&
+        suggestedPrompt != null &&
         suggestedPrompt.trim().isNotEmpty &&
         (targetScope.draftText.trim().isEmpty ||
             targetScope.isDraftAutoPrefilled)) {
