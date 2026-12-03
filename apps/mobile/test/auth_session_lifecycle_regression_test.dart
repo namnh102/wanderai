@@ -1028,25 +1028,14 @@ void main() {
         await tester.pumpWidget(_buildRealApp(container));
         await _pumpFrames(tester, 6);
 
-        await tester.ensureVisible(find.byKey(const Key('login_google_button')));
-        await tester.tap(find.byKey(const Key('login_google_button')));
-        await _pumpFrames(tester, 4);
-
-        expect(find.byKey(const Key('login_error_banner')), findsOneWidget);
+        // Unconfigured social providers are hidden cleanly on LoginScreen
+        expect(find.byKey(const Key('login_google_button')), findsNothing);
+        expect(find.byKey(const Key('login_facebook_button')), findsNothing);
         expect(
-          find.textContaining('Đăng nhập Google chưa được cấu hình'),
-          findsOneWidget,
+          find.byKey(const Key('login_social_config_notice')),
+          findsNothing,
         );
-
-        await tester
-            .ensureVisible(find.byKey(const Key('login_facebook_button')));
-        await tester.tap(find.byKey(const Key('login_facebook_button')));
-        await _pumpFrames(tester, 4);
-
-        expect(
-          find.textContaining('Đăng nhập Facebook chưa được cấu hình'),
-          findsOneWidget,
-        );
+        expect(find.text('Hoặc tiếp tục với'), findsNothing);
       },
     );
   });

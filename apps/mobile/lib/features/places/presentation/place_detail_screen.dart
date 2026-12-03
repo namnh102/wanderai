@@ -438,13 +438,14 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
       onOpenAppSettings: _handleOpenAppSettings,
       onOpenLocationSettings: _handleOpenLocationSettings,
       onAskWandy: () {
-        final dest = place.destinationName;
+        final dest = place.destinationName?.trim();
         final prompt = dest != null && dest.isNotEmpty
             ? 'Gợi ý thông tin và lịch trình ghé thăm ${place.name} tại $dest.'
             : 'Gợi ý thông tin và lịch trình ghé thăm ${place.name}.';
         ref.read(chatProvider.notifier).selectPlaceForChat(
               place.id,
               placeName: place.name,
+              placeCity: dest,
               suggestedPrompt: prompt,
             );
         ref.read(pendingChatPromptProvider.notifier).state = prompt;

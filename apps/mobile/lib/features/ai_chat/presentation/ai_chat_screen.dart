@@ -174,6 +174,82 @@ class _WandyFormattedMessageTextState
   }
 }
 
+/// Single-line label that prioritizes keeping the city/branch suffix
+/// (e.g. ` · Đà Nẵng` in `"Bảo tàng Hồ Chí Minh · Đà Nẵng"`) visible on narrow
+/// viewports (`360dp`) or when the soft keyboard is open.
+class _BranchPreservingSingleLineText extends StatelessWidget {
+  final String prefix;
+  final String placeName;
+  final String? city;
+  final TextStyle style;
+  final Key? textKey;
+
+  const _BranchPreservingSingleLineText({
+    this.prefix = '',
+    required this.placeName,
+    this.city,
+    required this.style,
+    this.textKey,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cleanPlace = placeName.trim();
+    final cleanCity = city?.trim() ?? '';
+    final formattedPlace = formatPlaceWithBranch(cleanPlace, cleanCity);
+    final fullText = '$prefix$formattedPlace';
+    final hasDistinctBranchSuffix = cleanCity.isNotEmpty &&
+        formattedPlace.endsWith(' · $cleanCity');
+
+    if (!hasDistinctBranchSuffix) {
+      return Text(
+        fullText,
+        key: textKey,
+        style: style,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
+    final branchSuffix = ' · $cleanCity';
+    return Semantics(
+      label: fullText,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxSuffixWidth = constraints.maxWidth.isFinite &&
+                  constraints.maxWidth > 24
+              ? constraints.maxWidth * 0.65
+              : double.infinity;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  '$prefix$cleanPlace',
+                  key: textKey,
+                  style: style,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxSuffixWidth),
+                child: Text(
+                  branchSuffix,
+                  style: style,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 final wandyPhotoImageProviderBuilder =
     Provider<ImageProvider Function(String url)>(
   (ref) => (url) => CachedNetworkImageProvider(
@@ -196,6 +272,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
+  final Map<String, GlobalKey> _assistantBubbleKeys = <String, GlobalKey>{};
 
   @override
   void initState() {
@@ -248,16 +325,60 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   final Set<String> _expandedSourceMessageIds = <String>{};
+  bool _showSuggestionsWhenHasMessages = false;
+
+  GlobalKey _keyForAssistantBubble(String messageId) {
+    return _assistantBubbleKeys.putIfAbsent(messageId, GlobalKey.new);
+  }
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
+          duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
         );
       }
+    });
+  }
+
+  void _scrollToAssistantAnswerTop(ChatMessage assistantMessage) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      if (assistantMessage.canPlanTrip) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+        return;
+      }
+      final bubbleCtx =
+          _assistantBubbleKeys[assistantMessage.id]?.currentContext;
+      if (bubbleCtx != null) {
+        final scrollable = Scrollable.maybeOf(bubbleCtx);
+        final bubbleBox = bubbleCtx.findRenderObject() as RenderBox?;
+        final viewportBox =
+            scrollable?.context.findRenderObject() as RenderBox?;
+        if (bubbleBox != null &&
+            viewportBox != null &&
+            bubbleBox.hasSize &&
+            viewportBox.hasSize) {
+          // If the entire assistant bubble fits inside the viewport, scroll to bottom
+          // so both the first line and the bottom actions are visible together.
+          if (bubbleBox.size.height <= viewportBox.size.height - 16) {
+            _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+            return;
+          }
+          final dyInViewport =
+              bubbleBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
+          const desiredTop = 8.0;
+          final target = (_scrollController.position.pixels +
+                  dyInViewport -
+                  desiredTop)
+              .clamp(0.0, _scrollController.position.maxScrollExtent);
+          _scrollController.jumpTo(target);
+          return;
+        }
+      }
+      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
     });
   }
 
@@ -265,11 +386,16 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     if (ref.read(chatProvider).isLoading) return;
     final text = _textController.text.trim();
     if (text.isEmpty) return;
+    final isKbOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (_showSuggestionsWhenHasMessages) {
+      setState(() => _showSuggestionsWhenHasMessages = false);
+    }
 
     _textController.clear();
     _scrollToBottom();
-    await ref.read(chatProvider.notifier).sendMessage(text);
-    _scrollToBottom();
+    await ref
+        .read(chatProvider.notifier)
+        .sendMessage(text, isKeyboardOpen: isKbOpen);
   }
 
   @override
@@ -277,7 +403,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final chatState = ref.watch(chatProvider);
     final cs = Theme.of(context).colorScheme;
 
-    // Sync per-scope drafts and scroll down when visible messages change
+    // Sync per-scope drafts and keep answer start visible when assistant replies arrive
     ref.listen<ChatState>(chatProvider, (prev, next) {
       if (prev?.activeScopeKey != next.activeScopeKey) {
         _syncControllerText(next.currentDraft);
@@ -287,8 +413,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           _textController.text == prev.currentDraft) {
         _textController.clear();
       }
-      if (prev?.visibleMessages.length != next.visibleMessages.length) {
-        _scrollToBottom();
+      final prevLen = prev?.visibleMessages.length ?? 0;
+      final nextVisible = next.visibleMessages;
+      if (prevLen != nextVisible.length && nextVisible.isNotEmpty) {
+        final newest = nextVisible.last;
+        if (newest.isAssistant) {
+          _scrollToAssistantAnswerTop(newest);
+        } else {
+          _scrollToBottom();
+        }
       }
     });
 
@@ -314,6 +447,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         (returnLocation != null || currentPath == '/ai');
     final showBackButton = canPopRoute || canReturnToOriginTab;
     final isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final hasActivePlace = chatState.activePlaceName != null &&
+        chatState.activePlaceName!.trim().isNotEmpty;
+    final hasActiveArea = !hasActivePlace &&
+        chatState.activeAreaName != null &&
+        chatState.activeAreaName!.trim().isNotEmpty;
 
     void handleBackNavigation() {
       FocusScope.of(context).unfocus();
@@ -372,23 +510,60 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Wandy',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-                  ),
-                  if (!isKeyboardOpen)
-                    Text(
-                      'AI Travel Copilot',
-                      style: AppTypography.bodyS.copyWith(
-                        fontSize: 11,
-                        color: AppColors.textSecondary,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isKeyboardOpen && (hasActivePlace || hasActiveArea))
+                      _BranchPreservingSingleLineText(
+                        textKey: const Key('ai_chat_header_context_label'),
+                        prefix: 'Wandy · ',
+                        placeName: hasActivePlace
+                            ? chatState.activePlaceName!
+                            : 'Khu vực ${chatState.activeAreaName!}',
+                        city: hasActivePlace ? chatState.activePlaceCity : null,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: AppColors.textPrimary,
+                        ),
+                      )
+                    else ...[
+                      const Text(
+                        'Wandy',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
                       ),
-                    ),
-                ],
+                      if (!isKeyboardOpen)
+                        if (hasActivePlace || hasActiveArea)
+                          _BranchPreservingSingleLineText(
+                            textKey: const Key('ai_chat_header_context_label'),
+                            placeName: hasActivePlace
+                                ? chatState.activePlaceName!
+                                : 'Khu vực: ${chatState.activeAreaName!}',
+                            city: hasActivePlace
+                                ? chatState.activePlaceCity
+                                : null,
+                            style: AppTypography.bodyS.copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primary,
+                            ),
+                          )
+                        else
+                          Text(
+                            'AI Travel Copilot',
+                            style: AppTypography.bodyS.copyWith(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                    ],
+                  ],
+                ),
               ),
             ],
           ),
@@ -413,8 +588,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             maxWidth: 720.0,
             child: Column(
               children: [
-                if (chatState.activePlaceName != null &&
-                    chatState.activePlaceName!.isNotEmpty)
+                if (hasActivePlace || hasActiveArea)
                   Container(
                     key: const Key('ai_chat_active_place_banner'),
                     width: double.infinity,
@@ -434,32 +608,38 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            const Padding(
-                              padding: EdgeInsets.only(top: 2),
-                              child: Icon(
-                                Icons.place_outlined,
-                                size: 16,
-                                color: AppColors.primary,
-                              ),
+                            Icon(
+                              hasActiveArea
+                                  ? Icons.travel_explore_rounded
+                                  : Icons.place_outlined,
+                              size: 16,
+                              color: AppColors.primary,
                             ),
                             const SizedBox(width: AppSpacing.xs),
                             Expanded(
-                              child: Text(
-                                'Đang hỏi về: ${chatState.activePlaceName!}',
-                                key: const Key('ai_chat_active_place_label'),
+                              child: _BranchPreservingSingleLineText(
+                                textKey: const Key('ai_chat_active_place_label'),
+                                prefix: hasActiveArea
+                                    ? 'Đang hỏi theo khu vực: '
+                                    : 'Đang hỏi về: ',
+                                placeName: hasActiveArea
+                                    ? chatState.activeAreaName!
+                                    : chatState.activePlaceName!,
+                                city: hasActivePlace
+                                    ? chatState.activePlaceCity
+                                    : null,
                                 style: AppTypography.bodyS.copyWith(
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.primary,
                                   height: 1.3,
                                 ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             const SizedBox(width: 6),
                             if (!isKeyboardOpen &&
+                                hasActivePlace &&
                                 chatState.activePlaceId != null &&
                                 chatState.activePlaceId!.trim().isNotEmpty) ...[
                               TextButton.icon(
@@ -468,7 +648,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                                 ),
                                 onPressed: () => _openPlaceDirections(
                                   placeId: chatState.activePlaceId!,
-                                  placeName: chatState.activePlaceName ?? '',
+                                  placeName: chatState.activePlaceDisplayLabel ??
+                                      chatState.activePlaceName ??
+                                      '',
                                 ),
                                 style: TextButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(
@@ -538,7 +720,61 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                             ),
                           ],
                         ),
-                        if (!isKeyboardOpen) ...[
+                        // Collapse the 4 suggestion chips once the conversation has messages
+                        // so answers stay high in the viewport instead of being pushed down.
+                        if (!isKeyboardOpen &&
+                            hasActivePlace &&
+                            chatState.visibleMessages.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: InkWell(
+                              key: const Key(
+                                'ai_chat_toggle_suggestions_button',
+                              ),
+                              borderRadius: AppRadius.pillRadius,
+                              onTap: () {
+                                setState(() {
+                                  _showSuggestionsWhenHasMessages =
+                                      !_showSuggestionsWhenHasMessages;
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 2,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _showSuggestionsWhenHasMessages
+                                          ? Icons.expand_less_rounded
+                                          : Icons.expand_more_rounded,
+                                      size: 14,
+                                      color: AppColors.primary,
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Text(
+                                      _showSuggestionsWhenHasMessages
+                                          ? 'Thu gọn gợi ý'
+                                          : 'Gợi ý câu hỏi (4)',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (!isKeyboardOpen &&
+                            hasActivePlace &&
+                            (chatState.visibleMessages.isEmpty ||
+                                _showSuggestionsWhenHasMessages)) ...[
                           const SizedBox(height: 4),
                           Wrap(
                             key: const Key('ai_chat_place_suggestions_strip'),
@@ -743,8 +979,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     ColorScheme cs,
   ) {
     final isUser = message.isUser;
+    final displayContent = isUser
+        ? message.content
+        : reorderWandyReplyAnswerFirst(
+            message.content,
+            userPrompt: message.sourceUserPrompt,
+          );
+    final msgPlaceName = message.photoPlaceName ?? message.contextPlaceName;
+    final msgPlaceCity = message.photoPlaceCity ?? message.contextPlaceCity;
 
     return Padding(
+      key: isUser ? null : _keyForAssistantBubble(message.id),
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         mainAxisAlignment:
@@ -790,7 +1035,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 children: [
                   if (isUser)
                     SelectableText(
-                      message.content,
+                      displayContent,
                       style: AppTypography.bodyM.copyWith(
                         fontSize: 14.5,
                         height: 1.48,
@@ -800,7 +1045,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   else
                     _WandyFormattedMessageText(
                       messageId: message.id,
-                      content: message.content,
+                      content: displayContent,
                       style: AppTypography.bodyM.copyWith(
                         fontSize: 14.5,
                         height: 1.5,
@@ -820,7 +1065,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       !message.isError &&
                       message.retrievalStatus == RetrievalStatus.ok &&
                       message.sources.isNotEmpty)
-                    _buildSourcesSection(message.id, message.sources, cs),
+                    _buildSourcesSection(
+                      message.id,
+                      message.sources,
+                      cs,
+                      placeName: msgPlaceName,
+                      placeCity: msgPlaceCity,
+                    ),
                   if (!isUser &&
                       !message.isError &&
                       message.retrievalStatus == RetrievalStatus.empty)
@@ -1229,11 +1480,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   void _selectCandidatePlaceAndAskPhotos({
     required String placeId,
     required String placeName,
+    String? placeCity,
   }) {
+    final isKbOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    ref.read(chatProvider.notifier).selectPlaceForChat(
+          placeId,
+          placeName: placeName,
+          placeCity: placeCity,
+        );
     ref
         .read(chatProvider.notifier)
-        .selectPlaceForChat(placeId, placeName: placeName);
-    ref.read(chatProvider.notifier).sendMessage('Cho tôi xem ảnh ở đây');
+        .sendMessage('Cho tôi xem ảnh ở đây', isKeyboardOpen: isKbOpen);
   }
 
   Future<void> _openPlacePickerForPhotoQuery() async {
@@ -1251,6 +1508,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     _selectCandidatePlaceAndAskPhotos(
       placeId: chosen.id,
       placeName: chosen.name,
+      placeCity: chosen.destinationName,
     );
   }
 
@@ -1263,6 +1521,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final items = message.photos.take(3).toList();
     final targetPlaceId = message.photoPlaceId;
     final status = message.photoStatus;
+    final msgCity = message.photoPlaceCity ?? message.contextPlaceCity;
 
     // 1. Place not yet identified -> let user pick a place first
     if (status == 'needs_place_selection' && items.isEmpty) {
@@ -1288,10 +1547,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         color: AppColors.primary,
                       ),
                       label: Text(
-                        message.placeCandidates[i].city != null &&
-                                message.placeCandidates[i].city!.isNotEmpty
-                            ? '${message.placeCandidates[i].placeName} (${message.placeCandidates[i].city})'
-                            : message.placeCandidates[i].placeName,
+                        formatPlaceWithBranch(
+                          message.placeCandidates[i].placeName,
+                          message.placeCandidates[i].city,
+                        ),
                         style: AppTypography.bodyS.copyWith(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -1306,6 +1565,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       onPressed: () => _selectCandidatePlaceAndAskPhotos(
                         placeId: message.placeCandidates[i].placeId,
                         placeName: message.placeCandidates[i].placeName,
+                        placeCity: message.placeCandidates[i].city,
                       ),
                     ),
                 ],
@@ -1610,16 +1870,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                               ),
                               const SizedBox(width: 4),
                               Expanded(
-                                child: Text(
-                                  items[i].placeName,
-                                  key: Key('wandy_photo_place_${message.id}_$i'),
+                                child: _BranchPreservingSingleLineText(
+                                  textKey: Key(
+                                    'wandy_photo_place_${message.id}_$i',
+                                  ),
+                                  placeName: items[i].placeName,
+                                  city: items[i].placeCity ?? msgCity,
                                   style: AppTypography.caption.copyWith(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.primary,
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ],
@@ -1895,14 +2156,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                           message.videoTrace!.placeName.isNotEmpty) ...[
                         const SizedBox(width: 6),
                         Expanded(
-                          child: Text(
-                            message.videoTrace!.placeName,
+                          child: _BranchPreservingSingleLineText(
+                            placeName: message.videoTrace!.placeName,
+                            city: message.photoPlaceCity ??
+                                message.contextPlaceCity,
                             style: AppTypography.caption.copyWith(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
@@ -1987,13 +2248,16 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   Widget _buildSourcesSection(
     String messageId,
     List<String> sources,
-    ColorScheme cs,
-  ) {
+    ColorScheme cs, {
+    String? placeName,
+    String? placeCity,
+  }) {
     if (sources.isEmpty) return const SizedBox.shrink();
 
     final isGrouped = sources.length >= 2;
     final isExpanded =
         !isGrouped || _expandedSourceMessageIds.contains(messageId);
+    final hasBranchLabel = placeName != null && placeName.trim().isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2061,7 +2325,6 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           )
         else
           Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(
                 Icons.auto_stories_outlined,
@@ -2069,14 +2332,25 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 color: AppColors.textSecondary,
               ),
               const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  'Nguồn đối chiếu:',
-                  style: AppTypography.label.copyWith(
-                    fontSize: 11,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
+              Expanded(
+                child: hasBranchLabel
+                    ? _BranchPreservingSingleLineText(
+                        textKey: Key('wandy_source_place_header_$messageId'),
+                        prefix: 'Nguồn đối chiếu · ',
+                        placeName: placeName,
+                        city: placeCity,
+                        style: AppTypography.label.copyWith(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
+                      )
+                    : Text(
+                        'Nguồn đối chiếu:',
+                        style: AppTypography.label.copyWith(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
               ),
             ],
           ),
@@ -2085,15 +2359,21 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           Wrap(
             spacing: 6,
             runSpacing: 6,
-            children: sources.map((url) => _buildSourceChip(url, cs)).toList(),
+            children: sources
+                .map((url) => _buildSourceChip(url, cs, placeCity: placeCity))
+                .toList(),
           ),
         ],
       ],
     );
   }
 
-  Widget _buildSourceChip(String url, ColorScheme cs) {
-    final label = _formatSourceLabel(url);
+  Widget _buildSourceChip(
+    String url,
+    ColorScheme cs, {
+    String? placeCity,
+  }) {
+    final label = _formatSourceLabel(url, placeCity: placeCity);
 
     return Tooltip(
       message: url,
@@ -2112,29 +2392,31 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               ),
               borderRadius: AppRadius.smRadius,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.open_in_new,
-                  size: 11,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: 4),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 220),
-                  child: Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 215),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.open_in_new,
+                    size: 11,
+                    color: AppColors.primary,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -2142,15 +2424,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     );
   }
 
-  String _formatSourceLabel(String url) {
+  String _formatSourceLabel(String url, {String? placeCity}) {
+    final cleanCity = placeCity?.trim() ?? '';
+    final citySuffix = cleanCity.isNotEmpty ? ' · $cleanCity' : '';
     try {
       final uri = Uri.parse(url);
       if (uri.host.contains('openstreetmap.org')) {
         final segments = uri.pathSegments;
         if (segments.length >= 2) {
-          return 'OpenStreetMap (${segments[0]}/${segments[1]})';
+          return 'OpenStreetMap$citySuffix (${segments[0]}/${segments[1]})';
         }
-        return 'OpenStreetMap';
+        return 'OpenStreetMap$citySuffix';
       }
       if (uri.host.contains('wikivoyage.org')) {
         final segments = uri.pathSegments;
@@ -2176,10 +2460,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         return 'Sun World';
       }
       if (uri.host.contains('wikipedia.org')) {
-        return 'Wikipedia';
+        return 'Wikipedia$citySuffix';
       }
       if (uri.host.contains('wikimedia.org')) {
-        return 'Wikimedia Commons';
+        return 'Wikimedia Commons$citySuffix';
       }
       if (uri.host.contains('halongbay.com.vn')) {
         return 'BQL Vịnh Hạ Long (${uri.host})';
@@ -2316,7 +2600,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               key: const Key('ai_chat_retry_button'),
               onPressed: chatState.isLoading
                   ? null
-                  : () => ref.read(chatProvider.notifier).retryLastMessage(),
+                  : () {
+                      final isKbOpen =
+                          MediaQuery.viewInsetsOf(context).bottom > 0;
+                      ref
+                          .read(chatProvider.notifier)
+                          .retryLastMessage(isKeyboardOpen: isKbOpen);
+                    },
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 minimumSize: Size.zero,

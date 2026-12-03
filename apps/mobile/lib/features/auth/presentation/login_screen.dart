@@ -163,20 +163,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final socialPort = ref.watch(authSocialPortProvider);
     final googleConfigured = socialPort.isGoogleConfigured;
     final facebookConfigured = socialPort.isFacebookConfigured;
+    final hasAnySocialProvider = googleConfigured || facebookConfigured;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final isKeyboardOpen = keyboardInset > 60;
-
-    String? socialCapabilityNote;
-    if (!googleConfigured && !facebookConfigured) {
-      socialCapabilityNote =
-          'Bản cài đặt hiện tại chưa cấu hình Google/Facebook — vui lòng đăng nhập bằng Email và mật khẩu.';
-    } else if (!googleConfigured) {
-      socialCapabilityNote =
-          'Đăng nhập Google chưa cấu hình trên bản cài đặt này.';
-    } else if (!facebookConfigured) {
-      socialCapabilityNote =
-          'Đăng nhập Facebook chưa cấu hình trên bản cài đặt này.';
-    }
 
     return Scaffold(
       backgroundColor: AppColors.warmBackground,
@@ -380,83 +369,71 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ),
                           ],
-                          SizedBox(
-                            height: isKeyboardOpen
-                                ? AppSpacing.xs
-                                : AppSpacing.md,
-                          ),
-                          const Row(
-                            children: [
-                              Expanded(child: Divider()),
-                              Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: AppSpacing.sm,
+                          if (hasAnySocialProvider) ...[
+                            SizedBox(
+                              height: isKeyboardOpen
+                                  ? AppSpacing.xs
+                                  : AppSpacing.md,
+                            ),
+                            const Row(
+                              children: [
+                                Expanded(child: Divider()),
+                                Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.sm,
+                                  ),
+                                  child: Text(
+                                    'Hoặc tiếp tục với',
+                                    style: AppTypography.caption,
+                                  ),
                                 ),
-                                child: Text(
-                                  'Hoặc tiếp tục với',
-                                  style: AppTypography.caption,
-                                ),
-                              ),
-                              Expanded(child: Divider()),
-                            ],
-                          ),
-                          SizedBox(
-                            height: isKeyboardOpen
-                                ? AppSpacing.xs
-                                : AppSpacing.mdSmall,
-                          ),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: AppButton(
-                                  key: const Key('login_google_button'),
-                                  text: googleConfigured
-                                      ? 'Google'
-                                      : 'Google (Chưa bật)',
-                                  icon: Icons.g_mobiledata_rounded,
-                                  variant: googleConfigured
-                                      ? AppButtonVariant.secondary
-                                      : AppButtonVariant.tonal,
-                                  isCompact: isKeyboardOpen,
-                                  isLoading: _socialLoading ==
-                                      SocialAuthProvider.google,
-                                  onPressed: _isBusy
-                                      ? null
-                                      : () => _socialLogin(
-                                            SocialAuthProvider.google,
-                                          ),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Expanded(
-                                child: AppButton(
-                                  key: const Key('login_facebook_button'),
-                                  text: facebookConfigured
-                                      ? 'Facebook'
-                                      : 'Facebook (Chưa bật)',
-                                  icon: Icons.facebook_rounded,
-                                  variant: facebookConfigured
-                                      ? AppButtonVariant.secondary
-                                      : AppButtonVariant.tonal,
-                                  isCompact: isKeyboardOpen,
-                                  isLoading: _socialLoading ==
-                                      SocialAuthProvider.facebook,
-                                  onPressed: _isBusy
-                                      ? null
-                                      : () => _socialLogin(
-                                            SocialAuthProvider.facebook,
-                                          ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (socialCapabilityNote != null) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              socialCapabilityNote,
-                              key: const Key('login_social_config_notice'),
-                              textAlign: TextAlign.center,
-                              style: AppTypography.caption,
+                                Expanded(child: Divider()),
+                              ],
+                            ),
+                            SizedBox(
+                              height: isKeyboardOpen
+                                  ? AppSpacing.xs
+                                  : AppSpacing.mdSmall,
+                            ),
+                            Row(
+                              children: [
+                                if (googleConfigured)
+                                  Expanded(
+                                    child: AppButton(
+                                      key: const Key('login_google_button'),
+                                      text: 'Google',
+                                      icon: Icons.g_mobiledata_rounded,
+                                      variant: AppButtonVariant.secondary,
+                                      isCompact: isKeyboardOpen,
+                                      isLoading: _socialLoading ==
+                                          SocialAuthProvider.google,
+                                      onPressed: _isBusy
+                                          ? null
+                                          : () => _socialLogin(
+                                                SocialAuthProvider.google,
+                                              ),
+                                    ),
+                                  ),
+                                if (googleConfigured && facebookConfigured)
+                                  const SizedBox(width: AppSpacing.sm),
+                                if (facebookConfigured)
+                                  Expanded(
+                                    child: AppButton(
+                                      key: const Key('login_facebook_button'),
+                                      text: 'Facebook',
+                                      icon: Icons.facebook_rounded,
+                                      variant: AppButtonVariant.secondary,
+                                      isCompact: isKeyboardOpen,
+                                      isLoading: _socialLoading ==
+                                          SocialAuthProvider.facebook,
+                                      onPressed: _isBusy
+                                          ? null
+                                          : () => _socialLogin(
+                                                SocialAuthProvider.facebook,
+                                              ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                           const SizedBox(height: AppSpacing.mdSmall),

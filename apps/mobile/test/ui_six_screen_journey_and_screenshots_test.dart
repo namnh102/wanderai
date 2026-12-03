@@ -1105,9 +1105,9 @@ void main() {
       await _pumpFrames(tester, 8);
 
       // ── 1. LOGIN SCREEN ──
-      expect(find.byKey(const Key('login_social_config_notice')), findsOneWidget);
-      expect(find.text('Google (Chưa bật)'), findsOneWidget);
-      expect(find.text('Facebook (Chưa bật)'), findsOneWidget);
+      expect(find.byKey(const Key('login_social_config_notice')), findsNothing);
+      expect(find.byKey(const Key('login_google_button')), findsNothing);
+      expect(find.byKey(const Key('login_facebook_button')), findsNothing);
 
       // Open soft keyboard -> login CTA remains accessible without RenderFlex overflow
       tester.view.viewInsets = const FakeViewPadding(bottom: 560);
@@ -1723,6 +1723,7 @@ void main() {
         find.text('Đang hỏi về: Bánh Xèo Bà Dưỡng'),
         findsOneWidget,
       );
+      expect(find.text(' · Đà Nẵng'), findsWidgets);
       // T5: Disambiguated "Bỏ chọn" button on active-place banner vs "×" inside typing field
       expect(find.text('Bỏ chọn'), findsOneWidget);
 
@@ -1761,7 +1762,7 @@ void main() {
       _simulatedKeyboardHeight.value = 0.0;
       await _pumpFrames(tester, 4);
 
-      // BUG-07: Tap Xóa cuộc trò chuyện -> messages cleared, active place "Đang hỏi về: Bánh Xèo Bà Dưỡng" PRESERVED!
+      // BUG-07: Tap Xóa cuộc trò chuyện -> messages cleared, active place "Đang hỏi về: Bánh Xèo Bà Dưỡng · Đà Nẵng" PRESERVED!
       await tester.tap(
         find.byKey(const Key('ai_chat_clear_conversation_button')),
       );
@@ -1770,6 +1771,7 @@ void main() {
         find.text('Đang hỏi về: Bánh Xèo Bà Dưỡng'),
         findsOneWidget,
       );
+      expect(find.text(' · Đà Nẵng'), findsWidgets);
       expect(
         find.byKey(const Key('ai_chat_place_suggestions_strip')),
         findsOneWidget,

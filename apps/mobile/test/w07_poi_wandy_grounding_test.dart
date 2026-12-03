@@ -209,7 +209,15 @@ void main() {
         findsOneWidget,
       );
 
-      // 4. Ask Question 2: "Giá vé và giờ mở cửa theo nguồn nào?"
+      // 4. Suggestion chips auto-collapse once conversation has messages; expand via "Gợi ý" then ask Question 2
+      expect(
+        find.byKey(const Key('ai_chat_place_suggestions_strip')),
+        findsNothing,
+      );
+      await tester.tap(
+        find.byKey(const Key('ai_chat_toggle_suggestions_button')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Giá vé và giờ mở cửa theo nguồn nào?'));
       await tester.pumpAndSettle();
 
@@ -372,7 +380,10 @@ void main() {
         find.textContaining('chưa có thông tin giá vé đã xác minh'),
         findsOneWidget,
       );
-      expect(find.text('OpenStreetMap (way/674228542)'), findsOneWidget);
+      expect(
+        find.text('OpenStreetMap · Hạ Long (way/674228542)'),
+        findsOneWidget,
+      );
     },
   );
 }

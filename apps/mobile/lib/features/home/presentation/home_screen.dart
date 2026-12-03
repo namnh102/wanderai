@@ -1199,7 +1199,7 @@ class _RecommendationEntryCard extends StatelessWidget {
           ? 'Theo sở thích của bạn: $labels...'
           : 'Theo sở thích của bạn: $labels';
     } else {
-      subtitle = 'Địa điểm phù hợp với sở thích và ngân sách của bạn';
+      subtitle = 'Xếp hạng địa điểm gợi ý dựa trên sở thích du lịch bạn chọn';
     }
 
     return AppCard(

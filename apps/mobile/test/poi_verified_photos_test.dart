@@ -429,12 +429,13 @@ void main() {
       await tester.tap(find.byIcon(Icons.send_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Chọn địa điểm'), findsOneWidget);
-      expect(find.text('Chợ Hạ Long II (Hạ Long)'), findsOneWidget);
+      expect(find.text('Chợ Hạ Long II · Hạ Long'), findsOneWidget);
 
-      // 2. Tap candidate chip "Chợ Hạ Long II (Hạ Long)" -> triggers empty verified photos state!
-      await tester.tap(find.text('Chợ Hạ Long II (Hạ Long)'));
+      // 2. Tap candidate chip "Chợ Hạ Long II · Hạ Long" -> triggers empty verified photos state!
+      await tester.tap(find.text('Chợ Hạ Long II · Hạ Long'));
       await tester.pumpAndSettle();
       expect(find.text('Đang hỏi về: Chợ Hạ Long II'), findsOneWidget);
+      expect(find.text(' · Hạ Long'), findsWidgets);
       expect(
         find.text('GoMate chưa có ảnh đã xác minh cho địa điểm này'),
         findsOneWidget,

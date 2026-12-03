@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/chat_models.dart';
 import '../data/chat_repository.dart';
@@ -19,6 +20,28 @@ enum WandyErrorKind {
   invalidSession,
   validation,
   unknown,
+}
+
+class WandyTurnTimingRecord {
+  final String turnId;
+  final String scopeKey;
+  final String mode;
+  final bool keyboardOpen;
+  final int tapToAckMs;
+  final int? tapToUsefulMs;
+  final String outcome;
+  final DateTime recordedAt;
+
+  const WandyTurnTimingRecord({
+    required this.turnId,
+    required this.scopeKey,
+    required this.mode,
+    required this.keyboardOpen,
+    required this.tapToAckMs,
+    this.tapToUsefulMs,
+    required this.outcome,
+    required this.recordedAt,
+  });
 }
 
 class WandySupportLogEntry {
@@ -50,17 +73,23 @@ class WandySupportLogEntry {
 class _FailedChatTurn {
   final String userMessageId;
   final String message;
+  final String outboundMessage;
   final String? sessionId;
   final String? placeId;
   final String? placeName;
+  final String? placeCity;
+  final String? areaName;
   final String scopeKey;
 
   const _FailedChatTurn({
     required this.userMessageId,
     required this.message,
+    required this.outboundMessage,
     required this.sessionId,
     required this.placeId,
     required this.placeName,
+    required this.placeCity,
+    required this.areaName,
     required this.scopeKey,
   });
 
@@ -71,9 +100,12 @@ class _FailedChatTurn {
     return _FailedChatTurn(
       userMessageId: userMessageId,
       message: message,
+      outboundMessage: outboundMessage,
       sessionId: clearSessionId ? null : (sessionId ?? this.sessionId),
       placeId: placeId,
       placeName: placeName,
+      placeCity: placeCity,
+      areaName: areaName,
       scopeKey: scopeKey,
     );
   }
@@ -90,6 +122,10 @@ class _ScopeRuntimeState {
   _FailedChatTurn? lastFailedTurn;
   String draftText = '';
   bool isDraftAutoPrefilled = false;
+  String? boundPlaceId;
+  String? boundPlaceName;
+  String? boundPlaceCity;
+  String? boundAreaName;
 }
 
 class _MappedWandyError {
@@ -132,8 +168,13 @@ class ChatState {
   final String? selectedTripTitle;
   final String? activePlaceId;
   final String? activePlaceName;
+  final String? activePlaceCity;
+  final String? activeAreaName;
+  final String threadScopeKey;
   final String currentDraft;
   final bool isCurrentDraftAutoPrefilled;
+  final int? lastTapToAckMs;
+  final int? lastTapToUsefulMs;
 
   const ChatState({
     this.messages = const [],
@@ -147,14 +188,28 @@ class ChatState {
     this.selectedTripTitle,
     this.activePlaceId,
     this.activePlaceName,
+    this.activePlaceCity,
+    this.activeAreaName,
+    this.threadScopeKey = '',
     this.currentDraft = '',
     this.isCurrentDraftAutoPrefilled = false,
+    this.lastTapToAckMs,
+    this.lastTapToUsefulMs,
   });
 
   bool get isLoading => status == ChatStatus.loading;
   bool get hasError => status == ChatStatus.error;
 
-  String get activeScopeKey => ChatNotifier.scopeKeyForPlace(activePlaceId);
+  String get activeScopeKey => threadScopeKey.isNotEmpty
+      ? threadScopeKey
+      : ChatNotifier.scopeKeyForPlace(activePlaceId);
+
+  String? get activePlaceDisplayLabel {
+    if (activePlaceName != null && activePlaceName!.trim().isNotEmpty) {
+      return formatPlaceWithBranch(activePlaceName, activePlaceCity);
+    }
+    return null;
+  }
 
   List<ChatMessage> get visibleMessages {
     final targetScope = activeScopeKey;
@@ -175,12 +230,18 @@ class ChatState {
     String? selectedTripTitle,
     String? activePlaceId,
     String? activePlaceName,
+    String? activePlaceCity,
+    String? activeAreaName,
+    String? threadScopeKey,
     String? currentDraft,
     bool? isCurrentDraftAutoPrefilled,
+    int? lastTapToAckMs,
+    int? lastTapToUsefulMs,
     bool clearError = false,
     bool clearSessionId = false,
     bool clearSelectedTrip = false,
     bool clearActivePlace = false,
+    bool clearActiveArea = false,
   }) {
     return ChatState(
       messages: messages ?? this.messages,
@@ -202,9 +263,16 @@ class ChatState {
           clearActivePlace ? null : (activePlaceId ?? this.activePlaceId),
       activePlaceName:
           clearActivePlace ? null : (activePlaceName ?? this.activePlaceName),
+      activePlaceCity:
+          clearActivePlace ? null : (activePlaceCity ?? this.activePlaceCity),
+      activeAreaName:
+          clearActiveArea ? null : (activeAreaName ?? this.activeAreaName),
+      threadScopeKey: threadScopeKey ?? this.threadScopeKey,
       currentDraft: currentDraft ?? this.currentDraft,
       isCurrentDraftAutoPrefilled:
           isCurrentDraftAutoPrefilled ?? this.isCurrentDraftAutoPrefilled,
+      lastTapToAckMs: lastTapToAckMs ?? this.lastTapToAckMs,
+      lastTapToUsefulMs: lastTapToUsefulMs ?? this.lastTapToUsefulMs,
     );
   }
 }
@@ -219,11 +287,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
   final Map<String, _ScopeRuntimeState> _scopes =
       <String, _ScopeRuntimeState>{};
   final List<WandySupportLogEntry> _supportLogs = <WandySupportLogEntry>[];
+  final List<WandyTurnTimingRecord> _timingRecords = <WandyTurnTimingRecord>[];
 
   ChatNotifier(this._repository, this._ref) : super(const ChatState());
 
   List<WandySupportLogEntry> get recentSupportLogs =>
       List<WandySupportLogEntry>.unmodifiable(_supportLogs);
+
+  List<WandyTurnTimingRecord> get recentTimingRecords =>
+      List<WandyTurnTimingRecord>.unmodifiable(_timingRecords);
 
   static String scopeKeyForPlace(String? placeId) {
     final trimmed = placeId?.trim();
@@ -292,24 +364,70 @@ class ChatNotifier extends StateNotifier<ChatState> {
     );
   }
 
+  void _scheduleFrameCallback(VoidCallback callback) {
+    try {
+      final binding = SchedulerBinding.instance;
+      if (binding.schedulerPhase == SchedulerPhase.idle) {
+        binding.addPostFrameCallback((_) => callback());
+        binding.scheduleFrame();
+      } else {
+        binding.addPostFrameCallback((_) => callback());
+      }
+    } catch (_) {
+      callback();
+    }
+  }
+
+  void _recordTurnTiming({
+    required String turnId,
+    required String scopeKey,
+    required String mode,
+    required bool keyboardOpen,
+    required int tapToAckMs,
+    int? tapToUsefulMs,
+    required String outcome,
+  }) {
+    final rec = WandyTurnTimingRecord(
+      turnId: turnId,
+      scopeKey: scopeKey,
+      mode: mode,
+      keyboardOpen: keyboardOpen,
+      tapToAckMs: tapToAckMs,
+      tapToUsefulMs: tapToUsefulMs,
+      outcome: outcome,
+      recordedAt: DateTime.now(),
+    );
+    _timingRecords.add(rec);
+    if (_timingRecords.length > 40) {
+      _timingRecords.removeAt(0);
+    }
+    // ignore: avoid_print
+    print(
+      '[GoMate][WandyTiming] milestone=$outcome turn=$turnId '
+      'mode=$mode keyboard=$keyboardOpen '
+      'tap_to_ack_ms=$tapToAckMs '
+      'tap_to_useful_ms=${tapToUsefulMs ?? "-"} '
+      'scope=$scopeKey',
+    );
+  }
+
   void _syncActiveState({
     List<ChatMessage>? messages,
-    String? activePlaceId,
-    String? activePlaceName,
-    bool updateActivePlace = false,
+    String? threadScopeKey,
     String? selectedTripId,
     String? selectedTripTitle,
     bool updateSelectedTrip = false,
+    int? lastTapToAckMs,
+    int? lastTapToUsefulMs,
   }) {
-    final nextPlaceId =
-        updateActivePlace ? activePlaceId : state.activePlaceId;
-    final nextPlaceName =
-        updateActivePlace ? activePlaceName : state.activePlaceName;
+    final resolvedScopeKey = (threadScopeKey != null && threadScopeKey.isNotEmpty)
+        ? threadScopeKey
+        : state.activeScopeKey;
+    final activeScope = _scopeFor(resolvedScopeKey);
     final nextTripId =
         updateSelectedTrip ? selectedTripId : state.selectedTripId;
     final nextTripTitle =
         updateSelectedTrip ? selectedTripTitle : state.selectedTripTitle;
-    final activeScope = _scopeFor(scopeKeyForPlace(nextPlaceId));
 
     state = ChatState(
       messages: messages ?? state.messages,
@@ -323,10 +441,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
       lastFailedMessage: activeScope.lastFailedTurn?.message,
       selectedTripId: nextTripId,
       selectedTripTitle: nextTripTitle,
-      activePlaceId: nextPlaceId,
-      activePlaceName: nextPlaceName,
+      activePlaceId: activeScope.boundPlaceId,
+      activePlaceName: activeScope.boundPlaceName,
+      activePlaceCity: activeScope.boundPlaceCity,
+      activeAreaName: activeScope.boundAreaName,
+      threadScopeKey: resolvedScopeKey,
       currentDraft: activeScope.draftText,
       isCurrentDraftAutoPrefilled: activeScope.isDraftAutoPrefilled,
+      lastTapToAckMs: lastTapToAckMs ?? state.lastTapToAckMs,
+      lastTapToUsefulMs: lastTapToUsefulMs ?? state.lastTapToUsefulMs,
     );
   }
 
@@ -361,6 +484,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     required String assistantMessageId,
     required String placeId,
     required String? fallbackPlaceName,
+    required String? fallbackPlaceCity,
     required int authEpoch,
     required String? serverPhotoStatus,
   }) async {
@@ -370,6 +494,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
       if (!mounted || authEpoch != _authEpoch) return;
 
       final extracted = WandyPhotoItem.fromPlaceModel(place, maxPhotos: 3);
+      final resolvedCity =
+          (place.destinationName != null && place.destinationName!.trim().isNotEmpty)
+              ? place.destinationName!.trim()
+              : fallbackPlaceCity;
       _updateMessageById(assistantMessageId, (existing) {
         if (existing.photoPlaceId != placeId) return existing;
         if (extracted.isNotEmpty) {
@@ -378,6 +506,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
             photoStatus: 'ok',
             photoPlaceId: place.id,
             photoPlaceName: place.name,
+            photoPlaceCity: resolvedCity,
             isLoadingPhotos: false,
           );
         }
@@ -385,6 +514,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
           photoStatus: serverPhotoStatus ?? 'empty',
           photoPlaceId: place.id,
           photoPlaceName: place.name,
+          photoPlaceCity: resolvedCity,
           isLoadingPhotos: false,
         );
       });
@@ -395,6 +525,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         return existing.copyWith(
           photoStatus: serverPhotoStatus ?? 'empty',
           photoPlaceName: existing.photoPlaceName ?? fallbackPlaceName,
+          photoPlaceCity: existing.photoPlaceCity ?? fallbackPlaceCity,
           isLoadingPhotos: false,
         );
       });
@@ -419,14 +550,17 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   /// Send message to Wandy with single-flight protection per scope,
-  /// optimistic user bubble, strict scope isolation, and fail-closed error handling.
-  Future<void> sendMessage(String text) async {
+  /// optimistic user bubble, strict scope isolation, proactive city-switch
+  /// context alignment, and on-device timing telemetry.
+  Future<void> sendMessage(
+    String text, {
+    bool isKeyboardOpen = false,
+  }) async {
+    final turnSw = Stopwatch()..start();
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
-    final String? boundPlaceId = state.activePlaceId;
-    final String? boundPlaceName = state.activePlaceName;
-    final String originScopeKey = scopeKeyForPlace(boundPlaceId);
+    final String originScopeKey = state.activeScopeKey;
     final _ScopeRuntimeState scope = _scopeFor(originScopeKey);
 
     if (scope.inFlightCount > 0) {
@@ -434,9 +568,62 @@ class ChatNotifier extends StateNotifier<ChatState> {
         event: 'ignored_duplicate_send',
         scopeKey: originScopeKey,
         sessionId: scope.sessionId,
-        placeId: boundPlaceId,
+        placeId: scope.boundPlaceId,
       );
       return;
+    }
+
+    // Check if the customer proactively switched city/region inside the conversation
+    final bool hadPriorContextInScope = scope.boundPlaceId != null ||
+        scope.boundAreaName != null ||
+        state.messages.any((m) => scopeKeyForMessage(m) == originScopeKey);
+    String? priorImpliedCity = scope.boundPlaceCity ?? scope.boundAreaName;
+    if (priorImpliedCity == null && hadPriorContextInScope) {
+      for (final m in state.messages.reversed) {
+        if (scopeKeyForMessage(m) != originScopeKey) continue;
+        final c = detectProactiveCitySwitch(m.content);
+        if (c != null) {
+          priorImpliedCity = c;
+          break;
+        }
+      }
+    }
+
+    final String? switchedCity = hadPriorContextInScope
+        ? detectProactiveCitySwitch(
+            trimmed,
+            currentCity: priorImpliedCity,
+            currentPlaceName: scope.boundPlaceName,
+          )
+        : null;
+
+    if (switchedCity != null &&
+        (scope.boundPlaceId != null ||
+            scope.boundAreaName != null ||
+            priorImpliedCity != null)) {
+      scope.boundPlaceId = null;
+      scope.boundPlaceName = null;
+      scope.boundPlaceCity = null;
+      scope.boundAreaName = switchedCity;
+      scope.sessionId = null;
+    }
+
+    final String? boundPlaceId = scope.boundPlaceId;
+    final String? boundPlaceName = scope.boundPlaceName;
+    final String? boundPlaceCity = scope.boundPlaceCity;
+    final String? boundAreaName = scope.boundAreaName;
+
+    // Ensure next turns after a proactive city switch (e.g. "Huế") carry that
+    // active region to the backend even when the user writes "ở đây" / "vé bao nhiêu?".
+    String outboundMessage = trimmed;
+    if (boundPlaceId == null &&
+        boundAreaName != null &&
+        boundAreaName.isNotEmpty) {
+      final mentionsCurrentArea = detectProactiveCitySwitch(trimmed) == boundAreaName ||
+          trimmed.toLowerCase().contains(boundAreaName.toLowerCase());
+      if (!mentionsCurrentArea) {
+        outboundMessage = '$trimmed (tại $boundAreaName)';
+      }
     }
 
     final existingFailed = scope.lastFailedTurn;
@@ -462,8 +649,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
         timestamp: DateTime.now(),
         photoPlaceId: boundPlaceId,
         photoPlaceName: boundPlaceName,
+        photoPlaceCity: boundPlaceCity,
         contextPlaceId: boundPlaceId,
         contextPlaceName: boundPlaceName,
+        contextPlaceCity: boundPlaceCity,
+        contextAreaName: boundAreaName,
         scopeKey: originScopeKey,
       );
       nextMessages = [...state.messages, userMessage];
@@ -476,16 +666,23 @@ class ChatNotifier extends StateNotifier<ChatState> {
       originScopeKey: originScopeKey,
       userMessageId: userMessageId,
       trimmedMessage: trimmed,
+      outboundMessage: outboundMessage,
       requestSessionId: requestSessionId,
       boundPlaceId: boundPlaceId,
       boundPlaceName: boundPlaceName,
+      boundPlaceCity: boundPlaceCity,
+      boundAreaName: boundAreaName,
       optimisticMessages: nextMessages,
+      turnStopwatch: turnSw,
+      turnMode: isKeyboardOpen ? 'send_keyboard_open' : 'send',
+      isKeyboardOpen: isKeyboardOpen,
     );
   }
 
   /// Retry the last failed message in the active scope without duplicating
   /// the user bubble and while preserving the exact message, session, and place.
-  Future<void> retryLastMessage() async {
+  Future<void> retryLastMessage({bool isKeyboardOpen = false}) async {
+    final turnSw = Stopwatch()..start();
     final String originScopeKey = state.activeScopeKey;
     final _ScopeRuntimeState scope = _scopeFor(originScopeKey);
 
@@ -494,7 +691,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         event: 'ignored_duplicate_retry',
         scopeKey: originScopeKey,
         sessionId: scope.sessionId,
-        placeId: state.activePlaceId,
+        placeId: scope.boundPlaceId,
       );
       return;
     }
@@ -515,8 +712,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
           timestamp: DateTime.now(),
           photoPlaceId: failed.placeId,
           photoPlaceName: failed.placeName,
+          photoPlaceCity: failed.placeCity,
           contextPlaceId: failed.placeId,
           contextPlaceName: failed.placeName,
+          contextPlaceCity: failed.placeCity,
+          contextAreaName: failed.areaName,
           scopeKey: failed.scopeKey,
         ),
       ];
@@ -526,10 +726,16 @@ class ChatNotifier extends StateNotifier<ChatState> {
       originScopeKey: failed.scopeKey,
       userMessageId: failed.userMessageId,
       trimmedMessage: failed.message,
+      outboundMessage: failed.outboundMessage,
       requestSessionId: failed.sessionId,
       boundPlaceId: failed.placeId,
       boundPlaceName: failed.placeName,
+      boundPlaceCity: failed.placeCity,
+      boundAreaName: failed.areaName,
       optimisticMessages: nextMessages,
+      turnStopwatch: turnSw,
+      turnMode: 'retry',
+      isKeyboardOpen: isKeyboardOpen,
     );
   }
 
@@ -537,10 +743,16 @@ class ChatNotifier extends StateNotifier<ChatState> {
     required String originScopeKey,
     required String userMessageId,
     required String trimmedMessage,
+    required String outboundMessage,
     required String? requestSessionId,
     required String? boundPlaceId,
     required String? boundPlaceName,
+    required String? boundPlaceCity,
+    required String? boundAreaName,
     required List<ChatMessage> optimisticMessages,
+    required Stopwatch turnStopwatch,
+    required String turnMode,
+    required bool isKeyboardOpen,
   }) async {
     final _ScopeRuntimeState scope = _scopeFor(originScopeKey);
     final int requestAuthEpoch = _authEpoch;
@@ -553,7 +765,27 @@ class ChatNotifier extends StateNotifier<ChatState> {
     scope.errorKind = null;
     scope.retryAfterSeconds = null;
 
-    _syncActiveState(messages: optimisticMessages);
+    int ackMs = turnStopwatch.elapsedMilliseconds;
+    if (ackMs < 1) ackMs = 1;
+    _syncActiveState(
+      messages: optimisticMessages,
+      lastTapToAckMs: ackMs,
+    );
+    _scheduleFrameCallback(() {
+      final paintedAckMs = turnStopwatch.elapsedMilliseconds < 1
+          ? 1
+          : turnStopwatch.elapsedMilliseconds;
+      ackMs = paintedAckMs;
+      if (mounted) {
+        state = state.copyWith(lastTapToAckMs: paintedAckMs);
+      }
+      // ignore: avoid_print
+      print(
+        '[GoMate][WandyTiming] milestone=ack turn=$userMessageId '
+        'mode=$turnMode keyboard=$isKeyboardOpen '
+        'tap_to_ack_ms=$paintedAckMs scope=$originScopeKey',
+      );
+    });
 
     _recordSupportLog(
       event: 'send_start',
@@ -564,7 +796,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     try {
       final request = ChatRequest(
-        message: trimmedMessage,
+        message: outboundMessage,
         sessionId: requestSessionId,
         placeId: boundPlaceId,
         placeName: boundPlaceName,
@@ -608,6 +840,24 @@ class ChatNotifier extends StateNotifier<ChatState> {
               response.photoPlaceName!.isNotEmpty)
           ? response.photoPlaceName
           : boundPlaceName;
+      final effectivePlaceCity = (response.photoPlaceCity != null &&
+              response.photoPlaceCity!.isNotEmpty)
+          ? response.photoPlaceCity
+          : (boundPlaceCity ?? boundAreaName);
+
+      // If user was in an area switch (e.g. Huế) and backend resolved a specific POI in that area,
+      // keep the scope aligned with that resolved POI + city.
+      if (scope.boundPlaceId == null &&
+          scope.boundAreaName != null &&
+          effectivePlaceId != null &&
+          effectivePlaceId.isNotEmpty &&
+          effectivePlaceName != null &&
+          effectivePlaceName.isNotEmpty) {
+        scope.boundPlaceId = effectivePlaceId;
+        scope.boundPlaceName = effectivePlaceName;
+        scope.boundPlaceCity = effectivePlaceCity ?? scope.boundAreaName;
+        scope.boundAreaName = null;
+      }
 
       String? initialPhotoStatus = response.photoStatus;
       if (wantsPhotos && initialPhotoStatus == null) {
@@ -624,6 +874,27 @@ class ChatNotifier extends StateNotifier<ChatState> {
           effectivePlaceId.isNotEmpty &&
           response.photos.isEmpty;
 
+      final hydratedPhotos = response.photos
+          .take(3)
+          .map(
+            (p) => (p.placeCity == null || p.placeCity!.isEmpty) &&
+                    effectivePlaceCity != null &&
+                    effectivePlaceCity.isNotEmpty
+                ? WandyPhotoItem(
+                    imageUrl: p.imageUrl,
+                    caption: p.caption,
+                    artist: p.artist,
+                    license: p.license,
+                    sourceName: p.sourceName,
+                    sourceUrl: p.sourceUrl,
+                    placeId: p.placeId,
+                    placeName: p.placeName,
+                    placeCity: effectivePlaceCity,
+                  )
+                : p,
+          )
+          .toList();
+
       final assistantId =
           'assistant_${++_msgSeq}_${DateTime.now().millisecondsSinceEpoch}';
       final assistantMessage = ChatMessage(
@@ -638,12 +909,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
         planningContext: resolvedPlanCtx,
         videos: response.videos.take(3).toList(),
         videoTrace: response.videoTrace,
-        photos: response.photos.take(3).toList(),
+        photos: hydratedPhotos,
         photoStatus: initialPhotoStatus,
         photoPlaceId: effectivePlaceId,
         photoPlaceName: effectivePlaceName,
+        photoPlaceCity: effectivePlaceCity,
         contextPlaceId: boundPlaceId,
         contextPlaceName: boundPlaceName,
+        contextPlaceCity: boundPlaceCity,
+        contextAreaName: boundAreaName,
         scopeKey: originScopeKey,
         placeCandidates: response.placeCandidates,
         isLoadingPhotos: shouldHydrateFromPlaceDetail,
@@ -663,7 +937,35 @@ class ChatNotifier extends StateNotifier<ChatState> {
         placeId: boundPlaceId,
       );
 
-      _syncActiveState(messages: nextMessages);
+      final immediateUsefulMs = turnStopwatch.elapsedMilliseconds < ackMs
+          ? ackMs
+          : turnStopwatch.elapsedMilliseconds;
+      _syncActiveState(
+        messages: nextMessages,
+        lastTapToAckMs: ackMs,
+        lastTapToUsefulMs: immediateUsefulMs,
+      );
+
+      _scheduleFrameCallback(() {
+        final paintedUsefulMs = turnStopwatch.elapsedMilliseconds < ackMs
+            ? ackMs
+            : turnStopwatch.elapsedMilliseconds;
+        if (mounted) {
+          state = state.copyWith(
+            lastTapToAckMs: ackMs,
+            lastTapToUsefulMs: paintedUsefulMs,
+          );
+        }
+        _recordTurnTiming(
+          turnId: userMessageId,
+          scopeKey: originScopeKey,
+          mode: turnMode,
+          keyboardOpen: isKeyboardOpen,
+          tapToAckMs: ackMs,
+          tapToUsefulMs: paintedUsefulMs,
+          outcome: 'useful_answer',
+        );
+      });
 
       if (shouldHydrateFromPlaceDetail) {
         unawaited(
@@ -671,6 +973,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
             assistantMessageId: assistantId,
             placeId: effectivePlaceId,
             fallbackPlaceName: effectivePlaceName,
+            fallbackPlaceCity: effectivePlaceCity,
             authEpoch: requestAuthEpoch,
             serverPhotoStatus: response.photoStatus,
           ),
@@ -699,6 +1002,21 @@ class ChatNotifier extends StateNotifier<ChatState> {
         placeId: boundPlaceId,
       );
 
+      _scheduleFrameCallback(() {
+        final paintedErrMs = turnStopwatch.elapsedMilliseconds < ackMs
+            ? ackMs
+            : turnStopwatch.elapsedMilliseconds;
+        _recordTurnTiming(
+          turnId: userMessageId,
+          scopeKey: originScopeKey,
+          mode: turnMode,
+          keyboardOpen: isKeyboardOpen,
+          tapToAckMs: ackMs,
+          tapToUsefulMs: paintedErrMs,
+          outcome: 'error_${mapped.kind.name}',
+        );
+      });
+
       // Handle 401 Unauthorized -> log out, clear sessionIds across scopes, surface auth expiry
       if (status == 401) {
         _authEpoch++;
@@ -718,9 +1036,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
         scope.lastFailedTurn = _FailedChatTurn(
           userMessageId: userMessageId,
           message: trimmedMessage,
+          outboundMessage: outboundMessage,
           sessionId: null,
           placeId: boundPlaceId,
           placeName: boundPlaceName,
+          placeCity: boundPlaceCity,
+          areaName: boundAreaName,
           scopeKey: originScopeKey,
         );
         if (activeScope != scope) {
@@ -744,9 +1065,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
         scope.lastFailedTurn = _FailedChatTurn(
           userMessageId: userMessageId,
           message: trimmedMessage,
+          outboundMessage: outboundMessage,
           sessionId: null,
           placeId: boundPlaceId,
           placeName: boundPlaceName,
+          placeCity: boundPlaceCity,
+          areaName: boundAreaName,
           scopeKey: originScopeKey,
         );
         _syncActiveState();
@@ -761,9 +1085,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
       scope.lastFailedTurn = _FailedChatTurn(
         userMessageId: userMessageId,
         message: trimmedMessage,
+        outboundMessage: outboundMessage,
         sessionId: requestSessionId ?? scope.sessionId,
         placeId: boundPlaceId,
         placeName: boundPlaceName,
+        placeCity: boundPlaceCity,
+        areaName: boundAreaName,
         scopeKey: originScopeKey,
       );
       _syncActiveState();
@@ -792,9 +1119,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
       scope.lastFailedTurn = _FailedChatTurn(
         userMessageId: userMessageId,
         message: trimmedMessage,
+        outboundMessage: outboundMessage,
         sessionId: requestSessionId ?? scope.sessionId,
         placeId: boundPlaceId,
         placeName: boundPlaceName,
+        placeCity: boundPlaceCity,
+        areaName: boundAreaName,
         scopeKey: originScopeKey,
       );
       _syncActiveState();
@@ -820,10 +1150,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
   void selectPlaceForChat(
     String? placeId, {
     String? placeName,
+    String? placeCity,
     String? suggestedPrompt,
   }) {
     if (placeId == null || placeId.trim().isEmpty) {
       final generalScope = _scopeFor(generalScopeKey);
+      generalScope.boundPlaceId = null;
+      generalScope.boundPlaceName = null;
+      generalScope.boundPlaceCity = null;
+      generalScope.boundAreaName = null;
       if (suggestedPrompt != null &&
           suggestedPrompt.trim().isNotEmpty &&
           (generalScope.draftText.trim().isEmpty ||
@@ -831,17 +1166,22 @@ class ChatNotifier extends StateNotifier<ChatState> {
         generalScope.draftText = suggestedPrompt;
         generalScope.isDraftAutoPrefilled = true;
       }
-      _syncActiveState(
-        activePlaceId: null,
-        activePlaceName: null,
-        updateActivePlace: true,
-      );
+      _syncActiveState(threadScopeKey: generalScopeKey);
       return;
     }
 
     final normalizedId = placeId.trim();
     final normalizedName = placeName?.trim();
-    final targetScope = _scopeFor(scopeKeyForPlace(normalizedId));
+    final normalizedCity =
+        (placeCity != null && placeCity.trim().isNotEmpty)
+            ? placeCity.trim()
+            : null;
+    final targetKey = scopeKeyForPlace(normalizedId);
+    final targetScope = _scopeFor(targetKey);
+    targetScope.boundPlaceId = normalizedId;
+    targetScope.boundPlaceName = normalizedName;
+    targetScope.boundPlaceCity = normalizedCity;
+    targetScope.boundAreaName = null;
     if (suggestedPrompt != null &&
         suggestedPrompt.trim().isNotEmpty &&
         (targetScope.draftText.trim().isEmpty ||
@@ -850,11 +1190,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       targetScope.isDraftAutoPrefilled = true;
     }
 
-    _syncActiveState(
-      activePlaceId: normalizedId,
-      activePlaceName: normalizedName,
-      updateActivePlace: true,
-    );
+    _syncActiveState(threadScopeKey: targetKey);
   }
 
   /// Clear in-memory conversation and best-effort clear server session.

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
@@ -14,6 +15,49 @@ import '../../home/providers/home_provider.dart';
 import '../../recommendations/providers/recommendation_provider.dart';
 import '../data/profile_models.dart';
 import '../providers/profile_provider.dart';
+
+String formatDotThousandsVnd(int amount) {
+  final safe = amount < 0 ? 0 : amount;
+  final digits = safe.toString();
+  final sb = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      sb.write('.');
+    }
+    sb.write(digits[i]);
+  }
+  return sb.toString();
+}
+
+int parseDotThousandsVnd(String raw) {
+  final digits = raw.replaceAll(RegExp(r'[^\d]'), '');
+  if (digits.isEmpty) return 0;
+  return int.tryParse(digits) ?? 0;
+}
+
+class _DotThousandsVndInputFormatter extends TextInputFormatter {
+  const _DotThousandsVndInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
+    if (digits.isEmpty) {
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
+    final parsed = int.tryParse(digits) ?? 0;
+    final formatted = formatDotThousandsVnd(parsed);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
 
 class PreferencesScreen extends ConsumerStatefulWidget {
   const PreferencesScreen({super.key});
@@ -45,11 +89,13 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> {
   }
 
   void _syncBudgetControllers(TravelPreferences prefs) {
-    if (!_minController.isFocused && _minController.text != prefs.budgetMin.toString()) {
-      _minController.text = prefs.budgetMin.toString();
+    final formattedMin = formatDotThousandsVnd(prefs.budgetMin);
+    final formattedMax = formatDotThousandsVnd(prefs.budgetMax);
+    if (!_minController.isFocused && _minController.text != formattedMin) {
+      _minController.text = formattedMin;
     }
-    if (!_maxController.isFocused && _maxController.text != prefs.budgetMax.toString()) {
-      _maxController.text = prefs.budgetMax.toString();
+    if (!_maxController.isFocused && _maxController.text != formattedMax) {
+      _maxController.text = formattedMax;
     }
   }
 
@@ -92,7 +138,8 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> {
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'GoMate sẽ gợi ý điểm đến và lộ trình phù hợp nhất dựa trên phong cách và sở thích của bạn.',
+                'Mục Gợi ý cho bạn hiện xếp hạng địa điểm dựa trên các Sở thích du lịch bạn chọn bên dưới. Phong cách, ngân sách và lưu ý ăn uống được lưu cho hồ sơ chuyến đi.',
+                key: const Key('preferences_rec_scope_description'),
                 style: AppTypography.bodyS.copyWith(color: AppColors.textSecondary),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -276,24 +323,31 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> {
   }
 
   Widget _buildBudgetInputs(TravelPreferences prefs, ProfileNotifier notifier) {
+    final rangeSummary =
+        'Đang chọn: ${formatDotThousandsVnd(prefs.budgetMin)}đ – ${formatDotThousandsVnd(prefs.budgetMax)}đ';
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.sm),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Expanded(
                 child: TextField(
+                  key: const Key('preferences_budget_min_input'),
                   controller: _minController.controller,
                   focusNode: _minController.focusNode,
                   keyboardType: TextInputType.number,
+                  inputFormatters: const [_DotThousandsVndInputFormatter()],
                   decoration: const InputDecoration(
-                    labelText: 'Ngân sách tối thiểu (VND)',
+                    labelText: 'Từ',
+                    suffixText: 'đ',
                     border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   ),
                   onChanged: (val) {
-                    final min = int.tryParse(val) ?? 0;
+                    final min = parseDotThousandsVnd(val);
                     notifier.setBudget(min, prefs.budgetMax);
                   },
                 ),
@@ -301,21 +355,34 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: TextField(
+                  key: const Key('preferences_budget_max_input'),
                   controller: _maxController.controller,
                   focusNode: _maxController.focusNode,
                   keyboardType: TextInputType.number,
+                  inputFormatters: const [_DotThousandsVndInputFormatter()],
                   decoration: const InputDecoration(
-                    labelText: 'Ngân sách tối đa (VND)',
+                    labelText: 'Đến',
+                    suffixText: 'đ',
                     border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   ),
                   onChanged: (val) {
-                    final max = int.tryParse(val) ?? 0;
+                    final max = parseDotThousandsVnd(val);
                     notifier.setBudget(prefs.budgetMin, max);
                   },
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            rangeSummary,
+            key: const Key('preferences_budget_range_summary'),
+            style: AppTypography.caption.copyWith(
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),

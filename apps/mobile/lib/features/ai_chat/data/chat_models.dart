@@ -24,6 +24,501 @@ bool isLocalPoiPhotoQuery(String text) {
   return _localPhotoQueryRe.hasMatch(t);
 }
 
+String _foldViForMatch(String raw) {
+  var s = raw.toLowerCase();
+  const map = <String, String>{
+    'à': 'a', 'á': 'a', 'ả': 'a', 'ã': 'a', 'ạ': 'a',
+    'ă': 'a', 'ằ': 'a', 'ắ': 'a', 'ẳ': 'a', 'ẵ': 'a', 'ặ': 'a',
+    'â': 'a', 'ầ': 'a', 'ấ': 'a', 'ẩ': 'a', 'ẫ': 'a', 'ậ': 'a',
+    'è': 'e', 'é': 'e', 'ẻ': 'e', 'ẽ': 'e', 'ẹ': 'e',
+    'ê': 'e', 'ề': 'e', 'ế': 'e', 'ể': 'e', 'ễ': 'e', 'ệ': 'e',
+    'ì': 'i', 'í': 'i', 'ỉ': 'i', 'ĩ': 'i', 'ị': 'i',
+    'ò': 'o', 'ó': 'o', 'ỏ': 'o', 'õ': 'o', 'ọ': 'o',
+    'ô': 'o', 'ồ': 'o', 'ố': 'o', 'ổ': 'o', 'ỗ': 'o', 'ộ': 'o',
+    'ơ': 'o', 'ờ': 'o', 'ớ': 'o', 'ở': 'o', 'ỡ': 'o', 'ợ': 'o',
+    'ù': 'u', 'ú': 'u', 'ủ': 'u', 'ũ': 'u', 'ụ': 'u',
+    'ư': 'u', 'ừ': 'u', 'ứ': 'u', 'ử': 'u', 'ữ': 'u', 'ự': 'u',
+    'ỳ': 'y', 'ý': 'y', 'ỷ': 'y', 'ỹ': 'y', 'ỵ': 'y',
+    'đ': 'd',
+  };
+  final sb = StringBuffer();
+  for (final rune in s.runes) {
+    final ch = String.fromCharCode(rune);
+    sb.write(map[ch] ?? ch);
+  }
+  return sb.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// Formats `<placeName> · <city>` so same-name branches across cities
+/// (e.g. "Bảo tàng Hồ Chí Minh · Đà Nẵng" vs "Bảo tàng Hồ Chí Minh · Huế")
+/// are always distinguishable without duplicating a trailing city name.
+String formatPlaceWithBranch(String? placeName, String? city) {
+  final p = placeName?.trim() ?? '';
+  final c = city?.trim() ?? '';
+  if (p.isEmpty) return c;
+  if (c.isEmpty) return p;
+  final foldedPlace = _foldViForMatch(p);
+  final foldedCity = _foldViForMatch(c);
+  if (foldedPlace.endsWith('· $foldedCity') ||
+      foldedPlace.endsWith(' $foldedCity') ||
+      foldedPlace == foldedCity) {
+    return p;
+  }
+  return '$p · $c';
+}
+
+class _VietnamCityPattern {
+  final String canonicalName;
+  final RegExp pattern;
+  final List<String> sameAreaAliases;
+
+  const _VietnamCityPattern(
+    this.canonicalName,
+    this.pattern, {
+    this.sameAreaAliases = const [],
+  });
+}
+
+final List<_VietnamCityPattern> _vietnamCityPatterns = <_VietnamCityPattern>[
+  _VietnamCityPattern(
+    'Huế',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(thừa\s+thiên\s+huế|tp\.?\s*huế|thành\s+phố\s+huế|cố\s+đô\s+huế|huế)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'Đà Nẵng',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(đà\s+nẵng|da\s+nang)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'Hạ Long',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(vịnh\s+hạ\s+long|hạ\s+long|ha\s+long|bãi\s+cháy|hòn\s+gai)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+    sameAreaAliases: ['quang ninh'],
+  ),
+  _VietnamCityPattern(
+    'Quảng Ninh',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(quảng\s+ninh|quang\s+ninh)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+    sameAreaAliases: ['ha long'],
+  ),
+  _VietnamCityPattern(
+    'Hà Nội',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(hà\s+nội|ha\s+noi)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'Hội An',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(hội\s+an|hoi\s+an)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'TP. Hồ Chí Minh',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(tp\.?\s*hồ\s+chí\s+minh|thành\s+phố\s+hồ\s+chí\s+minh|tp\.?\s*hcm|tphcm|sài\s+gòn|sai\s+gon)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'Đà Lạt',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(đà\s+lạt|da\s+lat)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'Nha Trang',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(nha\s+trang)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'Phú Quốc',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(phú\s+quốc|phu\s+quoc)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'Cần Thơ',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(cần\s+thơ|can\s+tho)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'Sa Pa',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(sa\s+pa|sapa)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+  _VietnamCityPattern(
+    'Ninh Bình',
+    RegExp(
+      r'(?<![\p{L}\p{N}])(ninh\s+bình|ninh\s+binh)(?![\p{L}\p{N}])',
+      caseSensitive: false,
+      unicode: true,
+    ),
+  ),
+];
+
+/// Detects when a user proactively switches to a different city/region inside
+/// an active conversation (e.g. asking about "Huế" while previously anchored
+/// to "Bảo tàng Hồ Chí Minh · Đà Nẵng"). Ignores pure distance questions anchored
+/// to the current place ("từ đây đi Huế bao xa").
+String? detectProactiveCitySwitch(
+  String message, {
+  String? currentCity,
+  String? currentPlaceName,
+}) {
+  final trimmed = message.trim();
+  if (trimmed.isEmpty) return null;
+  final foldedMsg = _foldViForMatch(trimmed);
+
+  // Pure distance/route from current place keeps current place context
+  final pureDistanceFromHere = RegExp(
+    r'^(tu\s+day|o\s+day\s+cach|cach\s+.+\s+bao\s+xa|tu\s+day\s+di\s+.+\s+(bao\s+xa|bao\s+lau|mat\s+bao\s+lau))',
+  );
+  if (pureDistanceFromHere.hasMatch(foldedMsg)) {
+    return null;
+  }
+
+  final foldedCurrentCity = _foldViForMatch(currentCity ?? '');
+  final foldedCurrentPlace = _foldViForMatch(currentPlaceName ?? '');
+
+  // Strip the current place name (e.g. "Bảo tàng Hồ Chí Minh") before matching
+  // only if it doesn't hide an explicit city suffix like "ở Huế"
+  for (final entry in _vietnamCityPatterns) {
+    if (!entry.pattern.hasMatch(trimmed)) continue;
+    final foldedTarget = _foldViForMatch(entry.canonicalName);
+    if (foldedCurrentCity.isNotEmpty) {
+      if (foldedCurrentCity == foldedTarget ||
+          foldedCurrentCity.contains(foldedTarget) ||
+          foldedTarget.contains(foldedCurrentCity) ||
+          entry.sameAreaAliases.contains(foldedCurrentCity)) {
+        continue;
+      }
+    } else if (foldedCurrentPlace.isNotEmpty &&
+        foldedCurrentPlace.contains(foldedTarget)) {
+      // Avoid triggering on "Bảo tàng Quảng Ninh" when user merely repeats its name
+      final explicitSwitchCue = RegExp(
+        r'(doi\s+sang|chuyen\s+sang|con\s+o|o\s+' +
+            RegExp.escape(foldedTarget) +
+            r'|tai\s+' +
+            RegExp.escape(foldedTarget) +
+            r'|di\s+' +
+            RegExp.escape(foldedTarget) +
+            r')',
+      );
+      if (!explicitSwitchCue.hasMatch(foldedMsg)) {
+        continue;
+      }
+    }
+    return entry.canonicalName;
+  }
+  return null;
+}
+
+String _convertInlineUrlParensToMarkdown(String line) {
+  // Convert `Source Name (https://example.com/...)` into `[Source Name](https://example.com/...)`
+  // when not already a Markdown `[label](url)` link.
+  return line.replaceAllMapped(
+    RegExp(
+      r'(?<!\])\b([A-ZÀ-Ỹa-zà-ỹ0-9][\wÀ-ỹ\s–\-/.]{1,48}?)\s*\((https?://[^\s\)]+)\)',
+      unicode: true,
+    ),
+    (m) => '[${m.group(1)!.trim()}](${m.group(2)!.trim()})',
+  );
+}
+
+/// Ensures hours (`giờ`), price (`giá`), and photo (`ảnh`) answers or explicit
+/// `"Chưa xác minh"` status appear right at the beginning of Wandy's message,
+/// with source & check date placed directly adjacent to the related fact.
+String reorderWandyReplyAnswerFirst(
+  String rawReply, {
+  String? userPrompt,
+}) {
+  final trimmed = rawReply.trim();
+  if (trimmed.isEmpty) return trimmed;
+
+  final promptFolded = _foldViForMatch(userPrompt ?? '');
+  final asksHours = RegExp(
+    r'\b(gio|mo\s+cua|dong\s+cua|may\s+gio|con\s+mo|hoat\s+dong)\b',
+  ).hasMatch(promptFolded);
+  final asksPrice = RegExp(
+    r'\b(gia|gia\s+ve|bang\s+gia|chi\s+phi|bao\s+nhieu|mien\s+phi|ve\s+vao)\b',
+  ).hasMatch(promptFolded);
+  final asksPhotos = isLocalPoiPhotoQuery(userPrompt ?? '');
+
+  // Extract global check date & primary source if present in fallback header / footer
+  String? headerCheckedDate;
+  final headerDateMatch = RegExp(
+    r'ngày\s+kiểm\s+tra(?:/cập\s+nhật)?(?:\s+dữ\s+liệu)?:\s*\*\*?([0-9]{1,2}/[0-9]{1,2}/[0-9]{4}|[^*)\n]+?)\*\*?(?:\)|\*|$)',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (headerDateMatch != null) {
+    headerCheckedDate = headerDateMatch.group(1)?.replaceAll('*', '').trim();
+  }
+
+  String? footerSourceLabel;
+  String? footerSourceUrl;
+  String? footerCheckedDate;
+  final rawLines = trimmed.split('\n');
+  for (final rawLine in rawLines) {
+    final l = rawLine.trim();
+    if (RegExp(r'^[\*\-\d.]+\s*\*\*Nguồn\s+đối\s+chiếu:?\*\*', caseSensitive: false)
+        .hasMatch(l)) {
+      final mdMatch = RegExp(r'\[([^\]]+)\]\((https?://[^\s\)]+)\)').firstMatch(l);
+      final parenMatch =
+          RegExp(r':\**\s*([^(]+?)\s*\((https?://[^\s\)]+)\)').firstMatch(l);
+      if (mdMatch != null) {
+        footerSourceLabel = mdMatch.group(1)?.trim();
+        footerSourceUrl = mdMatch.group(2)?.trim();
+      } else if (parenMatch != null) {
+        footerSourceLabel = parenMatch.group(1)?.replaceAll('*', '').trim();
+        footerSourceUrl = parenMatch.group(2)?.trim();
+      }
+      final dm = RegExp(
+        r'(?:kiểm\s+tra(?:/cập\s+nhật)?|cập\s+nhật):\s*\*\*?([0-9]{1,2}/[0-9]{1,2}/[0-9]{4}|[^*.\n]+)',
+        caseSensitive: false,
+      ).firstMatch(l);
+      if (dm != null) {
+        footerCheckedDate = dm.group(1)?.replaceAll('*', '').trim();
+      }
+    }
+  }
+
+  final effectiveDate = footerCheckedDate ?? headerCheckedDate;
+  String buildAdjacentProvenanceSuffix(String line) {
+    final lowerLine = line.toLowerCase();
+    final hasSource = lowerLine.contains('nguồn') ||
+        lowerLine.contains('theo ') ||
+        lowerLine.contains('http://') ||
+        lowerLine.contains('https://');
+    final hasDate = lowerLine.contains('kiểm tra') ||
+        lowerLine.contains('cập nhật') ||
+        RegExp(r'\b\d{1,2}/\d{1,2}/\d{4}\b').hasMatch(line);
+
+    final parts = <String>[];
+    if (!hasSource && footerSourceLabel != null && footerSourceLabel.isNotEmpty) {
+      parts.add(
+        footerSourceUrl != null && footerSourceUrl.isNotEmpty
+            ? 'Nguồn: [$footerSourceLabel]($footerSourceUrl)'
+            : 'Nguồn: $footerSourceLabel',
+      );
+    }
+    if (!hasDate && effectiveDate != null && effectiveDate.isNotEmpty) {
+      parts.add('Ngày kiểm: $effectiveDate');
+    }
+    if (parts.isEmpty) return '';
+    return ' *(${parts.join(' · ')})*';
+  }
+
+  String normalizeFactLine(String line) {
+    var s = _convertInlineUrlParensToMarkdown(line.trim());
+    // Strip numbered prefix like `1. ` into bullet `* ` for cleaner scannability
+    s = s.replaceFirst(RegExp(r'^\d+\.\s+'), '* ');
+    // Make unverified status immediately scannable right after the field label
+    s = s.replaceFirstMapped(
+      RegExp(
+        r'^([\*\-]\s*\*\*[^*]+:\*\*)\s*(?:Hiện\s+)?\*\*(?:đang\s+thiếu\s+[^*]+|chưa\s+có\s+thông\s+tin\s+[^*]+)\*\*',
+        caseSensitive: false,
+      ),
+      (m) => '${m.group(1)} **Chưa xác minh**',
+    );
+    s = s.replaceFirstMapped(
+      RegExp(
+        r'^([\*\-]\s*\*\*[^*]+:\*\*)\s*Chưa\s+có\s+thông\s+tin\s+giá\s+đã\s+xác\s+minh',
+        caseSensitive: false,
+      ),
+      (m) => '${m.group(1)} **Chưa xác minh** — chưa có giá đã xác minh',
+    );
+    s = s.replaceFirstMapped(
+      RegExp(
+        r'^([\*\-]\s*\*\*[^*]+:\*\*)\s*Chưa\s+xác\s+minh',
+        caseSensitive: false,
+      ),
+      (m) => '${m.group(1)} **Chưa xác minh**',
+    );
+    return s;
+  }
+
+  bool isAiFallbackPreamble(String p) =>
+      p.startsWith('Mô hình hội thoại AI ') && p.contains('kho dữ liệu GoMate');
+  bool isGenericIntroPreamble(String p) => RegExp(
+        r'^(Dưới\s+đây\s+là\s+thông\s+tin\s+(?:đối\s+chiếu|đã\s+xác\s+minh)|Thông\s+tin\s+đối\s+chiếu\s+từ\s+kho\s+dữ\s+liệu)',
+        caseSensitive: false,
+      ).hasMatch(p.trim());
+
+  final blocks = trimmed.split(RegExp(r'\n\s*\n'));
+  var hadFallbackPreamble = false;
+  var strippedIntro = false;
+  final keptBlocks = <String>[];
+
+  for (var i = 0; i < blocks.length; i++) {
+    final b = blocks[i].trim();
+    if (b.isEmpty) continue;
+    if (i == 0 && isAiFallbackPreamble(b)) {
+      hadFallbackPreamble = true;
+      continue;
+    }
+    if (i == 0 && isGenericIntroPreamble(b) && blocks.length > 1) {
+      strippedIntro = true;
+      continue;
+    }
+    keptBlocks.add(b);
+  }
+
+  // Collect individual lines to see if this is a structured operational answer
+  final allLines = keptBlocks.join('\n').split('\n');
+  final hoursLines = <String>[];
+  final priceLines = <String>[];
+  final photoLines = <String>[];
+  final videoLines = <String>[];
+  final addressLines = <String>[];
+  final reviewLines = <String>[];
+  final otherLines = <String>[];
+  var attachedProvenanceInline = false;
+
+  final structuredBulletRe = RegExp(
+    r'^(?:[\*\-]|\d+\.)\s*\*\*([^*]+)\*\*',
+  );
+
+  int structuredCount = 0;
+  for (final l in allLines) {
+    if (structuredBulletRe.hasMatch(l.trim())) {
+      structuredCount++;
+    }
+  }
+
+  // If not a structured multi-bullet operational reply, only move AI fallback preamble below direct answer
+  if (structuredCount == 0) {
+    if (!hadFallbackPreamble && !strippedIntro) {
+      return _convertInlineUrlParensToMarkdown(trimmed);
+    }
+    final body = keptBlocks.map(_convertInlineUrlParensToMarkdown).join('\n\n');
+    final suffix = buildAdjacentProvenanceSuffix(body);
+    return '$body$suffix';
+  }
+
+  for (final rawLine in allLines) {
+    final l = rawLine.trim();
+    if (l.isEmpty) continue;
+    final m = structuredBulletRe.firstMatch(l);
+    if (m == null) {
+      if (l.startsWith('*(Lưu ý:') || l.contains('Mô hình ngôn ngữ tạm')) {
+        continue;
+      }
+      otherLines.add(_convertInlineUrlParensToMarkdown(l));
+      continue;
+    }
+    final labelFolded = _foldViForMatch(m.group(1) ?? '');
+    if (labelFolded.contains('nguon doi chieu')) {
+      // Will keep only if we didn't attach provenance directly adjacent to facts
+      continue;
+    }
+    var norm = normalizeFactLine(l);
+    if (labelFolded.contains('gio mo cua') ||
+        labelFolded.contains('gio hoat dong')) {
+      final prov = buildAdjacentProvenanceSuffix(norm);
+      if (prov.isNotEmpty) attachedProvenanceInline = true;
+      hoursLines.add('$norm$prov');
+    } else if (labelFolded.contains('gia ve') ||
+        labelFolded.contains('bang gia') ||
+        labelFolded.contains('chi phi')) {
+      final prov = buildAdjacentProvenanceSuffix(norm);
+      if (prov.isNotEmpty) attachedProvenanceInline = true;
+      priceLines.add('$norm$prov');
+    } else if (labelFolded.contains('hinh anh')) {
+      final prov = buildAdjacentProvenanceSuffix(norm);
+      if (prov.isNotEmpty) attachedProvenanceInline = true;
+      photoLines.add('$norm$prov');
+    } else if (labelFolded.contains('video')) {
+      videoLines.add(norm);
+    } else if (labelFolded.contains('dia chi')) {
+      addressLines.add(norm);
+    } else if (labelFolded.contains('danh gia')) {
+      reviewLines.add(norm);
+    } else {
+      otherLines.add(norm);
+    }
+  }
+
+  final ordered = <String>[];
+  final prioritizedGroups = <List<String>>[];
+  final secondaryGroups = <List<String>>[];
+
+  if (asksPrice && !asksHours && !asksPhotos) {
+    prioritizedGroups.addAll([priceLines, hoursLines, photoLines]);
+  } else if (asksPhotos && !asksHours && !asksPrice) {
+    prioritizedGroups.addAll([photoLines, hoursLines, priceLines]);
+  } else {
+    // Hours + Price + Photos right at the very top
+    if (asksHours) prioritizedGroups.add(hoursLines);
+    if (asksPrice) prioritizedGroups.add(priceLines);
+    if (asksPhotos) prioritizedGroups.add(photoLines);
+    if (!asksHours) secondaryGroups.add(hoursLines);
+    if (!asksPrice) secondaryGroups.add(priceLines);
+    if (!asksPhotos) secondaryGroups.add(photoLines);
+  }
+
+  for (final g in prioritizedGroups) {
+    ordered.addAll(g);
+  }
+  for (final g in secondaryGroups) {
+    ordered.addAll(g);
+  }
+  ordered.addAll(videoLines);
+  ordered.addAll(addressLines);
+  ordered.addAll(otherLines);
+  // Only include unrequested 0-review filler if user explicitly asked about reviews or nothing else matched
+  final asksReviews =
+      RegExp(r'\b(danh\s+gia|review|nhan\s+xet|khen|che)\b').hasMatch(promptFolded);
+  if (asksReviews || ordered.isEmpty) {
+    ordered.addAll(reviewLines);
+  }
+
+  if (!attachedProvenanceInline &&
+      footerSourceLabel != null &&
+      footerSourceLabel.isNotEmpty) {
+    final srcPart = footerSourceUrl != null && footerSourceUrl.isNotEmpty
+        ? '[$footerSourceLabel]($footerSourceUrl)'
+        : footerSourceLabel;
+    final datePart = (effectiveDate != null && effectiveDate.isNotEmpty)
+        ? ' · Ngày kiểm: $effectiveDate'
+        : '';
+    ordered.add('* **Nguồn đối chiếu:** $srcPart$datePart');
+  }
+
+  return ordered.join('\n');
+}
+
 enum MessageRole { user, assistant }
 
 /// Tri-state RAG grounding status from FastAPI `/chat`.
@@ -458,6 +953,7 @@ class WandyPhotoItem {
   final String sourceUrl;
   final String placeId;
   final String placeName;
+  final String? placeCity;
 
   const WandyPhotoItem({
     required this.imageUrl,
@@ -468,11 +964,16 @@ class WandyPhotoItem {
     required this.sourceUrl,
     required this.placeId,
     required this.placeName,
+    this.placeCity,
   });
 
   factory WandyPhotoItem.fromJson(Map<String, dynamic> json) {
     final rawArtist = (json['artist'] as String?)?.trim();
     final rawLicense = (json['license'] as String?)?.trim();
+    final rawCity = ((json['place_city'] as String?) ??
+            (json['placeCity'] as String?) ??
+            (json['city'] as String?))
+        ?.trim();
     return WandyPhotoItem(
       imageUrl: ((json['image_url'] as String?) ??
                   (json['imageUrl'] as String?))
@@ -497,6 +998,7 @@ class WandyPhotoItem {
                   (json['placeName'] as String?))
               ?.trim() ??
           '',
+      placeCity: (rawCity != null && rawCity.isNotEmpty) ? rawCity : null,
     );
   }
 
@@ -550,6 +1052,7 @@ class WandyPhotoItem {
                 '');
 
     final items = <WandyPhotoItem>[];
+    final destCity = place.destinationName?.trim();
     for (var i = 0; i < uniqueUrls.length; i++) {
       final imgUrl = uniqueUrls[i];
       final attr = attrMap[imgUrl] ?? attrMap[imgUrl.split('?').first];
@@ -559,7 +1062,7 @@ class WandyPhotoItem {
 
       String resolvedSourceName = fallbackSourceName;
       String resolvedSourceUrl =
-          fallbackSourceUrl.isNotEmpty ? fallbackSourceUrl : imgUrl;
+        fallbackSourceUrl.isNotEmpty ? fallbackSourceUrl : imgUrl;
 
       if (commonsUrl != null && commonsUrl.isNotEmpty) {
         resolvedSourceUrl = commonsUrl;
@@ -585,6 +1088,8 @@ class WandyPhotoItem {
           sourceUrl: resolvedSourceUrl,
           placeId: place.id,
           placeName: place.name,
+          placeCity:
+              (destCity != null && destCity.isNotEmpty) ? destCity : null,
         ),
       );
     }
@@ -667,8 +1172,11 @@ class ChatMessage {
   final String? photoStatus;
   final String? photoPlaceId;
   final String? photoPlaceName;
+  final String? photoPlaceCity;
   final String? contextPlaceId;
   final String? contextPlaceName;
+  final String? contextPlaceCity;
+  final String? contextAreaName;
   final String? scopeKey;
   final List<WandyPlaceCandidate> placeCandidates;
   final bool isLoadingPhotos;
@@ -690,8 +1198,11 @@ class ChatMessage {
     this.photoStatus,
     this.photoPlaceId,
     this.photoPlaceName,
+    this.photoPlaceCity,
     this.contextPlaceId,
     this.contextPlaceName,
+    this.contextPlaceCity,
+    this.contextAreaName,
     this.scopeKey,
     this.placeCandidates = const [],
     this.isLoadingPhotos = false,
@@ -717,8 +1228,11 @@ class ChatMessage {
     String? photoStatus,
     String? photoPlaceId,
     String? photoPlaceName,
+    String? photoPlaceCity,
     String? contextPlaceId,
     String? contextPlaceName,
+    String? contextPlaceCity,
+    String? contextAreaName,
     String? scopeKey,
     List<WandyPlaceCandidate>? placeCandidates,
     bool? isLoadingPhotos,
@@ -740,8 +1254,11 @@ class ChatMessage {
       photoStatus: photoStatus ?? this.photoStatus,
       photoPlaceId: photoPlaceId ?? this.photoPlaceId,
       photoPlaceName: photoPlaceName ?? this.photoPlaceName,
+      photoPlaceCity: photoPlaceCity ?? this.photoPlaceCity,
       contextPlaceId: contextPlaceId ?? this.contextPlaceId,
       contextPlaceName: contextPlaceName ?? this.contextPlaceName,
+      contextPlaceCity: contextPlaceCity ?? this.contextPlaceCity,
+      contextAreaName: contextAreaName ?? this.contextAreaName,
       scopeKey: scopeKey ?? this.scopeKey,
       placeCandidates: placeCandidates ?? this.placeCandidates,
       isLoadingPhotos: isLoadingPhotos ?? this.isLoadingPhotos,
@@ -785,6 +1302,7 @@ class ChatResponse {
   final String? photoStatus;
   final String? photoPlaceId;
   final String? photoPlaceName;
+  final String? photoPlaceCity;
   final List<WandyPlaceCandidate> placeCandidates;
 
   const ChatResponse({
@@ -801,6 +1319,7 @@ class ChatResponse {
     this.photoStatus,
     this.photoPlaceId,
     this.photoPlaceName,
+    this.photoPlaceCity,
     this.placeCandidates = const [],
   });
 
@@ -861,6 +1380,10 @@ class ChatResponse {
           ?.trim(),
       photoPlaceName: ((json['photo_place_name'] as String?) ??
               (json['photoPlaceName'] as String?))
+          ?.trim(),
+      photoPlaceCity: ((json['photo_place_city'] as String?) ??
+              (json['photoPlaceCity'] as String?) ??
+              (parsedPhotos.isNotEmpty ? parsedPhotos.first.placeCity : null))
           ?.trim(),
       placeCandidates: parsedCandidates,
     );
