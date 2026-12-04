@@ -347,10 +347,6 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   void _scrollToAssistantAnswerTop(ChatMessage assistantMessage) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
-      if (assistantMessage.canPlanTrip) {
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-        return;
-      }
       final bubbleCtx =
           _assistantBubbleKeys[assistantMessage.id]?.currentContext;
       if (bubbleCtx != null) {
@@ -1367,25 +1363,40 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   void _dispatchWandyPlanHandoff(String tripId, ChatMessage message) {
     final promptText = (message.sourceUserPrompt ?? '').trim().isNotEmpty
         ? message.sourceUserPrompt!.trim()
-        : message.content.trim();
+        : (message.planningContext?.rawPrompt.trim().isNotEmpty == true
+            ? message.planningContext!.rawPrompt.trim()
+            : message.content.trim());
     final baseCtx = message.planningContext ??
-        WandyPlanningContext.extractFromPrompt(
-          promptText,
-          assistantReply: message.content,
-        );
+        WandyPlanningContext.extractFromPrompt(promptText) ??
+        WandyPlanningContext(rawPrompt: promptText);
     final chatState = ref.read(chatProvider);
-    final activePid = chatState.activePlaceId?.trim();
-    final activePname = chatState.activePlaceName?.trim();
-    final ctx = (baseCtx != null &&
-            baseCtx.placeId == null &&
-            activePid != null &&
-            activePid.isNotEmpty)
-        ? baseCtx.copyWith(
-            placeId: activePid,
-            placeName:
-                (activePname != null && activePname.isNotEmpty) ? activePname : null,
-          )
-        : baseCtx;
+    final candidatePid = (baseCtx.placeId?.trim().isNotEmpty == true)
+        ? baseCtx.placeId!.trim()
+        : (message.contextPlaceId?.trim().isNotEmpty == true)
+            ? message.contextPlaceId!.trim()
+            : (message.photoPlaceId?.trim().isNotEmpty == true)
+                ? message.photoPlaceId!.trim()
+                : chatState.activePlaceId?.trim();
+    final candidatePname = (baseCtx.placeName?.trim().isNotEmpty == true)
+        ? baseCtx.placeName!.trim()
+        : (message.contextPlaceName?.trim().isNotEmpty == true)
+            ? message.contextPlaceName!.trim()
+            : (message.photoPlaceName?.trim().isNotEmpty == true)
+                ? message.photoPlaceName!.trim()
+                : chatState.activePlaceName?.trim();
+    final ctx = baseCtx.copyWith(
+      rawPrompt: baseCtx.rawPrompt.trim().isNotEmpty
+          ? baseCtx.rawPrompt.trim()
+          : promptText,
+      placeId: (candidatePid != null && candidatePid.isNotEmpty)
+          ? candidatePid
+          : null,
+      placeName: (candidatePname != null && candidatePname.isNotEmpty)
+          ? candidatePname
+          : null,
+      sessionLabelVi: baseCtx.sessionLabelVi ??
+          WandyPlanningContext.extractSessionLabelVi(promptText),
+    );
     ref.read(pendingWandyPlanHandoffProvider.notifier).state =
         PendingWandyPlanHandoff(
       tripId: tripId,

@@ -1,0 +1,379 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:wanderai_mobile/core/theme/app_theme.dart';
+import 'package:wanderai_mobile/features/ai_chat/data/chat_models.dart';
+import 'package:wanderai_mobile/features/ai_chat/data/chat_repository.dart';
+import 'package:wanderai_mobile/features/ai_chat/presentation/ai_chat_screen.dart';
+import 'package:wanderai_mobile/features/ai_chat/providers/chat_provider.dart';
+import 'package:wanderai_mobile/features/trips/data/trip_models.dart';
+import 'package:wanderai_mobile/features/trips/data/trip_repository.dart';
+import 'package:wanderai_mobile/features/trips/presentation/trip_detail_screen.dart';
+import 'package:wanderai_mobile/features/trips/providers/trip_provider.dart';
+
+class _RecordingChatRepo extends ChatRepository {
+  final ChatResponse Function(ChatRequest request) responder;
+  final List<ChatRequest> requests = [];
+
+  _RecordingChatRepo(this.responder) : super(Dio());
+
+  @override
+  Future<ChatResponse> sendMessage(ChatRequest request) async {
+    requests.add(request);
+    return responder(request);
+  }
+}
+
+class _S09BTripRepo extends TripRepository {
+  int generatePlanCalls = 0;
+  int bulkSaveCalls = 0;
+  String? lastPlanPrompt;
+  AiPlanRequestOptions? lastPlanOptions;
+  BulkSaveItineraryRequest? lastBulkSaveRequest;
+
+  TripModel currentTrip = const TripModel(
+    id: 'trip_s09b_dn',
+    userId: 'user_qa',
+    title: 'Buổi chiều Đà Nẵng',
+    destinationName: 'Đà Nẵng',
+    itineraries: [],
+  );
+
+  final AiPlanPreviewModel previewPlan;
+
+  _S09BTripRepo({required this.previewPlan}) : super(Dio());
+
+  @override
+  Future<List<TripModel>> getMyTrips() async => [currentTrip];
+
+  @override
+  Future<TripModel> getTripDetail(String id) async => currentTrip;
+
+  @override
+  Future<AiPlanPreviewModel> generateAiPlan(
+    String tripId, {
+    String? prompt,
+    AiPlanRequestOptions? options,
+  }) async {
+    generatePlanCalls += 1;
+    lastPlanPrompt = prompt;
+    lastPlanOptions = options;
+    return previewPlan;
+  }
+
+  @override
+  Future<TripModel> bulkSaveItinerary(
+    String tripId,
+    BulkSaveItineraryRequest request, {
+    String? idempotencyKey,
+  }) async {
+    bulkSaveCalls += 1;
+    lastBulkSaveRequest = request;
+    final rawItems =
+        (request.days.first['items'] as List<dynamic>? ?? const <dynamic>[])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+    currentTrip = TripModel(
+      id: tripId,
+      userId: 'user_qa',
+      title: currentTrip.title,
+      destinationName: currentTrip.destinationName,
+      status: 'PLANNED',
+      itineraries: [
+        ItineraryModel(
+          id: 'itin_s09b_1',
+          tripId: tripId,
+          dayNumber: 1,
+          title: 'Buổi chiều tại Bảo tàng Đà Nẵng',
+          items: rawItems
+              .map(
+                (item) => ItineraryItemModel(
+                  id: 'saved_item_${item['orderIndex']}',
+                  itineraryId: 'itin_s09b_1',
+                  orderIndex: (item['orderIndex'] as num?)?.toInt() ?? 1,
+                  activity: (item['activity'] as String?) ?? '',
+                  startTime: item['startTime'] as String?,
+                  endTime: item['endTime'] as String?,
+                  placeId: item['placeId'] as String?,
+                  estimatedCost: (item['estimatedCost'] as num?)?.toInt(),
+                ),
+              )
+              .toList(),
+        ),
+      ],
+    );
+    return currentTrip;
+  }
+}
+
+void main() {
+  group('S09B single-source canPlanTrip, Preview constraints & hours/price answer-first', () {
+    testWidgets(
+      '1. Natural sentence WITHOUT "lập lịch" ("Mình chỉ có một buổi chiều ở Đà Nẵng cho hai người lớn") renders "Lập lịch cho chuyến đi", preserves museum + 2 adults + 1 afternoon + proposed-hours badge in Preview, and ONLY saves on "Áp dụng"',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        const naturalPrompt =
+            'Mình chỉ có một buổi chiều ở Đà Nẵng cho hai người lớn';
+        expect(naturalPrompt.toLowerCase().contains('lập lịch'), isFalse);
+
+        final chatRepo = _RecordingChatRepo(
+          (_) => ChatResponse.fromJson({
+            'reply':
+                '**Bảo tàng Đà Nẵng** mở cửa **08:00 - 17:00**, giá vé **50.000đ/người lớn** (**100.000đ** cho **2 người lớn** · Đã xác minh).\n'
+                'Bạn có thể dành trọn 1 buổi chiều tham quan không gian trưng bày lịch sử Đà Nẵng.',
+            'session_id': 'sess_s09b_dn',
+            'retrieval_status': 'ok',
+            'sources': ['https://baotangdanang.vn'],
+            'can_plan_trip': true,
+            'planning_context': {
+              'raw_prompt': naturalPrompt,
+              'party_size': 2,
+              'party_description': '2 người lớn',
+              'place_id': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+              'place_name': 'Bảo tàng Đà Nẵng',
+              'session_scope': 'afternoon',
+              'session_label_vi': '1 buổi chiều',
+              'proposed_time_window_start': '14:00',
+              'proposed_time_window_end': '16:30',
+              'time_window_status': 'PROPOSED_PENDING_PREVIEW',
+            },
+          }),
+        );
+
+        final tripRepo = _S09BTripRepo(
+          previewPlan: AiPlanPreviewModel.fromJson({
+            'tripId': 'trip_s09b_dn',
+            'requestId': 'req_s09b_1',
+            'destination': 'Đà Nẵng',
+            'totalDays': 1,
+            'dayCountSource': 'PROMPT_EXPLICIT',
+            'dayCountNoticeVi':
+                'Số ngày lập lịch: 1 ngày (theo đúng yêu cầu của bạn). • Giờ đề xuất 14:00 - 16:30 trong cùng 1 buổi chiều (do hệ thống tự đề xuất, vui lòng xác nhận trước khi áp dụng).',
+            'overview': 'Lịch trình tham quan Bảo tàng Đà Nẵng trong 1 buổi chiều.',
+            'bestTimeToVisit': 'Buổi chiều 14:00 - 16:30',
+            'preservedContext': {
+              'partySize': 2,
+              'partyDescription': '2 người lớn',
+              'contextPlaceId': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+              'contextPlaceName': 'Bảo tàng Đà Nẵng',
+            },
+            'budgetAnalysis': {
+              'totalBudget': null,
+              'estimatedCost': 100000,
+              'knownCostTotal': 100000,
+              'verifiedCostTotal': 100000,
+              'estimatedOnlyCostTotal': 0,
+              'unknownCostItemCount': 0,
+              'costStatus': 'ALL_KNOWN',
+              'hasSufficientBudgetBasis': false,
+              'currency': 'VND',
+              'isOverBudget': false,
+              'variance': null,
+              'summaryText': 'Đã xác minh 100.000đ',
+            },
+            'days': [
+              {
+                'dayNumber': 1,
+                'title': 'Buổi chiều tại Bảo tàng Đà Nẵng',
+                'dayCost': 100000,
+                'unknownCostItemCount': 0,
+                'items': [
+                  {
+                    'orderIndex': 1,
+                    'startTime': '14:00',
+                    'endTime': '16:30',
+                    'activity': 'Tham quan Bảo tàng Đà Nẵng',
+                    'placeId': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+                    'placeName': 'Bảo tàng Đà Nẵng',
+                    'estimatedCost': 100000,
+                    'costStatus': 'VERIFIED',
+                    'notes': '[Nguồn giá đã xác minh: 2 người lớn × 50.000đ]',
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+
+        final router = GoRouter(
+          initialLocation: '/ai',
+          routes: [
+            GoRoute(path: '/ai', builder: (_, __) => const AiChatScreen()),
+            GoRoute(
+              path: '/trips/:id',
+              builder: (_, state) =>
+                  TripDetailScreen(tripId: state.pathParameters['id']!),
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            chatRepositoryProvider.overrideWithValue(chatRepo),
+            tripRepositoryProvider.overrideWithValue(tripRepo),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(chatProvider.notifier).selectPlaceForChat(
+              'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+              placeName: 'Bảo tàng Đà Nẵng',
+              placeCity: 'Đà Nẵng',
+              placeAddress: '24 Trần Phú, Đà Nẵng',
+            );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              theme: AppTheme.lightTheme,
+              routerConfig: router,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Send natural prompt without "lập lịch"
+        await tester.enterText(find.byType(TextField), naturalPrompt);
+        await tester.tap(find.byIcon(Icons.send_rounded));
+        await tester.pumpAndSettle();
+
+        // CTA MUST appear because Backend confirmed can_plan_trip + planning_context
+        final planCta = find.text('Lập lịch cho chuyến đi');
+        expect(planCta, findsOneWidget);
+
+        // Tap exact CTA -> select trip -> Preview opens
+        await tester.tap(planCta);
+        await tester.pumpAndSettle();
+        expect(find.text('Chọn chuyến đi để lập lịch'), findsOneWidget);
+        await tester.tap(find.text('Buổi chiều Đà Nẵng'));
+        await tester.pumpAndSettle();
+
+        // Verify handoff options sent to /trips/:id/ai-plan
+        expect(tripRepo.generatePlanCalls, 1);
+        expect(
+          tripRepo.lastPlanOptions?.contextPlaceId,
+          'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+        );
+        expect(tripRepo.lastPlanOptions?.contextPlaceName, 'Bảo tàng Đà Nẵng');
+        expect(tripRepo.lastPlanOptions?.partySize, 2);
+        expect(tripRepo.lastPlanOptions?.partyDescription, '2 người lớn');
+
+        // Preview MUST preserve museum, 2 adults, 1 afternoon, and proposed-hours label
+        expect(
+          find.text(
+            'Giữ nguyên điều kiện: Bảo tàng Đà Nẵng • 2 người lớn • 1 buổi chiều',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Đà Nẵng • 1 buổi chiều'), findsOneWidget);
+        expect(find.text('Tham quan Bảo tàng Đà Nẵng'), findsOneWidget);
+        expect(
+          find.byKey(const Key('ai_preview_proposed_hours_badge_1_1')),
+          findsOneWidget,
+        );
+        expect(find.text('Giờ đề xuất'), findsOneWidget);
+        expect(
+          find.text('14:00 - 16:30 • 100.000đ · Đã xác minh'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Giờ đề xuất 14:00 - 16:30 trong cùng 1 buổi chiều'),
+          findsOneWidget,
+        );
+
+        // MUST NOT save before customer taps "Áp dụng"
+        expect(tripRepo.bulkSaveCalls, 0);
+        expect(tripRepo.currentTrip.itineraries, isEmpty);
+
+        // Closing Preview via "Hủy" leaves trip unsaved (0 bulkSave calls)
+        await tester.tap(find.text('Hủy'));
+        await tester.pumpAndSettle();
+        expect(tripRepo.bulkSaveCalls, 0);
+        expect(tripRepo.currentTrip.itineraries, isEmpty);
+
+        // Re-open from Wandy CTA and tap "Áp dụng vào chuyến đi" -> saves once!
+        router.go('/ai');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lập lịch cho chuyến đi'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('ai_plan_apply_button')));
+        await tester.pumpAndSettle();
+
+        expect(tripRepo.bulkSaveCalls, 1);
+        expect(tripRepo.currentTrip.itineraries.length, 1);
+        expect(
+          tripRepo.currentTrip.itineraries.first.items.first.placeId,
+          'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+        );
+      },
+    );
+
+    testWidgets(
+      '2. Pure hours or price question (can_plan_trip: false) prioritizes direct answer at top and NEVER shows "Lập lịch cho chuyến đi" even if reply mentions afternoon hours',
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 760);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final chatRepo = _RecordingChatRepo(
+          (_) => ChatResponse.fromJson({
+            'reply':
+                '**Giờ mở cửa Bảo tàng Đà Nẵng:** **08:00 - 17:00** (Đã xác minh) · **Giá vé:** **50.000đ/người lớn**.\n'
+                '• Buổi sáng 08:00 - 11:30 hoặc buổi chiều 14:00 - 16:30 đều thuận tiện tham quan.',
+            'session_id': 'sess_hours_price_only',
+            'retrieval_status': 'ok',
+            'sources': ['https://baotangdanang.vn'],
+            'can_plan_trip': false,
+            'planning_context': null,
+          }),
+        );
+
+        final container = ProviderContainer(
+          overrides: [chatRepositoryProvider.overrideWithValue(chatRepo)],
+        );
+        addTearDown(container.dispose);
+        container.read(chatProvider.notifier).selectPlaceForChat(
+              'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+              placeName: 'Bảo tàng Đà Nẵng',
+              placeCity: 'Đà Nẵng',
+            );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const AiChatScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byType(TextField),
+          'Ở đây mở cửa mấy giờ và giá vé bao nhiêu?',
+        );
+        await tester.tap(find.byIcon(Icons.send_rounded));
+        await tester.pumpAndSettle();
+
+        // Direct answer is rendered right away; NO duplicate Mobile keyword rule triggers Plan CTA
+        expect(
+          find.textContaining('Giờ mở cửa Bảo tàng Đà Nẵng:'),
+          findsOneWidget,
+        );
+        expect(find.text('Lập lịch cho chuyến đi'), findsNothing);
+      },
+    );
+  });
+}

@@ -1311,13 +1311,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
           ? response.sources
           : const <String>[];
 
-      final resolvedPlanCtx = response.planningContext ??
-          WandyPlanningContext.extractFromPrompt(
-            trimmedMessage,
-            assistantReply: response.reply,
-          );
-      final canPlan = response.canPlanTrip || resolvedPlanCtx != null;
-
       final confirmedIds = entityTrace?.confirmedPlaceIds ?? const <String>[];
       final bool isComparisonReply = isComparison || confirmedIds.length >= 2;
       final String? singleConfirmedPlaceId =
@@ -1465,6 +1458,52 @@ class ChatNotifier extends StateNotifier<ChatState> {
       final resolvedMsgPlaceId = scope.boundPlaceId ?? effectivePlaceId;
       final resolvedMsgPlaceName = scope.boundPlaceName ?? effectivePlaceName;
       final resolvedMsgPlaceCity = scope.boundPlaceCity ?? effectivePlaceCity;
+
+      // Single source of truth from Backend (`response.canPlanTrip` + `planningContext`):
+      // never override `canPlanTrip == false` via duplicate Mobile keyword rules.
+      WandyPlanningContext? resolvedPlanCtx;
+      bool canPlan = false;
+      if (response.canPlanTrip) {
+        final fallbackParsed = WandyPlanningContext.extractFromPrompt(trimmedMessage);
+        final basePlanCtx = response.planningContext != null
+            ? WandyPlanningContext(
+                rawPrompt: response.planningContext!.rawPrompt.trim().isNotEmpty
+                    ? response.planningContext!.rawPrompt.trim()
+                    : trimmedMessage,
+                partySize:
+                    response.planningContext!.partySize ?? fallbackParsed?.partySize,
+                partyDescription: response.planningContext!.partyDescription ??
+                    fallbackParsed?.partyDescription,
+                timeWindowStart: response.planningContext!.timeWindowStart ??
+                    fallbackParsed?.timeWindowStart,
+                timeWindowEnd: response.planningContext!.timeWindowEnd ??
+                    fallbackParsed?.timeWindowEnd,
+                totalBudget: response.planningContext!.totalBudget ??
+                    fallbackParsed?.totalBudget,
+                interests: response.planningContext!.interests.isNotEmpty
+                    ? response.planningContext!.interests
+                    : (fallbackParsed?.interests ?? const []),
+                placeId: response.planningContext!.placeId,
+                placeName: response.planningContext!.placeName,
+                sessionLabelVi: response.planningContext!.sessionLabelVi ??
+                    fallbackParsed?.sessionLabelVi,
+                timeWindowStatus: response.planningContext!.timeWindowStatus,
+              )
+            : (fallbackParsed ?? WandyPlanningContext(rawPrompt: trimmedMessage));
+        final enrichedPlanCtx = (!isComparisonReply &&
+                basePlanCtx.placeId == null &&
+                resolvedMsgPlaceId != null &&
+                resolvedMsgPlaceId.isNotEmpty)
+            ? basePlanCtx.copyWith(
+                placeId: resolvedMsgPlaceId,
+                placeName: basePlanCtx.placeName ?? resolvedMsgPlaceName,
+              )
+            : basePlanCtx;
+        if (enrichedPlanCtx.hasSufficientContext) {
+          resolvedPlanCtx = enrichedPlanCtx;
+          canPlan = true;
+        }
+      }
 
       final assistantId =
           'assistant_${++_msgSeq}_${DateTime.now().millisecondsSinceEpoch}';

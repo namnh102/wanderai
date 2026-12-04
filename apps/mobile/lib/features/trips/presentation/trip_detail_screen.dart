@@ -94,12 +94,19 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
   String? _describePreservedPlanRequest(TripDetailState state) {
     final opts = state.lastPlanOptions;
     if (opts != null) {
+      final sessionFromPrompt =
+          WandyPlanningContext.extractSessionLabelVi(opts.additionalPrompt);
       final parts = <String>[
+        if (opts.contextPlaceName != null &&
+            opts.contextPlaceName!.trim().isNotEmpty)
+          opts.contextPlaceName!.trim(),
         if (opts.partyDescription != null &&
             opts.partyDescription!.trim().isNotEmpty)
           opts.partyDescription!.trim(),
         if (opts.timeWindowStart != null && opts.timeWindowEnd != null)
-          '${opts.timeWindowStart} - ${opts.timeWindowEnd}',
+          '${opts.timeWindowStart} - ${opts.timeWindowEnd}'
+        else if (sessionFromPrompt != null)
+          sessionFromPrompt,
         if (opts.budgetOverride != null)
           'Ngân sách ${formatDotVndAmount(opts.budgetOverride!)}đ',
         if (opts.interestsOverride != null &&
@@ -366,10 +373,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
       _activeWandyHandoff = null;
     });
     final parsedCtx = prompt.trim().isNotEmpty
-        ? WandyPlanningContext.extractFromPrompt(
-            prompt,
-            requirePlanVerb: false,
-          )
+        ? WandyPlanningContext.extractFromPrompt(prompt)
         : null;
     final hasStructuredOpts = parsedCtx != null &&
         (parsedCtx.partySize != null ||
@@ -477,9 +481,16 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     final fallbackPromptCtx = (serverPreserved == null && wandyCtx == null)
         ? WandyPlanningContext.extractFromPrompt(
             ref.read(tripDetailProvider).lastPlanPrompt ?? '',
-            requirePlanVerb: false,
           )
         : null;
+    final effectivePlaceName =
+        (serverPreserved?.contextPlaceName != null &&
+                serverPreserved!.contextPlaceName!.trim().isNotEmpty)
+            ? serverPreserved.contextPlaceName!.trim()
+            : ((wandyCtx?.placeName != null &&
+                    wandyCtx!.placeName!.trim().isNotEmpty)
+                ? wandyCtx.placeName!.trim()
+                : null);
     final effectivePartyDesc = (serverPreserved?.partyDescription != null &&
             serverPreserved!.partyDescription!.isNotEmpty)
         ? serverPreserved.partyDescription
@@ -501,6 +512,19 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                 wandyCtx!.timeWindowEnd!.isNotEmpty)
             ? wandyCtx.timeWindowEnd
             : fallbackPromptCtx?.timeWindowEnd);
+    final effectiveSessionLabel = wandyCtx?.sessionLabelVi ??
+        WandyPlanningContext.extractSessionLabelVi(wandyHandoff?.rawPrompt) ??
+        WandyPlanningContext.extractSessionLabelVi(plan.dayCountNoticeVi) ??
+        fallbackPromptCtx?.sessionLabelVi ??
+        WandyPlanningContext.extractSessionLabelVi(
+          ref.read(tripDetailProvider).lastPlanPrompt,
+        );
+    final bool hasSystemProposedHours =
+        wandyCtx?.timeWindowStatus == 'PROPOSED_PENDING_PREVIEW' ||
+            (plan.dayCountNoticeVi ?? '')
+                .toLowerCase()
+                .contains('giờ đề xuất') ||
+            (effectiveTimeStart == null && effectiveSessionLabel != null);
     final effectiveBudget = serverPreserved?.totalBudget ??
         wandyCtx?.totalBudget ??
         fallbackPromptCtx?.totalBudget;
@@ -510,22 +534,35 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         : ((wandyCtx != null && wandyCtx.interests.isNotEmpty)
             ? wandyCtx.interests
             : (fallbackPromptCtx?.interests ?? const <String>[]));
+    final humanizedInterests = effectiveInterests
+        .map(humanizeInterestVi)
+        .where((label) =>
+            effectivePlaceName == null ||
+            !effectivePlaceName.toLowerCase().contains(label.toLowerCase()))
+        .toList();
     final preservedParts = <String>[
+      if (effectivePlaceName != null && effectivePlaceName.isNotEmpty)
+        effectivePlaceName,
       if (effectivePartyDesc != null && effectivePartyDesc.isNotEmpty)
         effectivePartyDesc,
       if (effectiveTimeStart != null && effectiveTimeEnd != null)
-        '$effectiveTimeStart - $effectiveTimeEnd',
+        '$effectiveTimeStart - $effectiveTimeEnd'
+      else if (effectiveSessionLabel != null && effectiveSessionLabel.isNotEmpty)
+        effectiveSessionLabel,
       if (effectiveBudget != null)
         'Ngân sách ${formatDotVndAmount(effectiveBudget)}đ',
-      if (effectiveInterests.isNotEmpty)
-        effectiveInterests.map(humanizeInterestVi).join(', '),
+      if (humanizedInterests.isNotEmpty) humanizedInterests.join(', '),
     ];
     final clusterBudgetAmount =
         effectiveBudget ?? plan.budgetAnalysis.totalBudget;
     final singlePassHeaderParts = <String>[
       (effectiveTimeStart != null && effectiveTimeEnd != null)
           ? 'Khung giờ $effectiveTimeStart – $effectiveTimeEnd'
-          : '${plan.totalDays} ngày',
+          : (plan.totalDays == 1 &&
+                  effectiveSessionLabel != null &&
+                  effectiveSessionLabel.isNotEmpty)
+              ? effectiveSessionLabel
+              : '${plan.totalDays} ngày',
       if (effectivePartyDesc != null && effectivePartyDesc.isNotEmpty)
         effectivePartyDesc,
       if (clusterBudgetAmount != null)
@@ -950,7 +987,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${plan.destination} • ${plan.totalDays} ngày',
+                            '${plan.destination} • ${(plan.totalDays == 1 && effectiveSessionLabel != null && effectiveSessionLabel.isNotEmpty) ? effectiveSessionLabel : "${plan.totalDays} ngày"}',
                             style: TextStyle(
                                 fontSize: 12, color: cs.onSurfaceVariant),
                           ),
@@ -977,7 +1014,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         return previewEntries[index];
                       }
                       final day = plan.days[index - previewEntries.length];
-                      return _buildAiPreviewDayCard(day, cs, previewCurrency);
+                      return _buildAiPreviewDayCard(
+                        day,
+                        cs,
+                        previewCurrency,
+                        hasSystemProposedHours: hasSystemProposedHours,
+                      );
                     },
                   ),
                 ),
@@ -1143,8 +1185,9 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
   Widget _buildAiPreviewDayCard(
     AiPlanDayModel day,
     ColorScheme cs,
-    String currency,
-  ) {
+    String currency, {
+    bool hasSystemProposedHours = false,
+  }) {
     final dayUnknownCount = day.effectiveUnknownCostCount;
     final allDayItemsUnknown = day.items.isNotEmpty &&
         dayUnknownCount >= day.items.length &&
@@ -1304,14 +1347,48 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                           ],
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          metaLabel,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: item.estimatedCost == null
-                                ? Colors.orange.shade900
-                                : cs.onSurfaceVariant,
-                          ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (hasSystemProposedHours && timeRange != null)
+                              Container(
+                                key: Key(
+                                  'ai_preview_proposed_hours_badge_${day.dayNumber}_${item.orderIndex}',
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.shade50,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: Colors.amber.shade700.withValues(
+                                      alpha: 0.65,
+                                    ),
+                                  ),
+                                ),
+                                child: Text(
+                                  'Giờ đề xuất',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.amber.shade900,
+                                  ),
+                                ),
+                              ),
+                            Text(
+                              metaLabel,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: item.estimatedCost == null
+                                    ? Colors.orange.shade900
+                                    : cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                         if (verifiedPriceBasis != null &&
                             verifiedPriceBasis.isNotEmpty) ...[

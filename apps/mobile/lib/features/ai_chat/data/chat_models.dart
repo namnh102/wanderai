@@ -777,6 +777,8 @@ class WandyPlanningContext {
   final List<String> interests;
   final String? placeId;
   final String? placeName;
+  final String? sessionLabelVi;
+  final String? timeWindowStatus;
 
   const WandyPlanningContext({
     required this.rawPrompt,
@@ -788,7 +790,20 @@ class WandyPlanningContext {
     this.interests = const [],
     this.placeId,
     this.placeName,
+    this.sessionLabelVi,
+    this.timeWindowStatus,
   });
+
+  bool get hasSufficientContext =>
+      rawPrompt.trim().isNotEmpty ||
+      (placeId != null && placeId!.trim().isNotEmpty) ||
+      (placeName != null && placeName!.trim().isNotEmpty) ||
+      partySize != null ||
+      (partyDescription != null && partyDescription!.trim().isNotEmpty) ||
+      (timeWindowStart != null && timeWindowStart!.trim().isNotEmpty) ||
+      totalBudget != null ||
+      interests.isNotEmpty ||
+      (sessionLabelVi != null && sessionLabelVi!.trim().isNotEmpty);
 
   WandyPlanningContext copyWith({
     String? rawPrompt,
@@ -800,6 +815,8 @@ class WandyPlanningContext {
     List<String>? interests,
     String? placeId,
     String? placeName,
+    String? sessionLabelVi,
+    String? timeWindowStatus,
   }) {
     return WandyPlanningContext(
       rawPrompt: rawPrompt ?? this.rawPrompt,
@@ -811,7 +828,29 @@ class WandyPlanningContext {
       interests: interests ?? this.interests,
       placeId: placeId ?? this.placeId,
       placeName: placeName ?? this.placeName,
+      sessionLabelVi: sessionLabelVi ?? this.sessionLabelVi,
+      timeWindowStatus: timeWindowStatus ?? this.timeWindowStatus,
     );
+  }
+
+  static String? extractSessionLabelVi(String? rawText) {
+    final text = rawText?.trim();
+    if (text == null || text.isEmpty) return null;
+    final lower = text.toLowerCase();
+    if (lower == 'morning') return '1 buổi sáng';
+    if (lower == 'afternoon') return '1 buổi chiều';
+    if (lower == 'evening' || lower == 'night') return '1 buổi tối';
+    final match = RegExp(
+      r'(?:(?:một|mot|1)\s+)?buổi\s+(sáng|sang|chiều|chieu|tối|toi)\b|'
+      r'(?:(?:một|mot|1)\s+)?buoi\s+(sang|chieu|toi)\b',
+      caseSensitive: false,
+    ).firstMatch(lower);
+    if (match == null) return null;
+    final token = (match.group(1) ?? match.group(2) ?? '').toLowerCase();
+    if (token == 'sáng' || token == 'sang') return '1 buổi sáng';
+    if (token == 'chiều' || token == 'chieu') return '1 buổi chiều';
+    if (token == 'tối' || token == 'toi') return '1 buổi tối';
+    return null;
   }
 
   factory WandyPlanningContext.fromJson(
@@ -824,10 +863,26 @@ class WandyPlanningContext {
     final rawPname =
         ((json['place_name'] as String?) ?? (json['placeName'] as String?))
             ?.trim();
+    final resolvedPrompt =
+        (json['raw_prompt'] as String?)?.trim().isNotEmpty == true
+            ? (json['raw_prompt'] as String).trim()
+            : ((json['rawPrompt'] as String?)?.trim().isNotEmpty == true
+                ? (json['rawPrompt'] as String).trim()
+                : fallbackPrompt.trim());
+    final rawSession = ((json['session_label_vi'] as String?) ??
+            (json['sessionLabelVi'] as String?) ??
+            (json['session_scope_vi'] as String?) ??
+            (json['day_part_vi'] as String?) ??
+            (json['session_scope'] as String?) ??
+            (json['sessionScope'] as String?) ??
+            (json['day_part'] as String?) ??
+            (json['dayPart'] as String?))
+        ?.trim();
+    final resolvedSessionLabel = (rawSession != null && rawSession.isNotEmpty)
+        ? (extractSessionLabelVi(rawSession) ?? rawSession)
+        : extractSessionLabelVi(resolvedPrompt);
     return WandyPlanningContext(
-      rawPrompt: (json['raw_prompt'] as String?)?.trim().isNotEmpty == true
-          ? (json['raw_prompt'] as String).trim()
-          : fallbackPrompt,
+      rawPrompt: resolvedPrompt,
       partySize: (json['party_size'] as num?)?.toInt() ??
           (json['partySize'] as num?)?.toInt(),
       partyDescription: (json['party_description'] as String?) ??
@@ -841,36 +896,21 @@ class WandyPlanningContext {
       interests: rawInterests.map((e) => e.toString()).toList(),
       placeId: (rawPid != null && rawPid.isNotEmpty) ? rawPid : null,
       placeName: (rawPname != null && rawPname.isNotEmpty) ? rawPname : null,
+      sessionLabelVi: resolvedSessionLabel,
+      timeWindowStatus: ((json['time_window_status'] as String?) ??
+              (json['timeWindowStatus'] as String?))
+          ?.trim(),
     );
   }
 
-  static WandyPlanningContext? extractFromPrompt(
-    String rawPrompt, {
-    String assistantReply = '',
-    bool requirePlanVerb = true,
-  }) {
+  /// Pure parameter extractor for prompts already confirmed as planning requests
+  /// (e.g. manual TripDetail AI-plan dialog or fallback constraint hydration).
+  /// Never used as an independent keyword gate for `canPlanTrip` on Wandy cards;
+  /// Backend `can_plan_trip` + `planning_context` is the single source of truth.
+  static WandyPlanningContext? extractFromPrompt(String rawPrompt) {
     final trimmed = rawPrompt.trim();
     if (trimmed.isEmpty) return null;
     final lower = trimmed.toLowerCase();
-    final planIntent = RegExp(
-      r'(lập\s+(?:giúp\s+(?:tôi|mình)\s+)?(?:một\s+)?lịch|lịch\s*trình|lên\s+lịch|kế\s*hoạch|đi\s+.+\s+từ\s+\d{1,2}\s*(?:h|:|giờ)|đi\s+từ\s+\d{1,2}\s*(?:h|:|giờ))',
-      caseSensitive: false,
-    );
-    final cleanedReplyForScheduleCheck = assistantReply.replaceAll(
-      RegExp(r'\*\(Để lập lịch trình[^)]*\)\*', caseSensitive: false),
-      '',
-    );
-    final replyHasSchedule = cleanedReplyForScheduleCheck.isNotEmpty &&
-        RegExp(
-          r'(lịch\s*trình\s*gợi\s*ý|ngày\s*1|buổi\s*sáng|buổi\s*chiều)',
-          caseSensitive: false,
-        ).hasMatch(cleanedReplyForScheduleCheck) &&
-        RegExp(r'\b\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}:\d{2}\b')
-            .hasMatch(cleanedReplyForScheduleCheck);
-
-    if (requirePlanVerb && !planIntent.hasMatch(lower) && !replyHasSchedule) {
-      return null;
-    }
 
     int? partySize;
     String? partyDesc;
@@ -1045,6 +1085,7 @@ class WandyPlanningContext {
       timeWindowEnd: timeEnd,
       totalBudget: budget,
       interests: interests,
+      sessionLabelVi: extractSessionLabelVi(trimmed),
     );
   }
 }
@@ -1756,7 +1797,8 @@ class ChatResponse {
       toolsUsed: toolsList.map((e) => e.toString()).toList(),
       sources: parsedSources,
       retrievalStatus: status,
-      canPlanTrip: json['can_plan_trip'] as bool? ?? false,
+      canPlanTrip:
+          (json['can_plan_trip'] as bool?) ?? (json['canPlanTrip'] as bool?) ?? false,
       planningContext: rawPlanCtx is Map<String, dynamic>
           ? WandyPlanningContext.fromJson(rawPlanCtx)
           : null,
