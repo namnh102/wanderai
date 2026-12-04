@@ -52,19 +52,177 @@ String _foldViForMatch(String raw) {
 /// Formats `<placeName> · <city>` so same-name branches across cities
 /// (e.g. "Bảo tàng Hồ Chí Minh · Đà Nẵng" vs "Bảo tàng Hồ Chí Minh · Huế")
 /// are always distinguishable without duplicating a trailing city name.
-String formatPlaceWithBranch(String? placeName, String? city) {
+String formatPlaceWithBranch(
+  String? placeName,
+  String? city, {
+  String? streetDistinguisher,
+}) {
   final p = placeName?.trim() ?? '';
   final c = city?.trim() ?? '';
-  if (p.isEmpty) return c;
-  if (c.isEmpty) return p;
-  final foldedPlace = _foldViForMatch(p);
-  final foldedCity = _foldViForMatch(c);
-  if (foldedPlace.endsWith('· $foldedCity') ||
-      foldedPlace.endsWith(' $foldedCity') ||
-      foldedPlace == foldedCity) {
-    return p;
+  final st = streetDistinguisher?.trim() ?? '';
+  String base;
+  if (p.isEmpty) {
+    base = c;
+  } else if (c.isEmpty) {
+    base = p;
+  } else {
+    final foldedPlace = _foldViForMatch(p);
+    final foldedCity = _foldViForMatch(c);
+    if (foldedPlace.endsWith('· $foldedCity') ||
+        foldedPlace.endsWith(' $foldedCity') ||
+        foldedPlace == foldedCity) {
+      base = p;
+    } else {
+      base = '$p · $c';
+    }
   }
-  return '$p · $c';
+  if (st.isEmpty) return base;
+  final shortStreet = st.split(',').first.trim();
+  if (shortStreet.isEmpty ||
+      _foldViForMatch(base).contains(_foldViForMatch(shortStreet))) {
+    return base;
+  }
+  return '$base ($shortStreet)';
+}
+
+final RegExp _pinnedDeicticQueryRe = RegExp(
+  r'(?<![a-z0-9])(o\s+day|tai\s+day|noi\s+nay|cho\s+nay|dia\s+diem\s+nay|bao\s+tang\s+nay|co\s+so\s+nay|chi\s+nhanh\s+nay)(?![a-z0-9])',
+);
+
+bool isPinnedDeicticQuery(String text) {
+  final folded = _foldViForMatch(text);
+  if (folded.isEmpty) return false;
+  return _pinnedDeicticQueryRe.hasMatch(folded);
+}
+
+final RegExp _comparisonQueryRe = RegExp(
+  r'(?<![a-z0-9])(so\s+sanh|doi\s+chieu\s+(?:hai|2|cac)|khac\s+nhau\s+(?:gi|nhu\s+the\s+nao|the\s+nao)|hai\s+noi\s+khac)(?![a-z0-9])',
+);
+
+bool isComparisonQuery(String text) {
+  final folded = _foldViForMatch(text);
+  if (folded.isEmpty) return false;
+  return _comparisonQueryRe.hasMatch(folded);
+}
+
+final RegExp _branchSwitchCueRe = RegExp(
+  r'(?<![a-z0-9])(con\s+|the\s+con\s+|vay\s+con\s+|chi\s+nhanh|co\s+so|ben\s+hue|ben\s+ha\s+noi|ben\s+da\s+nang)(?![a-z0-9])',
+);
+
+bool hasBranchSwitchCue(String text) {
+  final folded = _foldViForMatch(text);
+  if (folded.isEmpty) return false;
+  return _branchSwitchCueRe.hasMatch(folded);
+}
+
+final RegExp _generalAreaBrowseCueRe = RegExp(
+  r'(?<![a-z0-9])(co\s+gi\s+choi|choi\s+gi|an\s+gi|an\s+toi|an\s+trua|an\s+sang|quan\s+nao|nha\s+hang\s+nao|khach\s+san|homestay|diem\s+du\s+lich|goi\s+y\s+\d+\s+diem|thoi\s+tiet)(?![a-z0-9])',
+);
+
+/// True when the user explicitly asks a general city-wide browse question
+/// (e.g. "Còn ở Huế có gì chơi?", "Ở Huế ăn tối quán nào ngon?") rather than
+/// asking about a sibling museum/POI branch ("Còn Huế?", "Còn Huế thì sao?", "còn Hue thì sao").
+bool isExplicitGeneralAreaBrowseQuery(
+  String text, {
+  String? currentPlaceName,
+}) {
+  final folded = _foldViForMatch(text);
+  if (folded.isEmpty) return false;
+  if (currentPlaceName != null && currentPlaceName.trim().isNotEmpty) {
+    final foldedPlace = _foldViForMatch(currentPlaceName);
+    if (foldedPlace.isNotEmpty && folded.contains(foldedPlace)) {
+      return false;
+    }
+  }
+  if (RegExp(r'(?<![a-z0-9])(chi\s+nhanh|co\s+so|bao\s+tang)(?![a-z0-9])')
+      .hasMatch(folded)) {
+    return false;
+  }
+  return _generalAreaBrowseCueRe.hasMatch(folded);
+}
+
+/// Normalizes fold-comparable Vietnamese text for entity/city matching.
+String foldViText(String? raw) => _foldViForMatch(raw ?? '');
+
+/// Extracts 1-based candidate addresses from Backend's disambiguation markdown reply
+/// (e.g. `1. **Name (Hà Nội)** — Địa chỉ: **216 Đường Trần Quang Khải...**`)
+/// as a fallback when `place_candidates` JSON omits `address`.
+List<String?> extractOrderedCandidateAddressesFromReply(String reply) {
+  if (reply.trim().isEmpty) return const [];
+  final results = <String?>[];
+  final lineRe = RegExp(
+    r'^\s*\d+\.\s*\*\*[^*]+\*\*\s*[—\-–]\s*(.+)$',
+    multiLine: true,
+  );
+  for (final m in lineRe.allMatches(reply)) {
+    var tail = (m.group(1) ?? '').trim();
+    final addrMatch = RegExp(
+      r'Địa\s+chỉ:\s*\*\*([^*]+)\*\*',
+      caseSensitive: false,
+    ).firstMatch(tail);
+    if (addrMatch != null) {
+      results.add(addrMatch.group(1)!.trim());
+      continue;
+    }
+    cleanedTail:
+    {
+      tail = tail.replaceAll('*', '').replaceAll(RegExp(r'^\(|\)$'), '').trim();
+      if (tail.isNotEmpty) {
+        results.add(tail);
+        break cleanedTail;
+      }
+      results.add(null);
+    }
+  }
+  return results;
+}
+
+/// Maps each citation URL in a comparison reply (`1. **... (Đà Nẵng)** ... https://...`)
+/// to its corresponding branch city so source chips clearly distinguish
+/// `OpenStreetMap · Đà Nẵng` vs `OpenStreetMap · Huế`.
+Map<String, String> extractComparisonSourceCities(
+  String reply, {
+  WandyEntityTrace? entityTrace,
+  List<String> sources = const [],
+}) {
+  final map = <String, String>{};
+  if (reply.trim().isNotEmpty) {
+    final sectionRe = RegExp(
+      r'(?:^|\n)\s*\d+\.\s*\*\*[^*\n]*\(([^)\n]+)\)\*\*([\s\S]*?)(?=(?:\n\s*\d+\.\s*\*\*)|$)',
+    );
+    final urlRe = RegExp(r'https?://[^\s\)\]]+');
+    for (final m in sectionRe.allMatches(reply)) {
+      final rawCity = (m.group(1) ?? '').trim();
+      String? canonCity;
+      for (final entry in _vietnamCityPatterns) {
+        if (entry.pattern.hasMatch(rawCity)) {
+          canonCity = entry.canonicalName;
+          break;
+        }
+      }
+      canonCity ??= rawCity;
+      if (canonCity.isEmpty) continue;
+      final body = m.group(2) ?? '';
+      for (final um in urlRe.allMatches(body)) {
+        final u = um.group(0)!.trim().replaceFirst(RegExp(r'[.,;]+$'), '');
+        if (u.isNotEmpty) {
+          map[u] = canonCity;
+        }
+      }
+    }
+  }
+  if (map.length < 2 &&
+      entityTrace != null &&
+      entityTrace.searchReturnedPlaces.length == sources.length &&
+      sources.length >= 2) {
+    for (var i = 0; i < sources.length; i++) {
+      final c = entityTrace.searchReturnedPlaces[i].city?.trim();
+      if (c != null && c.isNotEmpty) {
+        map.putIfAbsent(sources[i], () => c);
+      }
+    }
+  }
+  return map;
 }
 
 class _VietnamCityPattern {
@@ -307,6 +465,24 @@ String reorderWandyReplyAnswerFirst(
 }) {
   final trimmed = rawReply.trim();
   if (trimmed.isEmpty) return trimmed;
+
+  // Preserve side-by-side numbered blocks on comparison & multi-branch disambiguation replies
+  final isMultiEntityComparisonOrDisambig = trimmed.contains(
+        'bảng đối chiếu riêng từng cơ sở',
+      ) ||
+      (RegExp(r'(?:^|\n)\s*1\.\s*\*\*[^*\n]+\*\*\s*\n\s+[\*\-]')
+              .hasMatch(trimmed) &&
+          RegExp(r'(?:^|\n)\s*2\.\s*\*\*[^*\n]+\*\*\s*\n\s+[\*\-]')
+              .hasMatch(trimmed)) ||
+      (RegExp(r'(?:^|\n)\s*1\.\s*\*\*[^*\n]+\*\*\s*[—\-–]').hasMatch(trimmed) &&
+          RegExp(r'(?:^|\n)\s*2\.\s*\*\*[^*\n]+\*\*\s*[—\-–]')
+              .hasMatch(trimmed));
+  if (isMultiEntityComparisonOrDisambig) {
+    return trimmed
+        .split('\n')
+        .map(_convertInlineUrlParensToMarkdown)
+        .join('\n');
+  }
 
   final promptFolded = _foldViForMatch(userPrompt ?? '');
   final asksHours = RegExp(
@@ -1189,23 +1365,148 @@ class WandyPlaceCandidate {
   final String placeId;
   final String placeName;
   final String? city;
+  final String? address;
 
   const WandyPlaceCandidate({
     required this.placeId,
     required this.placeName,
     this.city,
+    this.address,
   });
 
+  WandyPlaceCandidate copyWith({
+    String? placeId,
+    String? placeName,
+    String? city,
+    String? address,
+  }) {
+    return WandyPlaceCandidate(
+      placeId: placeId ?? this.placeId,
+      placeName: placeName ?? this.placeName,
+      city: city ?? this.city,
+      address: address ?? this.address,
+    );
+  }
+
+  String get displayTitle => formatPlaceWithBranch(placeName, city);
+
   factory WandyPlaceCandidate.fromJson(Map<String, dynamic> json) {
+    final rawAddr = (json['address'] as String?)?.trim();
     return WandyPlaceCandidate(
       placeId: ((json['place_id'] as String?) ?? (json['placeId'] as String?))
               ?.trim() ??
           '',
       placeName: ((json['place_name'] as String?) ??
-                  (json['placeName'] as String?))
+                  (json['placeName'] as String?) ??
+                  (json['title'] as String?))
               ?.trim() ??
           '',
       city: (json['city'] as String?)?.trim(),
+      address: (rawAddr != null && rawAddr.isNotEmpty) ? rawAddr : null,
+    );
+  }
+}
+
+class WandyEntityTrace {
+  final String? appPlaceId;
+  final String? confirmedPlaceId;
+  final String? confirmedPlaceName;
+  final String? confirmedCity;
+  final List<WandyPlaceCandidate> searchReturnedPlaces;
+  final List<String> sourcesFedToModel;
+
+  const WandyEntityTrace({
+    this.appPlaceId,
+    this.confirmedPlaceId,
+    this.confirmedPlaceName,
+    this.confirmedCity,
+    this.searchReturnedPlaces = const [],
+    this.sourcesFedToModel = const [],
+  });
+
+  List<String> get confirmedPlaceIds {
+    final raw = confirmedPlaceId?.trim() ?? '';
+    if (raw.isEmpty) return const [];
+    return raw
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  factory WandyEntityTrace.fromJson(Map<String, dynamic> json) {
+    final rawReturned = json['search_returned_places'] as List<dynamic>? ??
+        json['searchReturnedPlaces'] as List<dynamic>? ??
+        const [];
+    final rawSources = json['sources_fed_to_model'] as List<dynamic>? ??
+        json['sourcesFedToModel'] as List<dynamic>? ??
+        const [];
+    return WandyEntityTrace(
+      appPlaceId: ((json['app_place_id'] as String?) ??
+              (json['appPlaceId'] as String?))
+          ?.trim(),
+      confirmedPlaceId: ((json['confirmed_place_id'] as String?) ??
+              (json['confirmedPlaceId'] as String?))
+          ?.trim(),
+      confirmedPlaceName: ((json['confirmed_place_name'] as String?) ??
+              (json['confirmedPlaceName'] as String?))
+          ?.trim(),
+      confirmedCity: ((json['confirmed_city'] as String?) ??
+              (json['confirmedCity'] as String?))
+          ?.trim(),
+      searchReturnedPlaces: rawReturned
+          .whereType<Map<String, dynamic>>()
+          .map(WandyPlaceCandidate.fromJson)
+          .where((c) => c.placeId.isNotEmpty)
+          .toList(growable: false),
+      sourcesFedToModel:
+          rawSources.map((e) => e.toString()).toList(growable: false),
+    );
+  }
+}
+
+class WandyServerTiming {
+  final String? traceId;
+  final double? retrievalMs;
+  final double? llmWaitMs;
+  final int retryCount;
+  final double? retryWaitMs;
+  final int? sdkHttpAttemptsPerCall;
+  final double? totalMs;
+  final WandyEntityTrace? entityTrace;
+
+  const WandyServerTiming({
+    this.traceId,
+    this.retrievalMs,
+    this.llmWaitMs,
+    this.retryCount = 0,
+    this.retryWaitMs,
+    this.sdkHttpAttemptsPerCall,
+    this.totalMs,
+    this.entityTrace,
+  });
+
+  factory WandyServerTiming.fromJson(Map<String, dynamic> json) {
+    final rawEntity = json['entity_trace'] ?? json['entityTrace'];
+    return WandyServerTiming(
+      traceId:
+          ((json['trace_id'] as String?) ?? (json['traceId'] as String?))?.trim(),
+      retrievalMs: (json['retrieval_ms'] as num?)?.toDouble() ??
+          (json['retrievalMs'] as num?)?.toDouble(),
+      llmWaitMs: (json['llm_wait_ms'] as num?)?.toDouble() ??
+          (json['llmWaitMs'] as num?)?.toDouble(),
+      retryCount: (json['retry_count'] as num?)?.toInt() ??
+          (json['retryCount'] as num?)?.toInt() ??
+          0,
+      retryWaitMs: (json['retry_wait_ms'] as num?)?.toDouble() ??
+          (json['retryWaitMs'] as num?)?.toDouble(),
+      sdkHttpAttemptsPerCall:
+          (json['sdk_http_attempts_per_call'] as num?)?.toInt(),
+      totalMs: (json['total_ms'] as num?)?.toDouble() ??
+          (json['totalMs'] as num?)?.toDouble(),
+      entityTrace: rawEntity is Map<String, dynamic>
+          ? WandyEntityTrace.fromJson(rawEntity)
+          : null,
     );
   }
 }
@@ -1237,6 +1538,10 @@ class ChatMessage {
   final String? scopeKey;
   final List<WandyPlaceCandidate> placeCandidates;
   final bool isLoadingPhotos;
+  final String? answerMode;
+  final WandyServerTiming? serverTiming;
+  final Map<String, String> sourceCityByUrl;
+  final List<WandyPlaceCandidate> comparisonPlaces;
 
   const ChatMessage({
     required this.id,
@@ -1263,6 +1568,10 @@ class ChatMessage {
     this.scopeKey,
     this.placeCandidates = const [],
     this.isLoadingPhotos = false,
+    this.answerMode,
+    this.serverTiming,
+    this.sourceCityByUrl = const {},
+    this.comparisonPlaces = const [],
   });
 
   bool get isUser => role == MessageRole.user;
@@ -1293,6 +1602,10 @@ class ChatMessage {
     String? scopeKey,
     List<WandyPlaceCandidate>? placeCandidates,
     bool? isLoadingPhotos,
+    String? answerMode,
+    WandyServerTiming? serverTiming,
+    Map<String, String>? sourceCityByUrl,
+    List<WandyPlaceCandidate>? comparisonPlaces,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -1319,6 +1632,10 @@ class ChatMessage {
       scopeKey: scopeKey ?? this.scopeKey,
       placeCandidates: placeCandidates ?? this.placeCandidates,
       isLoadingPhotos: isLoadingPhotos ?? this.isLoadingPhotos,
+      answerMode: answerMode ?? this.answerMode,
+      serverTiming: serverTiming ?? this.serverTiming,
+      sourceCityByUrl: sourceCityByUrl ?? this.sourceCityByUrl,
+      comparisonPlaces: comparisonPlaces ?? this.comparisonPlaces,
     );
   }
 }
@@ -1361,6 +1678,8 @@ class ChatResponse {
   final String? photoPlaceName;
   final String? photoPlaceCity;
   final List<WandyPlaceCandidate> placeCandidates;
+  final String? answerMode;
+  final WandyServerTiming? timingMs;
 
   const ChatResponse({
     required this.reply,
@@ -1378,6 +1697,8 @@ class ChatResponse {
     this.photoPlaceName,
     this.photoPlaceCity,
     this.placeCandidates = const [],
+    this.answerMode,
+    this.timingMs,
   });
 
   factory ChatResponse.fromJson(Map<String, dynamic> json) {
@@ -1408,11 +1729,26 @@ class ChatResponse {
         .where((p) => p.imageUrl.isNotEmpty && p.placeId.isNotEmpty)
         .take(3)
         .toList();
-    final parsedCandidates = candidatesList
+    final rawAddresses = extractOrderedCandidateAddressesFromReply(
+      json['reply'] as String? ?? '',
+    );
+    final rawCandidates = candidatesList
         .whereType<Map<String, dynamic>>()
         .map(WandyPlaceCandidate.fromJson)
         .where((c) => c.placeId.isNotEmpty && c.placeName.isNotEmpty)
         .toList();
+    final parsedCandidates = <WandyPlaceCandidate>[];
+    for (var i = 0; i < rawCandidates.length; i++) {
+      final cand = rawCandidates[i];
+      if ((cand.address == null || cand.address!.isEmpty) &&
+          i < rawAddresses.length &&
+          rawAddresses[i] != null) {
+        parsedCandidates.add(cand.copyWith(address: rawAddresses[i]));
+      } else {
+        parsedCandidates.add(cand);
+      }
+    }
+    final rawTiming = json['timing_ms'] ?? json['timingMs'];
 
     return ChatResponse(
       reply: json['reply'] as String? ?? '',
@@ -1443,6 +1779,12 @@ class ChatResponse {
               (parsedPhotos.isNotEmpty ? parsedPhotos.first.placeCity : null))
           ?.trim(),
       placeCandidates: parsedCandidates,
+      answerMode: ((json['answer_mode'] as String?) ??
+              (json['answerMode'] as String?))
+          ?.trim(),
+      timingMs: rawTiming is Map<String, dynamic>
+          ? WandyServerTiming.fromJson(rawTiming)
+          : null,
     );
   }
 }

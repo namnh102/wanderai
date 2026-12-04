@@ -509,7 +509,7 @@ void main() {
         findsOneWidget,
       );
       expect(backend.chatRequests[2]['place_id'], isNull);
-      expect(backend.chatRequests[2]['session_id'], isNull);
+      expect(backend.chatRequests[2]['session_id'], 'sess-late-a');
 
       // Next turn ("lượt tiếp theo") without repeating "Huế" MUST follow Huế context!
       await tester.enterText(

@@ -521,7 +521,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         textKey: const Key('ai_chat_header_context_label'),
                         prefix: 'Wandy · ',
                         placeName: hasActivePlace
-                            ? chatState.activePlaceName!
+                            ? (chatState.activePlaceSameCityDisambiguated &&
+                                    chatState.activePlaceAddress != null &&
+                                    chatState.activePlaceAddress!
+                                        .trim()
+                                        .isNotEmpty
+                                ? '${chatState.activePlaceName!} (${chatState.activePlaceAddress!.split(',').first.trim()})'
+                                : chatState.activePlaceName!)
                             : 'Khu vực ${chatState.activeAreaName!}',
                         city: hasActivePlace ? chatState.activePlaceCity : null,
                         style: const TextStyle(
@@ -543,7 +549,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                           _BranchPreservingSingleLineText(
                             textKey: const Key('ai_chat_header_context_label'),
                             placeName: hasActivePlace
-                                ? chatState.activePlaceName!
+                                ? (chatState.activePlaceSameCityDisambiguated &&
+                                        chatState.activePlaceAddress != null &&
+                                        chatState.activePlaceAddress!
+                                            .trim()
+                                            .isNotEmpty
+                                    ? '${chatState.activePlaceName!} (${chatState.activePlaceAddress!.split(',').first.trim()})'
+                                    : chatState.activePlaceName!)
                                 : 'Khu vực: ${chatState.activeAreaName!}',
                             city: hasActivePlace
                                 ? chatState.activePlaceCity
@@ -627,7 +639,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                                     : 'Đang hỏi về: ',
                                 placeName: hasActiveArea
                                     ? chatState.activeAreaName!
-                                    : chatState.activePlaceName!,
+                                    : (chatState
+                                                .activePlaceSameCityDisambiguated &&
+                                            chatState.activePlaceAddress !=
+                                                null &&
+                                            chatState.activePlaceAddress!
+                                                .trim()
+                                                .isNotEmpty
+                                        ? '${chatState.activePlaceName!} (${chatState.activePlaceAddress!.split(',').first.trim()})'
+                                        : chatState.activePlaceName!),
                                 city: hasActivePlace
                                     ? chatState.activePlaceCity
                                     : null,
@@ -1056,6 +1076,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     ),
                   if (!isUser &&
                       !message.isError &&
+                      message.placeCandidates.isNotEmpty &&
+                      message.photoStatus != 'needs_place_selection')
+                    _buildBranchDisambiguationSection(message, chatState, cs),
+                  if (!isUser &&
+                      !message.isError &&
                       (message.photos.isNotEmpty ||
                           message.isLoadingPhotos ||
                           message.photoStatus != null))
@@ -1072,12 +1097,19 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       cs,
                       placeName: msgPlaceName,
                       placeCity: msgPlaceCity,
+                      sourceCityByUrl: message.sourceCityByUrl,
                     ),
                   if (!isUser &&
                       !message.isError &&
-                      message.retrievalStatus == RetrievalStatus.empty)
+                      message.retrievalStatus == RetrievalStatus.empty &&
+                      message.answerMode != 'place_disambiguation' &&
+                      message.placeCandidates.isEmpty)
                     _buildUngroundedNotice(),
-                  if (!isUser && !message.isError && message.photos.isEmpty)
+                  if (!isUser &&
+                      !message.isError &&
+                      message.photos.isEmpty &&
+                      message.answerMode != 'place_disambiguation' &&
+                      message.placeCandidates.isEmpty)
                     _buildMessagePoiDirectionsRow(message, chatState),
                   if (!isUser && !message.isError && message.canPlanTrip)
                     _buildPlanForTripAction(message, chatState, cs),
@@ -1411,6 +1443,121 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     );
   }
 
+  Widget _buildBranchDisambiguationSection(
+    ChatMessage message,
+    ChatState chatState,
+    ColorScheme cs,
+  ) {
+    final cands = message.placeCandidates;
+    if (cands.isEmpty) return const SizedBox.shrink();
+    final isKbOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+
+    return Padding(
+      key: Key('wandy_disambiguation_section_${message.id}'),
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Divider(height: 12, thickness: 0.8, color: AppColors.border),
+          Text(
+            'Chọn đúng cơ sở:',
+            style: AppTypography.label.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (var i = 0; i < cands.length; i++) ...[
+            if (i > 0) const SizedBox(height: 6),
+            Material(
+              color: AppColors.primaryContainer.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                key: Key('wandy_disambig_candidate_${message.id}_$i'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: chatState.isLoading
+                    ? null
+                    : () => ref
+                        .read(chatProvider.notifier)
+                        .selectDisambiguatedCandidate(
+                          cands[i],
+                          sourceQuestion: message.sourceUserPrompt,
+                          siblingCandidates: cands,
+                          isKeyboardOpen: isKbOpen,
+                        ),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.place_outlined,
+                          size: 16,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              cands[i].displayTitle,
+                              style: AppTypography.bodyS.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              (cands[i].address != null &&
+                                      cands[i].address!.trim().isNotEmpty)
+                                  ? 'Địa chỉ: ${cands[i].address!.trim()}'
+                                  : 'Địa chỉ: Chưa có số nhà cụ thể trong dữ liệu',
+                              key: Key(
+                                'wandy_disambig_candidate_addr_${message.id}_$i',
+                              ),
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 11.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: AppColors.primary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildMessagePoiDirectionsRow(
     ChatMessage message,
     ChatState chatState,
@@ -1427,13 +1574,29 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     if (msgPlaceId == null || message.photoStatus == 'needs_place_selection') {
       return const SizedBox.shrink();
     }
-    final msgPlaceName = (message.photoPlaceName?.trim().isNotEmpty == true)
+    final msgPlaceCity = (message.photoPlaceCity?.trim().isNotEmpty == true)
+        ? message.photoPlaceCity!.trim()
+        : (chatState.activePlaceCity?.trim().isNotEmpty == true)
+            ? chatState.activePlaceCity!.trim()
+            : null;
+    final rawPlaceName = (message.photoPlaceName?.trim().isNotEmpty == true)
         ? message.photoPlaceName!.trim()
         : (message.videoTrace?.placeName.trim().isNotEmpty == true)
             ? message.videoTrace!.placeName.trim()
             : (message.planningContext?.placeName?.trim().isNotEmpty == true)
                 ? message.planningContext!.placeName!.trim()
                 : (chatState.activePlaceName ?? '');
+    final msgPlaceName = formatPlaceWithBranch(rawPlaceName, msgPlaceCity);
+    final isComparison = message.comparisonPlaces.length >= 2;
+    final primaryBtnLabel = (isComparison && msgPlaceCity != null)
+        ? 'Chỉ đường · $msgPlaceCity'
+        : 'Chỉ đường';
+
+    final otherComp = isComparison
+        ? message.comparisonPlaces
+            .where((c) => c.placeId.trim() != msgPlaceId)
+            .toList(growable: false)
+        : const <WandyPlaceCandidate>[];
 
     return Padding(
       key: Key('wandy_message_poi_actions_${message.id}'),
@@ -1464,15 +1627,50 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               size: 13,
               color: AppColors.primary,
             ),
-            label: const Text(
-              'Chỉ đường',
-              style: TextStyle(
+            label: Text(
+              primaryBtnLabel,
+              style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
                 color: AppColors.primary,
               ),
             ),
           ),
+          for (var i = 0; i < otherComp.length; i++)
+            OutlinedButton.icon(
+              key: Key('wandy_message_compare_directions_${message.id}_$i'),
+              onPressed: () => _openPlaceDirections(
+                placeId: otherComp[i].placeId,
+                placeName: otherComp[i].displayTitle,
+              ),
+              style: OutlinedButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide(
+                  color: AppColors.textSecondary.withValues(alpha: 0.4),
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: const Icon(
+                Icons.directions_outlined,
+                size: 13,
+                color: AppColors.textSecondary,
+              ),
+              label: Text(
+                (otherComp[i].city?.trim().isNotEmpty == true)
+                    ? 'Chỉ đường · ${otherComp[i].city!.trim()}'
+                    : 'Chỉ đường · ${otherComp[i].displayTitle}',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1482,16 +1680,21 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     required String placeId,
     required String placeName,
     String? placeCity,
+    String? placeAddress,
+    List<WandyPlaceCandidate> siblingCandidates = const [],
   }) {
     final isKbOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    ref.read(chatProvider.notifier).selectPlaceForChat(
-          placeId,
-          placeName: placeName,
-          placeCity: placeCity,
+    ref.read(chatProvider.notifier).selectDisambiguatedCandidate(
+          WandyPlaceCandidate(
+            placeId: placeId,
+            placeName: placeName,
+            city: placeCity,
+            address: placeAddress,
+          ),
+          siblingCandidates: siblingCandidates,
+          isKeyboardOpen: isKbOpen,
+          askPhotos: true,
         );
-    ref
-        .read(chatProvider.notifier)
-        .sendMessage('Cho tôi xem ảnh ở đây', isKeyboardOpen: isKbOpen);
   }
 
   Future<void> _openPlacePickerForPhotoQuery() async {
@@ -1510,6 +1713,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       placeId: chosen.id,
       placeName: chosen.name,
       placeCity: chosen.destinationName,
+      placeAddress: chosen.address,
     );
   }
 
@@ -1551,6 +1755,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         formatPlaceWithBranch(
                           message.placeCandidates[i].placeName,
                           message.placeCandidates[i].city,
+                          streetDistinguisher:
+                              message.placeCandidates[i].address,
                         ),
                         style: AppTypography.bodyS.copyWith(
                           fontSize: 11.5,
@@ -1567,6 +1773,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         placeId: message.placeCandidates[i].placeId,
                         placeName: message.placeCandidates[i].placeName,
                         placeCity: message.placeCandidates[i].city,
+                        placeAddress: message.placeCandidates[i].address,
+                        siblingCandidates: message.placeCandidates,
                       ),
                     ),
                 ],
@@ -2252,13 +2460,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     ColorScheme cs, {
     String? placeName,
     String? placeCity,
+    Map<String, String> sourceCityByUrl = const {},
   }) {
     if (sources.isEmpty) return const SizedBox.shrink();
 
-    final isGrouped = sources.length >= 2;
-    final isExpanded =
-        !isGrouped || _expandedSourceMessageIds.contains(messageId);
-    final hasBranchLabel = placeName != null && placeName.trim().isNotEmpty;
+    final isComparisonSources = sourceCityByUrl.length >= 2;
+    final isGrouped = sources.length >= 2 && !isComparisonSources;
+    final isExpanded = !isGrouped ||
+        isComparisonSources ||
+        _expandedSourceMessageIds.contains(messageId);
+    final hasBranchLabel =
+        !isComparisonSources && placeName != null && placeName.trim().isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2346,7 +2558,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         ),
                       )
                     : Text(
-                        'Nguồn đối chiếu:',
+                        isComparisonSources
+                            ? 'Nguồn đối chiếu từng nơi (${sources.length}):'
+                            : 'Nguồn đối chiếu:',
+                        key: Key('wandy_source_place_header_$messageId'),
                         style: AppTypography.label.copyWith(
                           fontSize: 11,
                           color: AppColors.textSecondary,
@@ -2361,7 +2576,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             spacing: 6,
             runSpacing: 6,
             children: sources
-                .map((url) => _buildSourceChip(url, cs, placeCity: placeCity))
+                .map(
+                  (url) => _buildSourceChip(
+                    url,
+                    cs,
+                    placeCity: sourceCityByUrl[url] ?? placeCity,
+                  ),
+                )
                 .toList(),
           ),
         ],

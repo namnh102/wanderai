@@ -102,6 +102,12 @@ Future<void> openUnifiedDirectionsFlow(
   final effectiveTitle =
       resolvedName.isNotEmpty ? resolvedName : 'Điểm đến đã chọn';
 
+  // ignore: avoid_print
+  print(
+    '[GoMate][Directions] placeId=${placeId?.trim() ?? "-"} '
+    'destination="$effectiveTitle" lat=$targetLat lng=$targetLng',
+  );
+
   final selection = await showModalBottomSheet<_DirectionsSheetRequest>(
     context: context,
     isScrollControlled: true,
