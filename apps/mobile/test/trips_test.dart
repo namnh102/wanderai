@@ -547,6 +547,7 @@ void main() {
 
       expect(find.text('Chuyen di mau'), findsWidgets);
       expect(find.text('Lịch trình chi tiết'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Tham quan Bao tang'), 150);
       expect(find.text('Ngày 1'), findsOneWidget);
       expect(find.text('Tham quan Bao tang'), findsOneWidget);
     });
