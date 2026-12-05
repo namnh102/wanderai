@@ -80,7 +80,7 @@ Future<void> _loadVietnameseFonts() async {
   ]) {
     final loader = FontLoader(family);
     final sourceFiles =
-        candidateFonts.isNotEmpty ? candidateFonts : materialTtfFiles;
+        materialTtfFiles.isNotEmpty ? materialTtfFiles : candidateFonts;
     for (final f in sourceFiles) {
       final bytes = f.readAsBytesSync();
       loader.addFont(Future.value(ByteData.sublistView(bytes)));
@@ -2010,9 +2010,19 @@ void main() {
         -120,
         scrollable: mainVerticalScrollable,
       );
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const Key('home_refresh_location_button'))),
+        alignment: 0.35,
+      );
+      await _pumpFrames(tester, 2);
       await tester.tap(find.byKey(const Key('home_refresh_location_button')));
       await _pumpFrames(tester, 6);
       expect(find.text('Theo vị trí lần cuối'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('155m'),
+        100,
+        scrollable: mainVerticalScrollable,
+      );
       expect(find.text('155m'), findsOneWidget);
 
       // T4: Open PlaceDetail for BTQN to verify photo `error` state + `Thử lại` -> `loaded` + attribution
