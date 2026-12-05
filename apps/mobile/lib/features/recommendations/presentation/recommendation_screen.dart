@@ -57,7 +57,7 @@ class _RecommendationScreenState extends ConsumerState<RecommendationScreen> {
         ),
         actions: [
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 152),
+            constraints: const BoxConstraints(maxWidth: 204),
             child: TextButton.icon(
               key: const Key('reco_edit_preferences'),
               onPressed: () => context.push('/profile/preferences'),

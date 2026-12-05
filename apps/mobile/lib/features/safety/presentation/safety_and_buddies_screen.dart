@@ -94,7 +94,7 @@ class _SafetyAndBuddiesScreenState
                   ButtonSegment(
                     value: 0,
                     icon: Icon(Icons.group_outlined, size: 18),
-                    label: Text('Bạn đồng hành (W08)'),
+                    label: Text('Bạn đồng hành'),
                   ),
                   ButtonSegment(
                     value: 1,

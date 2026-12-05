@@ -1388,7 +1388,7 @@ class PlaceDetailView extends StatelessWidget {
                             MediaQuery.textScalerOf(context).scale(1);
                         final stackActions = place.hasCoordinates &&
                             onAskWandy != null &&
-                            (constraints.maxWidth < 290 || textScale > 1.55);
+                            (constraints.maxWidth < 340 || textScale >= 1.25);
                         final wandyButton = onAskWandy == null
                             ? null
                             : AppButton(

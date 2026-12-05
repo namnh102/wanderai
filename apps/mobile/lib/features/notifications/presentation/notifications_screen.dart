@@ -282,14 +282,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     ],
                     if (isSosAlert && sosEventId != null) ...[
                       const SizedBox(height: 6),
-                      Text(
-                        'eventId: $sosEventId',
-                        style: AppTypography.caption.copyWith(
-                          fontFamily: 'monospace',
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
                       if (rawStatus != 'ACKNOWLEDGED')
                         ElevatedButton.icon(
                           key: Key('notif_ack_sos_$sosEventId'),

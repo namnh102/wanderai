@@ -842,11 +842,13 @@ class WandyPlanningContext {
     if (lower == 'evening' || lower == 'night') return '1 buổi tối';
     final match = RegExp(
       r'(?:(?:một|mot|1)\s+)?buổi\s+(sáng|sang|chiều|chieu|tối|toi)\b|'
-      r'(?:(?:một|mot|1)\s+)?buoi\s+(sang|chieu|toi)\b',
+      r'(?:(?:một|mot|1)\s+)?buoi\s+(sang|chieu|toi)\b|'
+      r'\b(sáng|sang|chiều|chieu|tối|toi)\s+(?:nay|mai)\b',
       caseSensitive: false,
     ).firstMatch(lower);
     if (match == null) return null;
-    final token = (match.group(1) ?? match.group(2) ?? '').toLowerCase();
+    final token =
+        (match.group(1) ?? match.group(2) ?? match.group(3) ?? '').toLowerCase();
     if (token == 'sáng' || token == 'sang') return '1 buổi sáng';
     if (token == 'chiều' || token == 'chieu') return '1 buổi chiều';
     if (token == 'tối' || token == 'toi') return '1 buổi tối';

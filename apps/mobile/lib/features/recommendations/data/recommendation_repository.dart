@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_error.dart';
 import 'recommendation_models.dart';
 
 /// Human-readable failure raised by [RecommendationRepository].
@@ -65,6 +66,9 @@ class RecommendationRepository {
       return 'Máy chủ phản hồi quá lâu. Vui lòng thử lại.';
     }
     if (e.type == DioExceptionType.connectionError) {
+      if (ApiErrorDetails.isExplicitServerEndpointFailure(e)) {
+        return 'Không thể kết nối tới máy chủ. Vui lòng thử lại sau.';
+      }
       return 'Không có kết nối mạng.';
     }
     final status = e.response?.statusCode;
@@ -75,10 +79,10 @@ class RecommendationRepository {
     if (status == 400 || status == 422) {
       return readable ?? 'Yêu cầu gợi ý không hợp lệ.';
     }
-    if (status == 503) {
+    if (status == 502 || status == 503 || status == 504) {
       return readable ?? 'Dịch vụ gợi ý tạm thời không khả dụng. Vui lòng thử lại sau.';
     }
-    return readable ?? 'Không thể tải gợi ý (lỗi ${status ?? 'không xác định'}). Vui lòng thử lại.';
+    return readable ?? 'Không thể tải gợi ý lúc này. Vui lòng thử lại.';
   }
 
   static String? _readableMessage(dynamic data) {

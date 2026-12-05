@@ -1283,22 +1283,6 @@ class _SosEventMilestoneCard extends ConsumerWidget {
               ),
             ],
           ),
-          if (eventId != null && eventId.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              'eventId: $eventId',
-              key: Key(
-                isCompactTopCard
-                    ? 'safety_top_event_id_$eventId'
-                    : 'safety_event_id_$eventId',
-              ),
-              style: AppTypography.caption.copyWith(
-                fontFamily: 'monospace',
-                color: AppColors.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
           const SizedBox(height: 6),
           Text(
             entry.statusMessage,
@@ -1376,7 +1360,11 @@ class _SosEventMilestoneCard extends ConsumerWidget {
             if (eventId != null &&
                 ref.watch(safetyTrustedAlertClientProvider).isEnabled) ...[
               const SizedBox(height: 8),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (entry.resendCount > 0)
                     Text(
@@ -1386,7 +1374,6 @@ class _SosEventMilestoneCard extends ConsumerWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  const Spacer(),
                   OutlinedButton.icon(
                     key: Key(
                       isCompactTopCard
@@ -1401,7 +1388,7 @@ class _SosEventMilestoneCard extends ConsumerWidget {
                         .read(safetyProvider.notifier)
                         .resendEmergencyEvent(eventId),
                     icon: const Icon(Icons.replay_rounded, size: 15),
-                    label: const Text('Gửi lại cùng sự kiện'),
+                    label: const Text('Gửi lại cảnh báo'),
                   ),
                 ],
               ),

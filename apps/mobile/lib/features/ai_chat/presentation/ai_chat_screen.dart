@@ -273,6 +273,34 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
   final Map<String, GlobalKey> _assistantBubbleKeys = <String, GlobalKey>{};
+  final Set<String> _expandedLongPlanMessages = <String>{};
+
+  static String _buildCompactPlanLeadContent(String fullText) {
+    final lines = fullText
+        .split('\n')
+        .map((l) => l.trimRight())
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    if (lines.length <= 2) return fullText;
+    final buf = StringBuffer();
+    var count = 0;
+    for (final line in lines) {
+      final cleanedLine = line
+          .replaceAll(RegExp(r'\s*\*\([^)]*\)\*\.?'), '')
+          .trimRight();
+      if (cleanedLine.isEmpty) continue;
+      if (count >= 2 && (buf.length + cleanedLine.length) > 190) {
+        break;
+      }
+      if (buf.isNotEmpty) buf.writeln();
+      buf.write(cleanedLine);
+      count++;
+      if (count >= 2 && buf.length >= 110) {
+        break;
+      }
+    }
+    return buf.toString();
+  }
 
   @override
   void initState() {
@@ -616,85 +644,78 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Icon(
-                              hasActiveArea
-                                  ? Icons.travel_explore_rounded
-                                  : Icons.place_outlined,
-                              size: 16,
-                              color: AppColors.primary,
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Expanded(
-                              child: _BranchPreservingSingleLineText(
-                                textKey: const Key('ai_chat_active_place_label'),
-                                prefix: hasActiveArea
-                                    ? 'Đang hỏi theo khu vực: '
-                                    : 'Đang hỏi về: ',
-                                placeName: hasActiveArea
-                                    ? chatState.activeAreaName!
-                                    : (chatState
-                                                .activePlaceSameCityDisambiguated &&
-                                            chatState.activePlaceAddress !=
-                                                null &&
-                                            chatState.activePlaceAddress!
-                                                .trim()
-                                                .isNotEmpty
-                                        ? '${chatState.activePlaceName!} (${chatState.activePlaceAddress!.split(',').first.trim()})'
-                                        : chatState.activePlaceName!),
-                                city: hasActivePlace
-                                    ? chatState.activePlaceCity
-                                    : null,
-                                style: AppTypography.bodyS.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primary,
-                                  height: 1.3,
-                                ),
+                        Builder(
+                          builder: (bannerCtx) {
+                            final compactBannerLayout =
+                                MediaQuery.sizeOf(bannerCtx).width < 390 &&
+                                    MediaQuery.textScalerOf(bannerCtx)
+                                            .scale(1) >=
+                                        1.2;
+                            final labelWidget = _BranchPreservingSingleLineText(
+                              textKey: const Key('ai_chat_active_place_label'),
+                              prefix: hasActiveArea
+                                  ? 'Đang hỏi theo khu vực: '
+                                  : 'Đang hỏi về: ',
+                              placeName: hasActiveArea
+                                  ? chatState.activeAreaName!
+                                  : (chatState
+                                              .activePlaceSameCityDisambiguated &&
+                                          chatState.activePlaceAddress !=
+                                              null &&
+                                          chatState.activePlaceAddress!
+                                              .trim()
+                                              .isNotEmpty
+                                      ? '${chatState.activePlaceName!} (${chatState.activePlaceAddress!.split(',').first.trim()})'
+                                      : chatState.activePlaceName!),
+                              city: hasActivePlace
+                                  ? chatState.activePlaceCity
+                                  : null,
+                              style: AppTypography.bodyS.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                                height: 1.3,
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            if (!isKeyboardOpen &&
-                                hasActivePlace &&
-                                chatState.activePlaceId != null &&
-                                chatState.activePlaceId!.trim().isNotEmpty) ...[
-                              TextButton.icon(
-                                key: const Key(
-                                  'ai_chat_active_place_directions',
-                                ),
-                                onPressed: () => _openPlaceDirections(
-                                  placeId: chatState.activePlaceId!,
-                                  placeName: chatState.activePlaceDisplayLabel ??
-                                      chatState.activePlaceName ??
-                                      '',
-                                ),
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                                icon: const Icon(
-                                  Icons.directions_outlined,
-                                  size: 14,
-                                  color: AppColors.primary,
-                                ),
-                                label: const Text(
-                                  'Chỉ đường',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            Tooltip(
+                            );
+                            final directionsBtn = (!isKeyboardOpen &&
+                                    hasActivePlace &&
+                                    chatState.activePlaceId != null &&
+                                    chatState.activePlaceId!.trim().isNotEmpty)
+                                ? TextButton.icon(
+                                    key: const Key(
+                                      'ai_chat_active_place_directions',
+                                    ),
+                                    onPressed: () => _openPlaceDirections(
+                                      placeId: chatState.activePlaceId!,
+                                      placeName:
+                                          chatState.activePlaceDisplayLabel ??
+                                              chatState.activePlaceName ??
+                                              '',
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.directions_outlined,
+                                      size: 14,
+                                      color: AppColors.primary,
+                                    ),
+                                    label: const Text(
+                                      'Chỉ đường',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  )
+                                : null;
+                            final clearBtn = Tooltip(
                               message: 'Bỏ ngữ cảnh địa điểm đang hỏi',
                               child: OutlinedButton.icon(
                                 key: const Key('ai_chat_clear_active_place'),
@@ -734,8 +755,60 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            );
+                            if (compactBannerLayout) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        hasActiveArea
+                                            ? Icons.travel_explore_rounded
+                                            : Icons.place_outlined,
+                                        size: 16,
+                                        color: AppColors.primary,
+                                      ),
+                                      const SizedBox(width: AppSpacing.xs),
+                                      Expanded(child: labelWidget),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      if (directionsBtn != null) directionsBtn,
+                                      clearBtn,
+                                    ],
+                                  ),
+                                ],
+                              );
+                            }
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  hasActiveArea
+                                      ? Icons.travel_explore_rounded
+                                      : Icons.place_outlined,
+                                  size: 16,
+                                  color: AppColors.primary,
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Expanded(child: labelWidget),
+                                const SizedBox(width: 6),
+                                if (directionsBtn != null) ...[
+                                  directionsBtn,
+                                  const SizedBox(width: 4),
+                                ],
+                                clearBtn,
+                              ],
+                            );
+                          },
                         ),
                         // Collapse the 4 suggestion chips once the conversation has messages
                         // so answers stay high in the viewport instead of being pushed down.
@@ -1059,17 +1132,75 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         color: AppColors.onPrimary,
                       ),
                     )
-                  else
-                    _WandyFormattedMessageText(
-                      messageId: message.id,
-                      content: displayContent,
-                      style: AppTypography.bodyM.copyWith(
-                        fontSize: 14.5,
-                        height: 1.5,
-                        color: AppColors.textPrimary,
-                      ),
-                      onTapUrl: _launchSourceUrl,
+                  else ...[
+                    Builder(
+                      builder: (_) {
+                        final isCollapsiblePlan = !message.isError &&
+                            message.canPlanTrip &&
+                            displayContent.length > 340;
+                        final isExpanded =
+                            _expandedLongPlanMessages.contains(message.id);
+                        final effectiveText =
+                            (isCollapsiblePlan && !isExpanded)
+                                ? _buildCompactPlanLeadContent(displayContent)
+                                : displayContent;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _WandyFormattedMessageText(
+                              messageId: message.id,
+                              content: effectiveText,
+                              style: AppTypography.bodyM.copyWith(
+                                fontSize: 14.5,
+                                height: 1.5,
+                                color: AppColors.textPrimary,
+                              ),
+                              onTapUrl: _launchSourceUrl,
+                            ),
+                            if (isCollapsiblePlan)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: InkWell(
+                                  key: Key(
+                                    'wandy_toggle_long_plan_reply_${message.id}',
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () {
+                                    setState(() {
+                                      if (isExpanded) {
+                                        _expandedLongPlanMessages
+                                            .remove(message.id);
+                                      } else {
+                                        _expandedLongPlanMessages
+                                            .add(message.id);
+                                      }
+                                    });
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 3,
+                                    ),
+                                    child: Text(
+                                      isExpanded
+                                          ? 'Thu gọn chi tiết ▴'
+                                          : 'Xem đầy đủ giờ, giá & địa chỉ ▾',
+                                      style: AppTypography.bodyS.copyWith(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
                     ),
+                  ],
+                  if (!isUser && !message.isError && message.canPlanTrip)
+                    _buildPlanForTripAction(message, chatState, cs),
                   if (!isUser &&
                       !message.isError &&
                       message.placeCandidates.isNotEmpty &&
@@ -1107,8 +1238,6 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       message.answerMode != 'place_disambiguation' &&
                       message.placeCandidates.isEmpty)
                     _buildMessagePoiDirectionsRow(message, chatState),
-                  if (!isUser && !message.isError && message.canPlanTrip)
-                    _buildPlanForTripAction(message, chatState, cs),
                 ],
               ),
             ),

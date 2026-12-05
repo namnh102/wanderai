@@ -1075,17 +1075,19 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                       child: Row(
                         children: [
                           Expanded(
+                            flex: 1,
                             child: AppButton(
                               text: 'Hủy',
                               variant: AppButtonVariant.secondary,
+                              isCompact: true,
                               onPressed: isSubmittingApply
                                   ? null
                                   : () => Navigator.pop(ctx),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 8),
                           Expanded(
-                            flex: 2,
+                            flex: 3,
                             child: AppButton(
                               key: const Key('ai_plan_apply_button'),
                               text: 'Áp dụng vào chuyến đi',

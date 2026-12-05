@@ -84,8 +84,9 @@ class AppButton extends StatelessWidget {
             Flexible(
               child: Text(
                 text,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: AppTypography.button.copyWith(color: fgColor),
               ),
             ),
@@ -94,6 +95,9 @@ class AppButton extends StatelessWidget {
       } else {
         content = Text(
           text,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: AppTypography.button.copyWith(color: fgColor),
         );
       }

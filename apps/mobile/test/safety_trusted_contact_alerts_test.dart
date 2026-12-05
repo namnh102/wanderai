@@ -531,7 +531,7 @@ void main() {
 
       final realEventId =
           backend.serverEventsA.firstWhere((e) => !e.isSandbox).serverId!;
-      expect(find.text('eventId: $realEventId'), findsWidgets);
+      expect(find.textContaining('eventId:'), findsNothing);
       expect(find.textContaining('Mốc 1 · Máy chủ ghi nhận sự kiện'), findsWidgets);
       expect(find.text('Chờ thiết bị B hiển thị cảnh báo...'), findsWidgets);
       expect(find.text('Chờ B bấm xác nhận đã xem...'), findsWidgets);
@@ -556,7 +556,7 @@ void main() {
         find.byKey(Key('global_incoming_sos_banner_$realEventId')),
         findsOneWidget,
       );
-      expect(find.text('eventId: $realEventId'), findsOneWidget);
+      expect(find.textContaining('eventId:'), findsNothing);
       expect(backend.displayedCalls, contains(realEventId));
 
       // Verify Device A UI now shows Mốc 1 = ĐẠT, Mốc 2 = ĐẠT, Mốc 3 = Chờ!

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import 'package:wanderai_mobile/features/ai_chat/data/chat_models.dart';
 import 'package:wanderai_mobile/features/ai_chat/data/chat_repository.dart';
 import 'package:wanderai_mobile/features/ai_chat/presentation/ai_chat_screen.dart';
 import 'package:wanderai_mobile/features/ai_chat/providers/chat_provider.dart';
+import 'package:wanderai_mobile/features/recommendations/data/recommendation_repository.dart';
 import 'package:wanderai_mobile/features/trips/data/trip_models.dart';
 import 'package:wanderai_mobile/features/trips/data/trip_repository.dart';
 import 'package:wanderai_mobile/features/trips/presentation/trip_detail_screen.dart';
@@ -373,6 +375,179 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Lập lịch cho chuyến đi'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '3. Narrow 360dp + 1.3x large font on Ca 7 ("Chiều mai hai vợ chồng...") keeps "Lập lịch cho chuyến đi" visible above fold without hours/price burying it, and transfers place + 2 adults + tomorrow date to Preview',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        const coupleTomorrowPrompt =
+            'Chiều mai hai vợ chồng mình ghé tham quan ở đây khoảng một buổi thì đi thế nào cho hợp lý?';
+
+        final chatRepo = _RecordingChatRepo(
+          (_) => ChatResponse.fromJson({
+            'reply':
+                '1. **Giờ mở cửa đã xác minh:** **08:00–17:00 hàng ngày (mở cả 7 ngày/tuần)** *(theo Bảo tàng Đà Nẵng)*.\n\n'
+                '2. **Chi phí vé dự kiến (2 người lớn):** **100.000đ** (đã xác minh) *(Vé tiêu chuẩn: 50.000đ/lượt; Ưu đãi SV: 20.000đ/lượt; Trẻ <16 tuổi & NCT >=60 tuổi: 0đ)*.\n\n'
+                '3. **Khung giờ trong 1 buổi chiều:** Đang để ở trạng thái **đề xuất** cho tới khi bạn mở màn **Xem trước (Preview)** để kiểm tra và xác nhận.\n\n'
+                '* **Địa chỉ đã ghi nhận:** 31 Đường Trần Phú (tổ hợp 42–44 Bạch Đằng & 31 Trần Phú), Phường Hải Châu, Quận Hải Châu, TP. Đà Nẵng.\n\n'
+                'Bạn bấm **Lập lịch cho chuyến đi** bên dưới để xem bản **Preview** trước khi lưu vào chuyến.',
+            'session_id': 'sess_ca7_step4',
+            'retrieval_status': 'ok',
+            'sources': ['https://baotangdanang.vn'],
+            'can_plan_trip': true,
+            'planning_context': {
+              'raw_prompt': coupleTomorrowPrompt,
+              'party_size': 2,
+              'party_description': '2 người lớn',
+              'place_id': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+              'place_name': 'Bảo tàng Đà Nẵng',
+              'session_scope': 'afternoon',
+              'session_label_vi': '1 buổi chiều',
+              'time_window_status': 'PROPOSED_PENDING_PREVIEW',
+            },
+          }),
+        );
+
+        final tripRepo = _S09BTripRepo(
+          previewPlan: AiPlanPreviewModel.fromJson({
+            'tripId': 'trip_s09b_dn',
+            'requestId': 'req_ca7_step4',
+            'destination': 'Đà Nẵng',
+            'totalDays': 1,
+            'dayCountSource': 'EXPLICIT_SINGLE_SESSION',
+            'dayCountNoticeVi':
+                'Số ngày lập lịch: 1 ngày (theo đúng yêu cầu của bạn). • Giờ đề xuất 14:00 - 16:30 trong cùng 1 buổi chiều (do hệ thống tự đề xuất, vui lòng xác nhận trước khi áp dụng).',
+            'overview': 'Phương án chiều mai tại Bảo tàng Đà Nẵng.',
+            'bestTimeToVisit': 'Buổi chiều',
+            'preservedContext': {
+              'partySize': 2,
+              'partyDescription': '2 người lớn',
+              'contextPlaceId': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+              'contextPlaceName': 'Bảo tàng Đà Nẵng',
+            },
+            'budgetAnalysis': {
+              'estimatedCost': 100000,
+              'knownCostTotal': 100000,
+              'unknownCostItemCount': 0,
+              'costStatus': 'COMPLETE',
+              'currency': 'VND',
+              'summaryText': 'Đã xác minh 100.000đ',
+            },
+            'days': [
+              {
+                'dayNumber': 1,
+                'date': '2026-12-06',
+                'title': 'Ngày 1: Chiều mai tại Bảo tàng Đà Nẵng',
+                'dayCost': 100000,
+                'unknownCostItemCount': 0,
+                'items': [
+                  {
+                    'orderIndex': 1,
+                    'startTime': '14:00',
+                    'endTime': '16:30',
+                    'activity': 'Tham quan Bảo tàng Đà Nẵng',
+                    'placeId': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+                    'placeName': 'Bảo tàng Đà Nẵng',
+                    'estimatedCost': 100000,
+                    'costStatus': 'VERIFIED',
+                    'notes': '[Nguồn giá đã xác minh: 2 người lớn × 50.000đ]',
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+
+        final router = GoRouter(
+          initialLocation: '/ai',
+          routes: [
+            GoRoute(path: '/ai', builder: (_, __) => const AiChatScreen()),
+            GoRoute(
+              path: '/trips/:id',
+              builder: (_, state) =>
+                  TripDetailScreen(tripId: state.pathParameters['id']!),
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            chatRepositoryProvider.overrideWithValue(chatRepo),
+            tripRepositoryProvider.overrideWithValue(tripRepo),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(chatProvider.notifier).selectPlaceForChat(
+              'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+              placeName: 'Bảo tàng Đà Nẵng',
+              placeCity: 'Đà Nẵng',
+            );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              theme: AppTheme.lightTheme,
+              routerConfig: router,
+              builder: (ctx, child) => MediaQuery(
+                data: MediaQuery.of(ctx).copyWith(
+                  textScaler: const TextScaler.linear(1.3),
+                ),
+                child: child!,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), coupleTomorrowPrompt);
+        await tester.tap(find.byIcon(Icons.send_rounded));
+        await tester.pumpAndSettle();
+
+        // Even at 360dp width + 1.3x font scale, Plan CTA is visible above input bar without scrolling!
+        final planBtn = find.text('Lập lịch cho chuyến đi');
+        expect(planBtn, findsOneWidget);
+        final btnRect = tester.getRect(planBtn);
+        expect(btnRect.bottom, lessThanOrEqualTo(680));
+        expect(find.text('Xem đầy đủ giờ, giá & địa chỉ ▾'), findsOneWidget);
+
+        await tester.tap(planBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Buổi chiều Đà Nẵng'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Áp dụng vào chuyến đi'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('06/12/2026'),
+          140,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text('06/12/2026'), findsOneWidget);
+      },
+    );
+
+    test(
+      '4. Server DNS / tunnel rotation failure maps to server-unreachable instead of falsely blaming local network',
+      () {
+        final dnsErr = DioException(
+          requestOptions: RequestOptions(path: '/places/recommendations'),
+          type: DioExceptionType.connectionError,
+          error: const SocketException(
+            "Failed host lookup: 'old-tunnel.trycloudflare.com'",
+          ),
+        );
+        expect(
+          RecommendationRepository.mapRecommendationError(dnsErr),
+          'Không thể kết nối tới máy chủ. Vui lòng thử lại sau.',
+        );
       },
     );
   });

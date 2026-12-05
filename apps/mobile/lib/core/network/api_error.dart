@@ -28,6 +28,16 @@ class ApiErrorDetails {
 
   bool get isOfflineOrTransient => isNetworkError || isTransientServerError;
 
+  static bool isExplicitServerEndpointFailure(DioException e) {
+    final rawLower = '${e.error ?? ''} ${e.message ?? ''}'.toLowerCase();
+    return rawLower.contains('failed host lookup') ||
+        rawLower.contains('connection refused') ||
+        rawLower.contains('connection reset') ||
+        rawLower.contains('handshakeexception') ||
+        rawLower.contains('certificate_verify_failed') ||
+        rawLower.contains('tlsexception');
+  }
+
   static bool _looksLikeSocketFailure(Object? error) {
     if (error is SocketException || error is HandshakeException) {
       return true;

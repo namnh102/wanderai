@@ -686,11 +686,15 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
           await _trustedAlertClient.resendEmergencyEvent(eventId);
       await syncLiveSafetyState(silent: true);
       if (!mounted || epoch != _sessionEpoch) return false;
+      // ignore: avoid_print
+      print(
+        '[GoMate][SOS] resent eventId=$eventId resendCount=${updatedEvent.resendCount}',
+      );
       state = state.copyWith(
         isSavingData: false,
         lastActionStatus: SafetyNetworkSendStatus.sentOnline,
         lastActionBannerMessage:
-            'Đã gửi lại cùng sự kiện $eventId (lần gửi lại #${updatedEvent.resendCount}).',
+            'Đã gửi lại cảnh báo SOS (lần gửi lại #${updatedEvent.resendCount}).',
       );
       return true;
     } on DioException catch (e) {
@@ -749,11 +753,12 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
         }
         return a;
       }).toList();
+      // ignore: avoid_print
+      print('[GoMate][SOS] acknowledged eventId=$eventId');
       state = state.copyWith(
         incomingAlerts: updatedAlerts,
         lastActionStatus: SafetyNetworkSendStatus.sentOnline,
-        lastActionBannerMessage:
-            'Đã xác nhận đã xem cảnh báo SOS (sự kiện $eventId).',
+        lastActionBannerMessage: 'Đã xác nhận đã xem cảnh báo SOS.',
       );
       await syncLiveSafetyState(silent: true);
       return true;

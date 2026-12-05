@@ -535,19 +535,6 @@ class _GlobalIncomingSosBannerState
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'eventId: ${widget.eventId}',
-                                key: Key(
-                                  'global_sos_event_id_${widget.eventId}',
-                                ),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontFamily: 'monospace',
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
                             ],
                           ),
                         ),

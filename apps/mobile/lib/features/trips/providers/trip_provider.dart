@@ -119,7 +119,15 @@ class TripListNotifier extends StateNotifier<TripListState> {
 
   String _mapError(DioException e) {
     final details = ApiErrorDetails.fromDioException(e);
+    if (e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.sendTimeout) {
+      return 'Máy chủ phản hồi quá lâu. Vui lòng thử lại.';
+    }
     if (details.isNetworkError) {
+      if (ApiErrorDetails.isExplicitServerEndpointFailure(e)) {
+        return 'Không thể kết nối tới máy chủ. Vui lòng thử lại sau.';
+      }
       return 'Không có kết nối mạng. Vui lòng kiểm tra kết nối và thử lại.';
     }
     if (details.statusCode == 401) {
@@ -461,7 +469,15 @@ class TripDetailNotifier extends StateNotifier<TripDetailState> {
 
   String _mapError(DioException e) {
     final details = ApiErrorDetails.fromDioException(e);
+    if (e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.sendTimeout) {
+      return 'Máy chủ phản hồi quá lâu. Vui lòng thử lại.';
+    }
     if (details.isNetworkError) {
+      if (ApiErrorDetails.isExplicitServerEndpointFailure(e)) {
+        return 'Không thể kết nối tới máy chủ. Vui lòng thử lại sau.';
+      }
       return 'Không có kết nối mạng. Vui lòng kiểm tra kết nối và thử lại.';
     }
     if (details.statusCode == 403) {

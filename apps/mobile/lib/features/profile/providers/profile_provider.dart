@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_error.dart';
 import '../data/profile_models.dart';
 import '../data/profile_repository.dart';
 
@@ -223,11 +224,11 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
         errorMessage: _mapError(e),
       );
       return false;
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return false;
       state = state.copyWith(
         status: ProfileEditStatus.networkError,
-        errorMessage: 'Lỗi không xác định: $e',
+        errorMessage: 'Không thể lưu sở thích lúc này. Vui lòng thử lại.',
       );
       return false;
     }
@@ -235,10 +236,14 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
 
   String _mapError(DioException e) {
     if (e.type == DioExceptionType.connectionTimeout ||
-        e.type == DioExceptionType.receiveTimeout) {
-      return 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.sendTimeout) {
+      return 'Không thể kết nối tới máy chủ. Vui lòng thử lại.';
     }
     if (e.type == DioExceptionType.connectionError) {
+      if (ApiErrorDetails.isExplicitServerEndpointFailure(e)) {
+        return 'Không thể kết nối tới máy chủ. Vui lòng thử lại sau.';
+      }
       return 'Không có kết nối mạng.';
     }
     final data = e.response?.data;
