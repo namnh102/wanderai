@@ -33,16 +33,43 @@ const _choHaLong2Id = '6215446b-2fdd-4014-aacf-23de6e45e264';
 const _chamMuseumId = '6f871190-5596-46a2-99e5-5622a39e8625';
 
 Future<void> _loadVietnameseFonts() async {
-  final winFonts = <String>[
+  final candidateFonts = <String>[
     r'C:\Windows\Fonts\segoeui.ttf',
     r'C:\Windows\Fonts\segoeuib.ttf',
     r'C:\Windows\Fonts\segoeuii.ttf',
     r'C:\Windows\Fonts\segoeuisl.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
   ].map(File.new).where((f) => f.existsSync()).toList();
 
-  final flutterFontDir = Directory(
-    r'D:\flutter\bin\cache\artifacts\material_fonts',
+  final envFlutterRoot = Platform.environment['FLUTTER_ROOT'];
+  final candidateMaterialDirs = <Directory>[
+    if (envFlutterRoot != null && envFlutterRoot.isNotEmpty)
+      Directory('$envFlutterRoot/bin/cache/artifacts/material_fonts'),
+    Directory(r'D:\flutter\bin\cache\artifacts\material_fonts'),
+    Directory(
+      '${File(Platform.resolvedExecutable).parent.parent.parent.path}${Platform.pathSeparator}artifacts${Platform.pathSeparator}material_fonts',
+    ),
+  ];
+  final flutterFontDir = candidateMaterialDirs.firstWhere(
+    (d) => d.existsSync(),
+    orElse: () => Directory(r'D:\flutter\bin\cache\artifacts\material_fonts'),
   );
+
+  final materialTtfFiles = flutterFontDir.existsSync()
+      ? flutterFontDir
+          .listSync()
+          .whereType<File>()
+          .where((f) {
+            final lower = f.path.toLowerCase();
+            return lower.endsWith('roboto-regular.ttf') ||
+                lower.endsWith('roboto-medium.ttf') ||
+                lower.endsWith('roboto-bold.ttf');
+          })
+          .toList()
+      : const <File>[];
 
   for (final family in const [
     'Roboto',
@@ -52,34 +79,24 @@ Future<void> _loadVietnameseFonts() async {
     'Ahem',
   ]) {
     final loader = FontLoader(family);
-    if (winFonts.isNotEmpty) {
-      for (final f in winFonts) {
-        final bytes = f.readAsBytesSync();
-        loader.addFont(Future.value(ByteData.sublistView(bytes)));
-      }
-    } else if (flutterFontDir.existsSync()) {
-      for (final name in const [
-        'roboto-regular.ttf',
-        'roboto-medium.ttf',
-        'roboto-bold.ttf',
-      ]) {
-        final f = File('${flutterFontDir.path}${Platform.pathSeparator}$name');
-        if (f.existsSync()) {
-          final bytes = f.readAsBytesSync();
-          loader.addFont(Future.value(ByteData.sublistView(bytes)));
-        }
-      }
+    final sourceFiles =
+        candidateFonts.isNotEmpty ? candidateFonts : materialTtfFiles;
+    for (final f in sourceFiles) {
+      final bytes = f.readAsBytesSync();
+      loader.addFont(Future.value(ByteData.sublistView(bytes)));
     }
     await loader.load();
   }
 
   if (flutterFontDir.existsSync()) {
-    final iconsFile = File(
-      '${flutterFontDir.path}${Platform.pathSeparator}materialicons-regular.otf',
-    );
-    if (iconsFile.existsSync()) {
+    final iconsFiles = flutterFontDir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.toLowerCase().endsWith('materialicons-regular.otf'))
+        .toList();
+    if (iconsFiles.isNotEmpty) {
       final icons = FontLoader('MaterialIcons');
-      final bytes = iconsFile.readAsBytesSync();
+      final bytes = iconsFiles.first.readAsBytesSync();
       icons.addFont(Future.value(ByteData.sublistView(bytes)));
       await icons.load();
     }
@@ -1946,19 +1963,28 @@ void main() {
 
       // Nearby list at Hạ Long (20.9502, 107.0735): BTQN (~924 m) is BEFORE Chợ Hạ Long II (~1.5 km), and Bà Dưỡng (557.1 km) is NOT in nearby!
       await tester.scrollUntilVisible(
+        find.byKey(const Key('home_place_$_btqnId')),
+        120,
+        scrollable: mainVerticalScrollable,
+      );
+      await _pumpFrames(tester, 2);
+      final scrollPosition =
+          tester.state<ScrollableState>(mainVerticalScrollable).position;
+      final btqnAbsY = scrollPosition.pixels +
+          tester.getTopLeft(find.byKey(const Key('home_place_$_btqnId'))).dy;
+      expect(find.text('924m'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
         find.byKey(const Key('home_place_$_choHaLong2Id')),
-        160,
+        120,
         scrollable: mainVerticalScrollable,
       );
       await _pumpFrames(tester, 3);
-      final btqnTop = tester
-          .getTopLeft(find.byKey(const Key('home_place_$_btqnId')))
-          .dy;
-      final choTop = tester
-          .getTopLeft(find.byKey(const Key('home_place_$_choHaLong2Id')))
-          .dy;
-      expect(btqnTop, lessThan(choTop));
-      expect(find.text('924m'), findsOneWidget);
+      final choAbsY = scrollPosition.pixels +
+          tester
+              .getTopLeft(find.byKey(const Key('home_place_$_choHaLong2Id')))
+              .dy;
+      expect(btqnAbsY, lessThan(choAbsY));
       expect(find.text('1.5 km'), findsOneWidget);
       expect(find.byKey(const Key('home_place_$_baDuongId')), findsNothing);
       // T4: Compact missing-photo frame for Chợ Hạ Long II + explicit badge scopes + ZERO fake stars
