@@ -1973,6 +1973,12 @@ void main() {
       final btqnAbsY = scrollPosition.pixels +
           tester.getTopLeft(find.byKey(const Key('home_place_$_btqnId'))).dy;
       expect(find.text('924m'), findsOneWidget);
+      expect(find.text('Đã xác minh vị trí & giá'), findsWidgets);
+      // T4: Photo currently in `loading` state while BTQN tile is in viewport
+      expect(
+        find.byKey(const Key('place_tile_${_btqnId}_photo_loading')),
+        findsOneWidget,
+      );
 
       await tester.scrollUntilVisible(
         find.byKey(const Key('home_place_$_choHaLong2Id')),
@@ -1992,16 +1998,9 @@ void main() {
         find.byKey(const Key('place_tile_compact_no_photo_$_choHaLong2Id')),
         findsOneWidget,
       );
-      expect(find.text('Đã xác minh vị trí & giá'), findsWidgets);
       expect(find.text('Đã xác minh vị trí'), findsWidgets);
       expect(find.text('4.8 (42)'), findsNothing);
       expect(find.text('4.5 (19)'), findsNothing);
-
-      // T4: Photo currently in `loading` state
-      expect(
-        find.byKey(const Key('place_tile_${_btqnId}_photo_loading')),
-        findsOneWidget,
-      );
 
       // T3: Switch location service to fresh fix -> tap "Cập nhật vị trí" -> subtitle switches to live GPS and distances update!
       photoLoadMode = 'error';
