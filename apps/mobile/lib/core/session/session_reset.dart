@@ -5,6 +5,7 @@ import '../../features/groups/providers/group_itinerary_provider.dart';
 import '../../features/groups/providers/group_provider.dart';
 import '../../features/home/providers/home_provider.dart';
 import '../../features/notifications/providers/notification_provider.dart';
+import '../../features/places/providers/review_draft_provider.dart';
 import '../../features/profile/providers/profile_provider.dart';
 import '../../features/recommendations/providers/recommendation_provider.dart';
 import '../../features/safety/providers/buddy_provider.dart';
@@ -22,6 +23,9 @@ import '../../features/trips/providers/trip_provider.dart';
 /// On login (`isAuthenticated == true`), existing providers are invalidated so
 /// they re-fetch cleanly under the new session's token.
 void resetSessionScopedState(Ref ref, {required bool isAuthenticated}) {
+  if (ref.exists(reviewDraftStoreProvider)) {
+    ref.read(reviewDraftStoreProvider.notifier).clearAll();
+  }
   if (isAuthenticated) {
     if (ref.exists(profileProvider)) {
       ref.invalidate(profileProvider);

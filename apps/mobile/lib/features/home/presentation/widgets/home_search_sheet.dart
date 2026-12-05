@@ -15,6 +15,7 @@ import '../../../../core/widgets/responsive_wrapper.dart';
 import '../../../location/providers/user_location_provider.dart';
 import '../../../map/data/place_model.dart';
 import '../../../map/providers/map_provider.dart';
+import '../../../places/providers/review_draft_provider.dart';
 import 'home_verified_place_tile.dart';
 
 /// Opens a live Home search sheet backed by `GET /places?search=...&verifiedOnly=true`.
@@ -255,9 +256,15 @@ class _HomeSearchSheetState extends ConsumerState<_HomeSearchSheet> {
           key: Key('home_search_result_${place.id}'),
           place: place,
           userPosition: userPos,
-          onTap: () {
+          onTap: () async {
             FocusScope.of(context).unfocus();
-            context.push('/places/${place.id}');
+            final beforeEpoch = ref.read(reviewMutationEpochProvider);
+            await context.push('/places/${place.id}');
+            if (!mounted) return;
+            if (ref.read(reviewMutationEpochProvider) != beforeEpoch &&
+                _submittedQuery.isNotEmpty) {
+              unawaited(_search(_submittedQuery));
+            }
           },
         );
       },
