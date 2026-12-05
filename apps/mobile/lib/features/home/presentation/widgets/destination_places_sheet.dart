@@ -17,6 +17,7 @@ import '../../../location/providers/user_location_provider.dart';
 import '../../../map/data/destination_model.dart';
 import '../../../map/data/place_model.dart';
 import '../../../map/providers/map_provider.dart';
+import '../../../places/providers/review_draft_provider.dart';
 import '../../data/home_models.dart';
 import 'home_verified_place_tile.dart';
 
@@ -277,9 +278,16 @@ class _DestinationPlacesSheetState
                                 key: Key('dest_place_tile_${place.id}'),
                                 place: place,
                                 userPosition: userPos,
-                                onTap: () {
+                                onTap: () async {
                                   FocusScope.of(context).unfocus();
-                                  context.push('/places/${place.id}');
+                                  final beforeEpoch =
+                                      ref.read(reviewMutationEpochProvider);
+                                  await context.push('/places/${place.id}');
+                                  if (!mounted) return;
+                                  if (ref.read(reviewMutationEpochProvider) !=
+                                      beforeEpoch) {
+                                    unawaited(_load(search: _activeSearch));
+                                  }
                                 },
                               );
                             },

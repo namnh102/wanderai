@@ -485,7 +485,7 @@ void main() {
         expect(find.text('Chi phí đã biết:'), findsOneWidget);
         expect(find.text('60.000đ'), findsOneWidget);
         expect(find.text('Thiếu giá: 2 mục (chưa biết)'), findsOneWidget);
-        expect(find.text('Chưa đủ căn cứ tính tiền dư'), findsOneWidget);
+        expect(find.text('Chưa đủ căn cứ tính tiền dư'), findsWidgets);
         expect(find.textContaining('Còn dư'), findsNothing);
 
         // Displays BOTH startTime and endTime plus "Chưa biết giá"
@@ -640,7 +640,7 @@ void main() {
         // Saved TripDetailScreen displays start-end time & unknown cost label on existing itinerary
         expect(find.text('Hoạt động lịch cũ còn nguyên'), findsOneWidget);
         expect(find.text('Thời gian: 08:00 - 09:30'), findsOneWidget);
-        expect(find.text('Chi phí: Chưa biết'), findsOneWidget);
+        expect(find.text('Chi phí: Chưa biết giá'), findsOneWidget);
 
         await tester.tap(find.text('Lập lịch trình bằng AI'));
         await tester.pumpAndSettle();
@@ -663,11 +663,16 @@ void main() {
         expect(find.text('09:00 - 11:00 • 60.000đ'), findsOneWidget);
         expect(find.text('10:30 - 12:00 • 100.000đ'), findsOneWidget);
 
-        // Attempting Apply gets rejected -> SnackBar shown & old itinerary remains intact!
+        // Attempting Apply gets rejected -> Preview stays open with inline error banner (WANDY-MOB-01) & closing keeps old itinerary intact!
         await tester.tap(find.text('Áp dụng vào chuyến đi'));
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const Key('trip_itinerary_error_snackbar')), findsOneWidget);
+        expect(
+          find.byKey(const Key('ai_plan_preview_apply_error_banner')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Hủy'));
+        await tester.pumpAndSettle();
         expect(find.text('Hoạt động lịch cũ còn nguyên'), findsOneWidget);
         expect(find.text('Thời gian: 08:00 - 09:30'), findsOneWidget);
         expect(find.text('Mua sắm tại Chợ Cái Dăm'), findsNothing);

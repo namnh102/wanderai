@@ -16,8 +16,10 @@ import '../../features/trips/presentation/trip_form_screen.dart';
 import '../../features/trips/presentation/trip_detail_screen.dart';
 import '../../features/groups/presentation/group_list_screen.dart';
 import '../../features/groups/presentation/group_detail_screen.dart';
+import '../../features/map/data/place_model.dart';
 import '../../features/map/presentation/map_screen.dart';
 import '../../features/places/presentation/place_detail_screen.dart';
+import '../../features/places/presentation/place_reviews_screen.dart';
 import '../../features/profile/presentation/preferences_screen.dart';
 import '../../features/recommendations/presentation/recommendation_screen.dart';
 import '../../features/safety/presentation/safety_and_buddies_screen.dart';
@@ -231,6 +233,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             groupId: id,
           );
         },
+      ),
+      GoRoute(
+        path: '/places/:id/reviews',
+        builder: (context, state) => PlaceReviewsScreen(
+          placeId: state.pathParameters['id']!,
+          initialPlace: state.extra is PlaceModel
+              ? state.extra as PlaceModel
+              : null,
+        ),
       ),
       GoRoute(
         path: '/places/:id',

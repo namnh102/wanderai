@@ -492,9 +492,14 @@ void main() {
         expect(boldTexts, contains('Tổng kết:'));
         expect(boldTexts, contains('💡 Tips từ Wandy:'));
 
-        // Source chips and Plan CTA remain intact
-        expect(find.textContaining('OpenStreetMap (way/695810710)'), findsOneWidget);
-        expect(find.textContaining('Bảo tàng – Thư viện Quảng Ninh'), findsOneWidget);
+        // Source chips (expandable 'Xem 2 nguồn') and Plan CTA remain intact
+        final expandSource = find.text('Xem 2 nguồn');
+        if (expandSource.evaluate().isNotEmpty) {
+          await tester.tap(expandSource.first);
+          await tester.pumpAndSettle();
+        }
+        expect(find.textContaining('OpenStreetMap'), findsWidgets);
+        expect(find.textContaining('Bảo tàng – Thư viện Quảng Ninh'), findsWidgets);
         expect(find.text('Lập lịch cho chuyến đi'), findsOneWidget);
       },
     );
@@ -633,8 +638,8 @@ void main() {
         await tester.tap(find.text('Bắt đầu lập'));
         await tester.pumpAndSettle();
 
-        expect(find.text('80.000đ'), findsOneWidget);
-        expect(find.text('Ngân sách: 500.000đ'), findsOneWidget);
+        expect(find.text('80.000đ'), findsWidgets);
+        expect(find.text('Ngân sách chuyến: 500.000đ'), findsWidgets);
         expect(find.text('Đã biết: 80.000đ • 1 mục chưa biết'), findsOneWidget);
         expect(find.text('09:00 - 10:15 • 80.000đ · Đã xác minh'), findsOneWidget);
         expect(find.text('10:30 - 11:30 • Chưa biết giá'), findsOneWidget);

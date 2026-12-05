@@ -96,9 +96,9 @@ void main() {
       // Check travel style (Thoải mái is selected)
       expect(find.text('Thoải mái'), findsOneWidget);
 
-      // Check budget
-      expect(find.text('1000000'), findsOneWidget);
-      expect(find.text('10000000'), findsOneWidget);
+      // Check budget (formatted with Vietnamese dot grouping)
+      expect(find.text('1.000.000'), findsOneWidget);
+      expect(find.text('10.000.000'), findsOneWidget);
 
       // Check preferred group (Cặp đôi)
       expect(find.text('Cặp đôi'), findsOneWidget);
@@ -175,8 +175,8 @@ void main() {
       );
 
       // Form input should NOT be wiped
-      expect(find.text('25000000'), findsOneWidget);
-      expect(find.text('10000000'), findsOneWidget);
+      expect(find.text('25.000.000'), findsOneWidget);
+      expect(find.text('10.000.000'), findsOneWidget);
       expect(fakeRepo.updateCallCount, equals(0));
     });
 

@@ -920,6 +920,7 @@ void main() {
           );
           // Also verify rootSemanticsNode traversal is NOT wiped by nested ShellRoute Navigator's RenderBlockSemantics!
           final rootNode =
+              // ignore: deprecated_member_use
               tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!;
           final treeLabels = <String>[];
           void walk(SemanticsNode n) {
