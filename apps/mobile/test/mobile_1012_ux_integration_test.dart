@@ -11,6 +11,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:wanderai_mobile/core/network/api_client.dart';
 import 'package:wanderai_mobile/core/theme/app_theme.dart';
 import 'package:wanderai_mobile/core/utils/osm_opening_hours_vi.dart';
+import 'package:wanderai_mobile/features/ai_chat/data/chat_models.dart';
 import 'package:wanderai_mobile/features/auth/data/auth_repository.dart';
 import 'package:wanderai_mobile/features/auth/providers/auth_provider.dart';
 import 'package:wanderai_mobile/features/home/presentation/home_screen.dart';
@@ -30,6 +31,7 @@ import 'package:wanderai_mobile/features/profile/data/profile_repository.dart';
 import 'package:wanderai_mobile/features/profile/presentation/profile_screen.dart';
 import 'package:wanderai_mobile/features/trips/data/trip_models.dart';
 import 'package:wanderai_mobile/features/trips/data/trip_repository.dart';
+import 'package:wanderai_mobile/features/trips/presentation/trip_detail_screen.dart';
 import 'package:wanderai_mobile/features/trips/providers/trip_provider.dart';
 
 class _ConfigurableLocationService implements CachedLocationService {
@@ -853,5 +855,108 @@ void main() {
         expect(find.text('Nước dùng đậm đà, rau sống tươi sạch.'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Student 1 người – 20.000đ displays place name, price source, and total cost after save',
+      (tester) async {
+        // 1. Unit check: solo student prompt without digit prefix extracts 1 sinh viên
+        final parsed = WandyPlanningContext.extractFromPrompt(
+          'Mình là sinh viên đi một mình, chiều mai ghé tham quan ở đây khoảng một buổi thì đi thế nào?',
+        );
+        expect(parsed, isNotNull);
+        expect(parsed!.partySize, 1);
+        expect(parsed.partyDescription, '1 sinh viên');
+
+        // 2. AiPlanItemModel parses verifiedSourceUrl
+        final previewItem = AiPlanItemModel.fromJson({
+          'orderIndex': 1,
+          'startTime': '14:00',
+          'endTime': '16:30',
+          'activity': 'Tham quan Bảo tàng Đà Nẵng',
+          'placeId': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+          'placeName': 'Bảo tàng Đà Nẵng',
+          'notes':
+              '1 sinh viên · Khung giờ 14:00 - 16:30 do hệ thống đề xuất để bạn xác nhận [Nguồn giá đã xác minh: 1 sinh viên × 20.000đ/lượt]',
+          'estimatedCost': 20000,
+          'costStatus': 'VERIFIED',
+          'costSourceVerified': true,
+          'verifiedSourceUrl': 'https://baotangdanang.vn/thong-bao-muc-thu-phi/',
+        });
+        expect(previewItem.verifiedSourceUrl, contains('baotangdanang.vn'));
+
+        // 3. Saved TripDetailScreen renders 1 người – 20.000đ, Bảo tàng Đà Nẵng, and Nguồn giá
+        const savedStudentTrip = TripModel(
+          id: 'trip-sv-1',
+          userId: 'u-sv',
+          title: 'Chiều thăm Bảo tàng Đà Nẵng (Sinh viên)',
+          destinationName: 'Đà Nẵng',
+          totalBudget: 200000,
+          itineraries: [
+            ItineraryModel(
+              id: 'itin-sv-1',
+              tripId: 'trip-sv-1',
+              dayNumber: 1,
+              title: 'Ngày 1: Một buổi chiều tại Bảo tàng Đà Nẵng',
+              items: [
+                ItineraryItemModel(
+                  id: 'item-sv-1',
+                  itineraryId: 'itin-sv-1',
+                  placeId: 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+                  placeName: 'Bảo tàng Đà Nẵng',
+                  orderIndex: 1,
+                  startTime: '14:00',
+                  endTime: '16:30',
+                  activity: 'Tham quan Bảo tàng Đà Nẵng',
+                  estimatedCost: 20000,
+                  costStatus: 'VERIFIED',
+                  notes:
+                      '1 sinh viên · Khung giờ 14:00 - 16:30 do hệ thống đề xuất để bạn xác nhận [Nguồn giá đã xác minh: 1 sinh viên × 20.000đ/lượt]',
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final stubRepo = _SingleTripStubRepo(savedStudentTrip);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              tripRepositoryProvider.overrideWithValue(stubRepo),
+              currentTripViewerIdProvider.overrideWithValue('u-sv'),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const TripDetailScreen(tripId: 'trip-sv-1'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Tổng tiền: 1 người – 20.000đ (1 sinh viên)'),
+          findsOneWidget,
+        );
+        expect(find.text('Đã xác minh 20.000đ'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('saved_item_price_basis_item-sv-1')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.text('Nguồn giá: 1 sinh viên × 20.000đ/lượt · Bảo tàng Đà Nẵng'),
+          findsOneWidget,
+        );
+        expect(find.text('Bảo tàng Đà Nẵng'), findsWidgets);
+      },
+    );
   });
+}
+
+class _SingleTripStubRepo extends TripRepository {
+  final TripModel trip;
+  _SingleTripStubRepo(this.trip) : super(Dio());
+
+  @override
+  Future<TripModel> getTripDetail(String id) async => trip;
 }

@@ -219,25 +219,53 @@ class _ResultList extends ConsumerWidget {
       builder: (context, constraints) {
         final useTwoCols = constraints.maxWidth >= 680;
         if (!useTwoCols) {
-          return ListView.separated(
+          final topFiveCount = items.length < 5 ? items.length : 5;
+          return ListView(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.md,
               AppSpacing.sm,
               AppSpacing.md,
               AppSpacing.xl,
             ),
-            itemCount: items.length + (cold ? 1 : 0),
-            separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.mdSmall),
-            itemBuilder: (context, index) {
-              if (cold && index == 0) return const _ColdStartNotice();
-              final item = items[index - (cold ? 1 : 0)];
-              return _RecommendationCard(
-                item: item,
-                isColdStart: cold,
-                placeDetail: enrichedMap[item.placeId],
-                userPos: userPos,
-              );
-            },
+            children: [
+              if (cold) ...[
+                const _ColdStartNotice(),
+                const SizedBox(height: AppSpacing.mdSmall),
+              ],
+              if (topFiveCount > 0)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.xs + 2),
+                  child: Text(
+                    cold
+                        ? 'Top $topFiveCount gợi ý khởi đầu tại ${destination.label}'
+                        : 'Top $topFiveCount gợi ý phù hợp nhất cho bạn',
+                    key: const Key('reco_top5_section_header'),
+                    style: AppTypography.h3.copyWith(fontSize: 15.5),
+                  ),
+                ),
+              for (var i = 0; i < items.length; i++) ...[
+                if (i == 5) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xs + 2),
+                    child: Text(
+                      'Gợi ý mở rộng thêm',
+                      style: AppTypography.label.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ] else if (i > 0)
+                  const SizedBox(height: AppSpacing.mdSmall),
+                _RecommendationCard(
+                  item: items[i],
+                  rankIndex: i + 1,
+                  isColdStart: cold,
+                  placeDetail: enrichedMap[items[i].placeId],
+                  userPos: userPos,
+                ),
+              ],
+            ],
           );
         }
 
@@ -307,12 +335,14 @@ class _ColdStartNotice extends StatelessWidget {
 
 class _RecommendationCard extends StatelessWidget {
   final RecommendedPlace item;
+  final int? rankIndex;
   final bool isColdStart;
   final PlaceModel? placeDetail;
   final dynamic userPos;
 
   const _RecommendationCard({
     required this.item,
+    this.rankIndex,
     required this.isColdStart,
     this.placeDetail,
     this.userPos,
@@ -324,6 +354,8 @@ class _RecommendationCard extends StatelessWidget {
         ? item.matchedInterests
         : item.explanation.matchedInterests;
     final catColor = AppColors.forCategory(item.category);
+    final effectiveRank = rankIndex ?? (item.rank > 0 ? item.rank : null);
+    final isTopFive = effectiveRank != null && effectiveRank <= 5;
     final reasonText = conciseRecommendationReasonVi(
       item,
       isColdStart: isColdStart,
@@ -379,11 +411,39 @@ class _RecommendationCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      item.name,
-                      style: AppTypography.h3.copyWith(fontSize: 16),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (isTopFive) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            margin: const EdgeInsets.only(right: 6, top: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.12),
+                              borderRadius: AppRadius.smRadius,
+                            ),
+                            child: Text(
+                              '#$effectiveRank',
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                        Expanded(
+                          child: Text(
+                            item.name,
+                            style: AppTypography.h3.copyWith(fontSize: 16),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Wrap(

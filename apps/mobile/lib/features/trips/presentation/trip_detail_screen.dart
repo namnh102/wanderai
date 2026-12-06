@@ -498,6 +498,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                 wandyCtx!.partyDescription!.isNotEmpty)
             ? wandyCtx.partyDescription
             : fallbackPromptCtx?.partyDescription);
+    final effectivePartySize = serverPreserved?.partySize ??
+        wandyCtx?.partySize ??
+        fallbackPromptCtx?.partySize ??
+        WandyPlanningContext.extractFromPrompt(effectivePartyDesc ?? '')
+            ?.partySize;
     final effectiveTimeStart = (serverPreserved?.timeWindowStart != null &&
             serverPreserved!.timeWindowStart!.isNotEmpty)
         ? serverPreserved.timeWindowStart
@@ -816,6 +821,21 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                 ],
               ],
             ),
+            if (!isAllUnknownCosts &&
+                !hasUnknownCosts &&
+                effectivePartySize != null &&
+                effectivePartySize > 0) ...[
+              const SizedBox(height: 5),
+              Text(
+                'Tổng tiền: $effectivePartySize người – ${formatVndCurrencyAmount(plan.budgetAnalysis.estimatedCost, previewCurrency)}${(effectivePartyDesc != null && effectivePartyDesc.isNotEmpty && effectivePartyDesc != '$effectivePartySize người') ? ' ($effectivePartyDesc)' : ''}',
+                key: const Key('ai_plan_party_total_summary_text'),
+                style: AppTypography.label.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primaryDeep,
+                ),
+              ),
+            ],
             if (c4ProvenanceSummary != null &&
                 c4ProvenanceSummary.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -1405,6 +1425,21 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                               color: cs.primary,
                             ),
                           ),
+                          if (_formatVerifiedPriceOriginVi(
+                                  item.verifiedSourceUrl, item.placeName) !=
+                              null) ...[
+                            const SizedBox(height: 1.5),
+                            Text(
+                              'Đơn vị công bố giá: ${_formatVerifiedPriceOriginVi(item.verifiedSourceUrl, item.placeName)!}',
+                              key: Key(
+                                  'ai_preview_item_source_origin_${day.dayNumber}_${item.orderIndex}'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ],
                         if (unverifiedPriceBasis != null &&
                             unverifiedPriceBasis.isNotEmpty) ...[
@@ -2020,6 +2055,31 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                 ),
                                 const SizedBox(height: 4),
                               ],
+                              if (_extractSavedTripPartySummaryLine(
+                                    trip,
+                                    savedKnownTotal: savedKnownTotal,
+                                    savedUnknownCount: savedUnknownCount,
+                                  ) !=
+                                  null) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    _extractSavedTripPartySummaryLine(
+                                      trip,
+                                      savedKnownTotal: savedKnownTotal,
+                                      savedUnknownCount: savedUnknownCount,
+                                    )!,
+                                    key: const Key(
+                                      'saved_trip_party_total_summary_text',
+                                    ),
+                                    style: AppTypography.label.copyWith(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.primaryDeep,
+                                    ),
+                                  ),
+                                ),
+                              ],
                               Row(
                                 children: [
                                   const Icon(
@@ -2310,6 +2370,95 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
       isOverBudget: over,
       knownCostTotal: knownTotal,
     );
+  }
+
+  String? _formatVerifiedPriceOriginVi(String? sourceUrl, String? placeName) {
+    final trimmedUrl = sourceUrl?.trim() ?? '';
+    final trimmedPlace = placeName?.trim() ?? '';
+    if (trimmedUrl.isEmpty) {
+      return trimmedPlace.isNotEmpty ? 'Bảng giá chính thức · $trimmedPlace' : null;
+    }
+    final uri = Uri.tryParse(trimmedUrl);
+    final host = (uri?.host ?? '').replaceFirst(RegExp(r'^www\.'), '');
+    if (host.isNotEmpty && trimmedPlace.isNotEmpty) {
+      return '$trimmedPlace ($host)';
+    }
+    if (host.isNotEmpty) return host;
+    return trimmedPlace.isNotEmpty ? trimmedPlace : null;
+  }
+
+  String? _extractSavedTripPartySummaryLine(
+    TripModel trip, {
+    required int savedKnownTotal,
+    required int savedUnknownCount,
+  }) {
+    if (savedUnknownCount > 0) return null;
+    final allItems = trip.itineraries.expand((d) => d.items).toList();
+    if (allItems.isEmpty) return null;
+
+    int? partySize;
+    String? partyDesc;
+    for (final item in allItems) {
+      final rawNotes = item.notes?.trim();
+      if (rawNotes == null || rawNotes.isEmpty) continue;
+      final head = rawNotes.split('[').first.split('·').first.trim();
+      final parsed = WandyPlanningContext.extractFromPrompt(head) ??
+          WandyPlanningContext.extractFromPrompt(rawNotes);
+      if (parsed?.partySize != null && parsed!.partySize! > 0) {
+        partySize = parsed.partySize;
+        partyDesc = parsed.partyDescription;
+        break;
+      }
+    }
+    if (partySize == null &&
+        trip.description != null &&
+        trip.description!.trim().isNotEmpty) {
+      final parsed = WandyPlanningContext.extractFromPrompt(trip.description!);
+      if (parsed?.partySize != null && parsed!.partySize! > 0) {
+        partySize = parsed.partySize;
+        partyDesc = parsed.partyDescription;
+      }
+    }
+    if (partySize == null || partySize <= 0) return null;
+    final costStr = formatVndCurrencyAmount(savedKnownTotal, trip.currency);
+    final roleSuffix = (partyDesc != null &&
+            partyDesc.isNotEmpty &&
+            partyDesc != '$partySize người')
+        ? ' ($partyDesc)'
+        : '';
+    return 'Tổng tiền: $partySize người – $costStr$roleSuffix';
+  }
+
+  String? _extractSavedItemVerifiedBasis(ItineraryItemModel item) {
+    final notes = item.notes;
+    if (notes == null || notes.trim().isEmpty) return null;
+    final m = RegExp(
+      r'\[Nguồn giá đã xác minh:\s*([^\]]+)\]',
+      caseSensitive: false,
+    ).firstMatch(notes);
+    final basis = m?.group(1)?.trim();
+    if (basis == null || basis.isEmpty) return null;
+    final pName = item.placeName?.trim();
+    if (pName != null && pName.isNotEmpty) {
+      return '$basis · $pName';
+    }
+    return basis;
+  }
+
+  String? _cleanSavedItemNotes(String? notes) {
+    if (notes == null || notes.trim().isEmpty) return null;
+    var cleaned = notes
+        .replaceAll(
+          RegExp(r'\[Nguồn giá đã xác minh:\s*[^\]]+\]', caseSensitive: false),
+          '',
+        )
+        .replaceAll(
+          'do hệ thống đề xuất để bạn xác nhận',
+          'đã xác nhận lưu vào chuyến đi',
+        )
+        .trim();
+    cleaned = cleaned.replaceAll(RegExp(r'\s*·\s*$'), '').trim();
+    return cleaned.isEmpty ? null : cleaned;
   }
 
   Widget _buildInfoColumn(
@@ -2655,9 +2804,22 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                       : AppColors.textSecondary),
             ),
           ),
-          if (item.notes != null && item.notes!.isNotEmpty)
+          if (_extractSavedItemVerifiedBasis(item) != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 1.5),
+              child: Text(
+                'Nguồn giá: ${_extractSavedItemVerifiedBasis(item)!}',
+                key: Key('saved_item_price_basis_${item.id}'),
+                style: AppTypography.caption.copyWith(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: cs.primary,
+                ),
+              ),
+            ),
+          if (_cleanSavedItemNotes(item.notes) != null)
             Text(
-              'Ghi chú: ${item.notes}',
+              'Ghi chú: ${_cleanSavedItemNotes(item.notes)!}',
               style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
             ),
           Padding(
