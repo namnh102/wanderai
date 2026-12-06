@@ -1288,25 +1288,32 @@ class PlaceDetailView extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          effectiveRating != null
+                          (effectiveRating != null &&
+                                  effectiveRating > 0 &&
+                                  effectivePublishedCount > 0)
                               ? Icons.star_rounded
                               : Icons.star_border_rounded,
                           size: 16,
-                          color: effectiveRating != null
+                          color: (effectiveRating != null &&
+                                  effectiveRating > 0 &&
+                                  effectivePublishedCount > 0)
                               ? Colors.amber
                               : AppColors.textTertiary,
                         ),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            effectiveRating != null
-                                ? '${effectiveRating.toStringAsFixed(1)} · $effectivePublishedCount đánh giá'
-                                : '0 đánh giá',
+                            formatVietnameseRatingSummary(
+                              effectiveRating,
+                              effectivePublishedCount,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.caption.copyWith(
                               fontWeight: FontWeight.w700,
-                              color: effectiveRating != null
+                              color: (effectiveRating != null &&
+                                      effectiveRating > 0 &&
+                                      effectivePublishedCount > 0)
                                   ? AppColors.textPrimary
                                   : AppColors.textSecondary,
                             ),
@@ -1571,16 +1578,6 @@ class PlaceDetailView extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (uniqueReviews.isEmpty && effectivePublishedCount == 0) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'Hiện chưa có đánh giá của khách trong dữ liệu.',
-                    key: const Key('place_detail_no_reviews_notice'),
-                    style: AppTypography.bodyS.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
                 if (uniqueReviews.isNotEmpty) ...[
                   const Divider(height: AppSpacing.md),
                   for (final rev in uniqueReviews.take(5))
@@ -1606,7 +1603,7 @@ class PlaceDetailView extends StatelessWidget {
                               ),
                               const SizedBox(width: 2),
                               Text(
-                                rev.rating.toStringAsFixed(1),
+                                formatVietnameseRatingNumber(rev.rating),
                                 style: AppTypography.caption,
                               ),
                             ],

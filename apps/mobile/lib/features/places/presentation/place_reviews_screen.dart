@@ -333,16 +333,16 @@ class _PlaceReviewsScreenState extends ConsumerState<PlaceReviewsScreen> {
                                       reviewCount: effectiveCount,
                                       iconSize: 18,
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      effectiveCount > 0
-                                          ? '$effectiveCount đánh giá đã công bố'
-                                          : 'Chưa có đánh giá nào được công bố',
-                                      key: const Key('place_reviews_count_label'),
-                                      style: AppTypography.caption.copyWith(
-                                        color: AppColors.textSecondary,
+                                    if (effectiveCount > 0) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '$effectiveCount đánh giá đã công bố',
+                                        key: const Key('place_reviews_count_label'),
+                                        style: AppTypography.caption.copyWith(
+                                          color: AppColors.textSecondary,
+                                        ),
                                       ),
-                                    ),
+                                    ],
                                   ],
                                 ),
                                 if (activePlace != null)
@@ -485,7 +485,7 @@ class _PlaceReviewsScreenState extends ConsumerState<PlaceReviewsScreen> {
                                         ),
                                         const SizedBox(width: 2),
                                         Text(
-                                          rev.rating.toStringAsFixed(1),
+                                          formatVietnameseRatingNumber(rev.rating),
                                           style: AppTypography.label.copyWith(
                                             fontWeight: FontWeight.w700,
                                           ),

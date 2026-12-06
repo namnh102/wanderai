@@ -206,8 +206,29 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 0 reviews: "Chưa có đánh giá" + write button, no "Xem tất cả"
-        expect(find.text('Chưa có đánh giá'), findsOneWidget);
+        // 0 reviews: unified "Chưa có đánh giá" (hero + review section), no duplicate empty sentence, + write button
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('place_detail_hero_rating_summary')),
+            matching: find.text('Chưa có đánh giá'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('place_detail_section_rating')),
+            matching: find.text('Chưa có đánh giá'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('place_detail_no_reviews_notice')),
+          findsNothing,
+        );
+        expect(
+          find.text('Hiện chưa có đánh giá của khách trong dữ liệu.'),
+          findsNothing,
+        );
         expect(find.byKey(const Key('place_detail_write_review')), findsOneWidget);
         expect(
           find.byKey(const Key('place_detail_view_all_reviews_button')),
@@ -231,7 +252,7 @@ void main() {
             .where((r) => r['trusted'] == true)
             .take(5)
             .toList();
-        // 5, 4, 5, 3, 4 -> avg 4.2, count 5
+        // 5, 4, 5, 3, 4 -> avg 4.2, count 5 -> unified Vietnamese format "4,2 (5)" across list card, detail, and all-reviews
         final place = PlaceModel.fromJson(
           _buildPlaceJson(
             rating: 4.2,
@@ -255,12 +276,44 @@ void main() {
             ],
             child: MaterialApp(
               theme: AppTheme.lightTheme,
-              home: const PlaceDetailScreen(placeId: 'qa-place-1'),
+              home: Column(
+                children: [
+                  HomeVerifiedPlaceTile(
+                    place: place,
+                    userPosition: null,
+                    onTap: () {},
+                  ),
+                  const Expanded(
+                    child: PlaceDetailScreen(placeId: 'qa-place-1'),
+                  ),
+                ],
+              ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
+        expect(
+          find.descendant(
+            of: find.byType(HomeVerifiedPlaceTile),
+            matching: find.text('4,2 (5)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('place_detail_hero_rating_summary')),
+            matching: find.text('4,2 (5)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('place_detail_section_rating')),
+            matching: find.text('4,2 (5)'),
+          ),
+          findsOneWidget,
+        );
         for (var i = 1; i <= 5; i++) {
           expect(
             find.textContaining('Bài đánh giá QA công bố số $i'),
@@ -356,33 +409,25 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Surface 1: Outer List Card shows 4.0 and (6)
-        expect(find.text('4.0'), findsOneWidget);
-        expect(find.text('(6)'), findsOneWidget);
+        // Surface 1: Outer List Card shows unified Vietnamese format "4,0 (6)"
+        expect(find.text('4,0 (6)'), findsOneWidget);
 
         // Open Place Detail
         await tester.tap(find.text('Bảo tàng QA Đà Nẵng'));
         await tester.pumpAndSettle();
 
-        // Surface 2: Top of Place Detail hero + Review section both show 4.0 and 6
+        // Surface 2: Top of Place Detail hero + Review section both show identical "4,0 (6)"
         expect(
           find.descendant(
             of: find.byKey(const Key('place_detail_hero_rating_summary')),
-            matching: find.text('4.0 · 6 đánh giá'),
+            matching: find.text('4,0 (6)'),
           ),
           findsOneWidget,
         );
         expect(
           find.descendant(
             of: find.byKey(const Key('place_detail_section_rating')),
-            matching: find.text('4.0'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const Key('place_detail_section_rating')),
-            matching: find.text('(6)'),
+            matching: find.text('4,0 (6)'),
           ),
           findsOneWidget,
         );
@@ -410,19 +455,12 @@ void main() {
         await tester.tap(viewAllBtn);
         await tester.pumpAndSettle();
 
-        // Surface 3: PlaceReviewsScreen shows 4.0 (6), 6 đánh giá đã công bố, AND review #6!
+        // Surface 3: PlaceReviewsScreen shows identical "4,0 (6)", 6 đánh giá đã công bố, AND review #6!
         expect(find.text('Tất cả đánh giá'), findsOneWidget);
         expect(
           find.descendant(
             of: find.byKey(const Key('place_reviews_rating_view')),
-            matching: find.text('4.0'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const Key('place_reviews_rating_view')),
-            matching: find.text('(6)'),
+            matching: find.text('4,0 (6)'),
           ),
           findsOneWidget,
         );

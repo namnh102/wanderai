@@ -193,7 +193,7 @@ void main() {
         ),
       ));
 
-      expect(find.text('4.5'), findsOneWidget);
+      expect(find.text('4,5 (120)'), findsOneWidget);
     });
 
     testWidgets('shows honest unavailable-rating label when rating is null', (tester) async {

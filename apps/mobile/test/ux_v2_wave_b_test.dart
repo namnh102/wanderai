@@ -242,7 +242,7 @@ void main() {
         ),
       );
 
-      expect(find.text('Chưa có đánh giá'), findsOneWidget);
+      expect(find.text('Chưa có đánh giá'), findsWidgets);
       expect(find.text('Đã xác minh'), findsOneWidget);
       expect(gpsClicks, 0);
 

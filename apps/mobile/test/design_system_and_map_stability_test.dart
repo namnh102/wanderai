@@ -123,14 +123,13 @@ void main() {
       );
       expect(find.text('Chưa có đánh giá'), findsOneWidget);
 
-      // Real rating 4.8 with 25 reviews
+      // Real rating 4.8 with 25 reviews -> Vietnamese format "4,8 (25)"
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(body: RatingView(rating: 4.8, reviewCount: 25)),
         ),
       );
-      expect(find.text('4.8'), findsOneWidget);
-      expect(find.text('(25)'), findsOneWidget);
+      expect(find.text('4,8 (25)'), findsOneWidget);
       expect(find.text('Chưa có đánh giá'), findsNothing);
     });
 

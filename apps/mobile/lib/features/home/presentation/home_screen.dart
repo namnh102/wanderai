@@ -18,6 +18,7 @@ import '../../../core/widgets/app_search_bar.dart';
 import '../../../core/widgets/app_section_header.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_state_banner.dart';
+import '../../../core/widgets/rating_view.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
 import '../../../core/widgets/verified_place_photo_box.dart';
 import '../../ai_chat/providers/chat_provider.dart';
@@ -479,7 +480,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               final selectionCue = hasHoursConflict
                                   ? 'Lưu ý 2 mốc giờ'
                                   : (hasRating
-                                      ? '${p.rating!.toStringAsFixed(1)} (${p.reviewCount})'
+                                      ? formatVietnameseRatingSummary(
+                                          p.rating,
+                                          p.reviewCount,
+                                        )
                                       : (!hasPhoto && !p.hasVerifiedPrice
                                           ? 'Đã xác minh vị trí · Thiếu ảnh & giá'
                                           : (p.hasVerifiedPrice
