@@ -53,16 +53,68 @@ class _MapScreenState extends ConsumerState<MapScreen>
   bool _isOutsideOfflineZoom = false;
   double? _currentCameraZoom;
   bool _hasUncachedTileErrorsInView = false;
+  bool _hasOnlineTileErrors = false;
+  int _tilesLoadedCount = 0;
+  final Stopwatch _openStopwatch = Stopwatch();
+  bool _recordedFirstTileVisible = false;
+  bool _recordedPinsTappable = false;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
       _locationSnackBarController;
+
+  void _recordFirstTileVisibleIfNeeded() {
+    if (_recordedFirstTileVisible || !mounted) return;
+    _recordedFirstTileVisible = true;
+    final elapsed = _openStopwatch.elapsedMilliseconds;
+    debugPrint('[GoMate][MapTiming] first_tile_visible_ms=$elapsed');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final prev = ref.read(mapTimingProvider);
+      ref.read(mapTimingProvider.notifier).state = prev.copyWith(
+        firstTileVisibleMs: elapsed,
+      );
+    });
+  }
+
+  void _recordPinsTappableIfNeeded(List<PlaceModel> places) {
+    final tappableCount = places.where((p) => p.hasCoordinates).length;
+    if (_recordedPinsTappable || tappableCount == 0 || !mounted) return;
+    _recordedPinsTappable = true;
+    final elapsed = _openStopwatch.elapsedMilliseconds;
+    debugPrint(
+      '[GoMate][MapTiming] pins_tappable_ms=$elapsed count=$tappableCount',
+    );
+    Future.microtask(() {
+      if (!mounted) return;
+      final prev = ref.read(mapTimingProvider);
+      ref.read(mapTimingProvider.notifier).state = prev.copyWith(
+        pinsTappableMs: elapsed,
+        tappablePinCount: tappableCount,
+      );
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    _openStopwatch.start();
+    final initialQuery = ref.read(mapProvider).searchQuery;
+    if (initialQuery != null && initialQuery.isNotEmpty) {
+      _searchController.text = initialQuery;
+    }
     _tileProvider = CachedOfflineTileProvider(
       store: ref.read(offlineTileStoreProvider),
       dio: ref.read(offlineTileDioProvider),
       isOfflineOnly: () => mounted && ref.read(mapProvider).isOfflineMode,
+      onTileLoaded: () {
+        _tilesLoadedCount++;
+        _recordFirstTileVisibleIfNeeded();
+        if (!mounted || !_hasOnlineTileErrors) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _hasOnlineTileErrors) {
+            setState(() => _hasOnlineTileErrors = false);
+          }
+        });
+      },
       onNetworkTileLoaded: () {
         if (!mounted || !_hasUncachedTileErrorsInView) return;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -74,6 +126,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initMap();
+      final current = ref.read(mapProvider);
+      if (current.status == MapLoadingStatus.loaded &&
+          current.places.isNotEmpty) {
+        _recordPinsTappableIfNeeded(current.places);
+      }
     });
   }
 
@@ -356,12 +413,25 @@ class _MapScreenState extends ConsumerState<MapScreen>
         }
       },
     );
-    // Search text is cleared when the search is left by other means.
+    // Search text is synced when search is updated or cleared externally.
     ref.listen<String?>(mapProvider.select((s) => s.searchQuery), (prev, next) {
       if (next == null && _searchController.text.isNotEmpty) {
         _searchController.clear();
+      } else if (next != null &&
+          next.isNotEmpty &&
+          _searchController.text != next) {
+        _searchController.text = next;
       }
     });
+    // Record pins-tappable milestone on first loaded batch of markers.
+    ref.listen<(MapLoadingStatus, int)>(
+      mapProvider.select((s) => (s.status, s.places.length)),
+      (prev, next) {
+        if (next.$1 == MapLoadingStatus.loaded && next.$2 > 0) {
+          _recordPinsTappableIfNeeded(ref.read(mapProvider).places);
+        }
+      },
+    );
     // Reposition active GPS error SnackBar whenever PlacePreviewSheet opens/closes
     // so `Xem chi tiết` is never occluded.
     ref.listen<PlaceModel?>(
@@ -438,6 +508,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   final currentState = ref.read(mapProvider);
                   if (currentState.cachedHalongRegion == null &&
                       !currentState.isOfflineMode) {
+                    if (!_hasOnlineTileErrors && _tilesLoadedCount == 0) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted &&
+                            !_hasOnlineTileErrors &&
+                            _tilesLoadedCount == 0) {
+                          setState(() => _hasOnlineTileErrors = true);
+                        }
+                      });
+                    }
                     return;
                   }
                   if (!_hasUncachedTileErrorsInView) {
@@ -485,6 +564,18 @@ class _MapScreenState extends ConsumerState<MapScreen>
                         style: AppTypography.label.copyWith(
                           fontSize: 10,
                           color: AppColors.textTertiary,
+                        ),
+                      ),
+                    );
+                  }
+                  if (tile.loadError) {
+                    return DecoratedBox(
+                      decoration: BoxDecoration(
+                        color:
+                            AppColors.surfaceContainer.withValues(alpha: 0.55),
+                        border: Border.all(
+                          color: AppColors.softBorder.withValues(alpha: 0.7),
+                          width: 0.5,
                         ),
                       ),
                     );
@@ -1211,6 +1302,40 @@ class _MapScreenState extends ConsumerState<MapScreen>
               ),
             ),
 
+          // ─── Basemap tile error fallback (still shows name, address & Chỉ đường) ───
+          if (_hasOnlineTileErrors &&
+              _tilesLoadedCount == 0 &&
+              state.selectedPlace == null &&
+              state.status == MapLoadingStatus.loaded &&
+              state.places.isNotEmpty &&
+              _locationSnackBarController == null &&
+              mediaQuery.size.height >= 480)
+            Positioned(
+              left: 12,
+              right: state.mode == MapMode.nearby ? 92 : 68,
+              bottom: 66 + MediaQuery.of(context).padding.bottom,
+              child: _BasemapFallbackCard(
+                key: const Key('map_basemap_fallback_card'),
+                leadPlace: state.places.first,
+                totalCount: state.places.length,
+                onSelectLead: () =>
+                    ref.read(mapProvider.notifier).selectPlace(state.places.first),
+                onDirectionsLead: () {
+                  final p = state.places.first;
+                  openUnifiedDirectionsFlow(
+                    context,
+                    ref,
+                    destinationName: p.name,
+                    latitude: p.latitude,
+                    longitude: p.longitude,
+                    placeId: p.id,
+                  );
+                },
+                onOpenList: () =>
+                    _showMapPlacesFallbackSheet(context, state.places, userPos),
+              ),
+            ),
+
           // ─── Place preview sheet (bottom) ───
           if (state.selectedPlace != null)
             Positioned(
@@ -1258,40 +1383,205 @@ class _MapScreenState extends ConsumerState<MapScreen>
     }
   }
 
+  void _showMapPlacesFallbackSheet(
+    BuildContext context,
+    List<PlaceModel> places,
+    LatLng? userPos,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheetRadius),
+      builder: (sheetCtx) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.65,
+          minChildSize: 0.4,
+          maxChildSize: 0.9,
+          builder: (_, scrollCtrl) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: AppSpacing.sm),
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: const BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: AppRadius.pillRadius,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.sm,
+                    AppSpacing.sm,
+                    AppSpacing.xs,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Địa điểm trên bản đồ (${places.length})',
+                          style: AppTypography.h3,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Đóng',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView.separated(
+                    controller: scrollCtrl,
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    itemCount: places.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(height: AppSpacing.sm),
+                    itemBuilder: (_, i) {
+                      final p = places[i];
+                      final dist = distanceFromUserKm(
+                        userPos,
+                        p.latitude,
+                        p.longitude,
+                      );
+                      return Container(
+                        padding: const EdgeInsets.all(AppSpacing.mdSmall),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: AppRadius.mdRadius,
+                          border: Border.all(color: AppColors.softBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    p.name,
+                                    style: AppTypography.label.copyWith(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                if (dist != null)
+                                  Text(
+                                    formatDistanceKm(dist),
+                                    style: AppTypography.caption.copyWith(
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              p.addressDisplay,
+                              style: AppTypography.caption,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(sheetCtx).pop();
+                                    context.push('/places/${p.id}');
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  icon: const Icon(Icons.info_outline, size: 15),
+                                  label: const Text('Chi tiết'),
+                                ),
+                                FilledButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(sheetCtx).pop();
+                                    openUnifiedDirectionsFlow(
+                                      context,
+                                      ref,
+                                      destinationName: p.name,
+                                      latitude: p.latitude,
+                                      longitude: p.longitude,
+                                      placeId: p.id,
+                                    );
+                                  },
+                                  style: FilledButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    backgroundColor: AppColors.primary,
+                                  ),
+                                  icon: const Icon(Icons.directions, size: 15),
+                                  label: const Text('Chỉ đường'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Marker _buildMarker(PlaceModel place, MapState state, ThemeData theme) {
     final isSelected = state.selectedPlace?.id == place.id;
     final color = AppColors.forCategory(place.categoryName);
 
     return Marker(
+      key: Key('map_marker_${place.id}'),
       point: LatLng(place.latitude!, place.longitude!),
       width: isSelected ? 48 : 36,
       height: isSelected ? 48 : 36,
-      child: GestureDetector(
-        onTap: () {
-          ref.read(mapProvider.notifier).selectPlace(place);
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          decoration: BoxDecoration(
-            color: isSelected ? color : color.withValues(alpha: 0.9),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: isSelected ? Colors.white : Colors.white70,
-              width: isSelected ? 3 : 2,
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        label: '${place.name}, chạm để xem địa chỉ và chỉ đường',
+        child: GestureDetector(
+          onTap: () {
+            ref.read(mapProvider.notifier).selectPlace(place);
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            decoration: BoxDecoration(
+              color: isSelected ? color : color.withValues(alpha: 0.9),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: isSelected ? Colors.white : Colors.white70,
+                width: isSelected ? 3 : 2,
+              ),
+              boxShadow: isSelected
+                  ? [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 8)]
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.2),
+                        blurRadius: 4,
+                      )
+                    ],
             ),
-            boxShadow: isSelected
-                ? [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 8)]
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      blurRadius: 4,
-                    )
-                  ],
-          ),
-          child: Icon(
-            _categoryIcon(place.categoryName),
-            color: Colors.white,
-            size: isSelected ? 22 : 16,
+            child: Icon(
+              _categoryIcon(place.categoryName),
+              color: Colors.white,
+              size: isSelected ? 22 : 16,
+            ),
           ),
         ),
       ),
@@ -1398,13 +1688,13 @@ class _LocationButton extends StatelessWidget {
         onTap: onTap,
         customBorder: const CircleBorder(),
         child: Tooltip(
-          message: tooltip,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: customChild ?? Icon(icon, size: 22, color: iconColor),
-          ),
+        message: tooltip,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: customChild ?? Icon(icon, size: 22, color: iconColor),
         ),
       ),
+    ),
     );
   }
 }
@@ -1544,6 +1834,142 @@ class _OfflineBoundaryBanner extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BasemapFallbackCard extends StatelessWidget {
+  final PlaceModel leadPlace;
+  final int totalCount;
+  final VoidCallback onSelectLead;
+  final VoidCallback onDirectionsLead;
+  final VoidCallback onOpenList;
+
+  const _BasemapFallbackCard({
+    super.key,
+    required this.leadPlace,
+    required this.totalCount,
+    required this.onSelectLead,
+    required this.onDirectionsLead,
+    required this.onOpenList,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.25,
+      child: Material(
+        color: AppColors.surface,
+        elevation: 3,
+        borderRadius: AppRadius.mdRadius,
+        child: InkWell(
+          borderRadius: AppRadius.mdRadius,
+          onTap: onSelectLead,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: AppRadius.mdRadius,
+              border: Border.all(color: AppColors.softBorder),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.map_outlined,
+                      size: 14,
+                      color: AppColors.warning,
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        'Nền bản đồ chậm/lỗi mạng · Chạm ghim hoặc chọn bên dưới',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.warning,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  leadPlace.name,
+                  key: const Key('map_basemap_fallback_place_name'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.label.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  leadPlace.addressDisplay,
+                  key: const Key('map_basemap_fallback_place_address'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.caption,
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    FilledButton.icon(
+                      key: const Key('map_basemap_fallback_directions'),
+                      onPressed: onDirectionsLead,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(0, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                      ),
+                      icon: const Icon(Icons.directions, size: 14),
+                      label: const Text(
+                        'Chỉ đường',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (totalCount > 1)
+                      OutlinedButton.icon(
+                        key: const Key('map_basemap_fallback_list_button'),
+                        onPressed: onOpenList,
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                        ),
+                        icon: const Icon(Icons.list_rounded, size: 14),
+                        label: Text(
+                          'Danh sách ($totalCount)',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

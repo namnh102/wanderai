@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/osm_opening_hours_vi.dart';
 import '../../../core/utils/vietnamese_labels.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_chip.dart';
@@ -13,13 +14,63 @@ import '../../../core/widgets/app_error_state.dart';
 import '../../../core/widgets/app_loading.dart';
 import '../../../core/widgets/app_state_banner.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
+import '../../location/domain/geo_distance.dart';
+import '../../location/providers/user_location_provider.dart';
+import '../../home/providers/home_provider.dart';
+import '../../map/data/place_model.dart';
+import '../../map/providers/map_provider.dart';
 import '../../profile/data/profile_models.dart';
 import '../data/recommendation_models.dart';
 import '../providers/recommendation_provider.dart';
 
-/// "Gợi ý cho bạn": personalised places from the real REC-A runtime
-/// (Flutter -> NestJS -> FastAPI -> REC-A). No rating is shown because the
-/// recommendation response carries none; Place Detail shows the real rating state.
+Map<String, PlaceModel> _collectKnownPlaces(WidgetRef ref) {
+  final map = <String, PlaceModel>{};
+  if (ref.exists(homeProvider)) {
+    final hs = ref.watch(homeProvider);
+    for (final p in [
+      ...hs.featuredPlaces,
+      ...hs.trendingPlaces,
+      ...hs.nearbyPlaces,
+    ]) {
+      map[p.id] = p;
+    }
+  }
+  if (ref.exists(mapProvider)) {
+    final ms = ref.watch(mapProvider);
+    for (final p in ms.places) {
+      map[p.id] = p;
+    }
+  }
+  return map;
+}
+
+/// Shortens overly verbose/repetitive recommendation explanation strings while
+/// preserving clear, specific 1-sentence explanations.
+String conciseRecommendationReasonVi(
+  RecommendedPlace item, {
+  required bool isColdStart,
+}) {
+  final raw = humanizeEmbeddedCategoryTokensVi(item.explanation.text).trim();
+  if (raw.isEmpty) return '';
+  if (isColdStart &&
+      (raw.toLowerCase().contains('chưa chọn sở thích') ||
+          raw.toLowerCase().contains('gợi ý đa dạng') ||
+          raw.length > 72)) {
+    final catVi = humanizeCategoryVi(categoryLabel(item.category)).toLowerCase();
+    final city = item.destination.trim();
+    return city.isNotEmpty
+        ? 'Điểm $catVi tiêu biểu tại $city.'
+        : 'Điểm $catVi tiêu biểu để bắt đầu khám phá.';
+  }
+  if (raw.length <= 82) return raw;
+  final firstSentence = raw.split(RegExp(r'(?<=[.!?])\s+')).first.trim();
+  if (firstSentence.isNotEmpty && firstSentence.length <= 92) {
+    return firstSentence;
+  }
+  return '${raw.substring(0, 84).trimRight()}…';
+}
+
+/// Personalised REC-A recommendations screen.
 class RecommendationScreen extends ConsumerStatefulWidget {
   const RecommendationScreen({super.key});
 
@@ -32,7 +83,6 @@ class _RecommendationScreenState extends ConsumerState<RecommendationScreen> {
   void initState() {
     super.initState();
     Future.microtask(() {
-      if (!mounted) return;
       final notifier = ref.read(recommendationProvider.notifier);
       if (ref.read(recommendationProvider).status == RecommendationStatus.initial) {
         notifier.load();
@@ -44,92 +94,95 @@ class _RecommendationScreenState extends ConsumerState<RecommendationScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(recommendationProvider);
     final notifier = ref.read(recommendationProvider.notifier);
+    final enrichedMap = _collectKnownPlaces(ref);
 
     return Scaffold(
-      backgroundColor: AppColors.warmBackground,
       appBar: AppBar(
-        centerTitle: false,
-        titleSpacing: AppSpacing.xs,
-        title: const Text(
-          'Gợi ý cho bạn',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: const Text('Gợi ý cho bạn'),
         actions: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 204),
-            child: TextButton.icon(
-              key: const Key('reco_edit_preferences'),
-              onPressed: () => context.push('/profile/preferences'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              icon: const Icon(Icons.tune_outlined, size: 17),
-              label: const Text(
-                'Sở thích du lịch',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-            ),
+          IconButton(
+            tooltip: 'Sở thích du lịch',
+            icon: const Icon(Icons.tune),
+            onPressed: () async {
+              await context.push('/profile/preferences');
+              if (mounted) notifier.retry();
+            },
           ),
         ],
       ),
       body: ResponsiveWrapper(
         maxWidth: 960.0,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _DestinationSelector(
+            _DestinationBar(
               selected: state.destination,
               onSelected: notifier.selectDestination,
             ),
-            Expanded(child: _buildBody(state, notifier)),
+            const Divider(height: 1, color: AppColors.softBorder),
+            Expanded(child: _buildBody(state, notifier, enrichedMap)),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildBody(RecommendationState state, RecommendationNotifier notifier) {
+  Widget _buildBody(
+    RecommendationState state,
+    RecommendationNotifier notifier,
+    Map<String, PlaceModel> enrichedMap,
+  ) {
     switch (state.status) {
       case RecommendationStatus.initial:
       case RecommendationStatus.loading:
         return const AppLoading(message: 'Đang tìm gợi ý phù hợp...');
       case RecommendationStatus.error:
         return AppErrorState(
-          message: state.errorMessage ?? 'Không thể tải gợi ý. Vui lòng thử lại.',
+          message: state.errorMessage ?? 'Không thể tải gợi ý lúc này.',
           onRetry: notifier.retry,
         );
       case RecommendationStatus.empty:
         return AppEmptyState(
-          icon: Icons.travel_explore_outlined,
+          icon: Icons.explore_off_outlined,
           title: 'Chưa có gợi ý',
-          description: 'Chưa có địa điểm phù hợp ở ${state.destination.label}.',
+          description:
+              'Không tìm thấy địa điểm phù hợp tại ${state.destination.label}. Hãy chọn thêm sở thích hoặc thử điểm đến khác.',
           actionLabel: 'Cập nhật sở thích',
-          onAction: () => context.push('/profile/preferences'),
+          onAction: () async {
+            await context.push('/profile/preferences');
+            if (mounted) notifier.retry();
+          },
         );
       case RecommendationStatus.success:
-        return _ResultList(result: state.result!, destination: state.destination);
+        return RefreshIndicator(
+          onRefresh: notifier.retry,
+          child: _ResultList(
+            result: state.result!,
+            destination: state.destination,
+            enrichedMap: enrichedMap,
+          ),
+        );
     }
   }
 }
 
-class _DestinationSelector extends StatelessWidget {
+class _DestinationBar extends StatelessWidget {
   final RecommendationDestination selected;
   final ValueChanged<RecommendationDestination> onSelected;
 
-  const _DestinationSelector({required this.selected, required this.onSelected});
+  const _DestinationBar({required this.selected, required this.onSelected});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.md, AppSpacing.sm),
+    return Container(
+      color: AppColors.surface,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm + 2,
+      ),
       child: Wrap(
         spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
+        runSpacing: AppSpacing.xs,
         children: [
           for (final d in RecommendationDestination.values)
             AppChip(
@@ -145,29 +198,45 @@ class _DestinationSelector extends StatelessWidget {
   }
 }
 
-class _ResultList extends StatelessWidget {
+class _ResultList extends ConsumerWidget {
   final RecommendationResult result;
   final RecommendationDestination destination;
+  final Map<String, PlaceModel> enrichedMap;
 
-  const _ResultList({required this.result, required this.destination});
+  const _ResultList({
+    required this.result,
+    required this.destination,
+    required this.enrichedMap,
+  });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final items = result.recommendations;
     final cold = result.metadata.coldStart;
+    final userPos = ref.watch(userLocationProvider).position;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final useTwoCols = constraints.maxWidth >= 680;
         if (!useTwoCols) {
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.xl),
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.md,
+              AppSpacing.xl,
+            ),
             itemCount: items.length + (cold ? 1 : 0),
             separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.mdSmall),
             itemBuilder: (context, index) {
               if (cold && index == 0) return const _ColdStartNotice();
               final item = items[index - (cold ? 1 : 0)];
-              return _RecommendationCard(item: item);
+              return _RecommendationCard(
+                item: item,
+                isColdStart: cold,
+                placeDetail: enrichedMap[item.placeId],
+                userPos: userPos,
+              );
             },
           );
         }
@@ -175,7 +244,11 @@ class _ResultList extends StatelessWidget {
         final rowCount = (items.length + 1) ~/ 2;
         return ListView.separated(
           padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.xl),
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.md,
+            AppSpacing.xl,
+          ),
           itemCount: rowCount + (cold ? 1 : 0),
           separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.mdSmall),
           itemBuilder: (context, index) {
@@ -186,11 +259,23 @@ class _ResultList extends StatelessWidget {
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: _RecommendationCard(item: items[firstIdx])),
+                Expanded(
+                  child: _RecommendationCard(
+                    item: items[firstIdx],
+                    isColdStart: cold,
+                    placeDetail: enrichedMap[items[firstIdx].placeId],
+                    userPos: userPos,
+                  ),
+                ),
                 const SizedBox(width: AppSpacing.mdSmall),
                 Expanded(
                   child: secondIdx < items.length
-                      ? _RecommendationCard(item: items[secondIdx])
+                      ? _RecommendationCard(
+                          item: items[secondIdx],
+                          isColdStart: cold,
+                          placeDetail: enrichedMap[items[secondIdx].placeId],
+                          userPos: userPos,
+                        )
                       : const SizedBox.shrink(),
                 ),
               ],
@@ -222,8 +307,16 @@ class _ColdStartNotice extends StatelessWidget {
 
 class _RecommendationCard extends StatelessWidget {
   final RecommendedPlace item;
+  final bool isColdStart;
+  final PlaceModel? placeDetail;
+  final dynamic userPos;
 
-  const _RecommendationCard({required this.item});
+  const _RecommendationCard({
+    required this.item,
+    required this.isColdStart,
+    this.placeDetail,
+    this.userPos,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -231,6 +324,31 @@ class _RecommendationCard extends StatelessWidget {
         ? item.matchedInterests
         : item.explanation.matchedInterests;
     final catColor = AppColors.forCategory(item.category);
+    final reasonText = conciseRecommendationReasonVi(
+      item,
+      isColdStart: isColdStart,
+    );
+    final areaText = placeDetail != null && placeDetail!.hasAddress
+        ? placeDetail!.address!
+        : (item.destination.trim().isNotEmpty ? item.destination.trim() : null);
+    final distKm = (userPos != null && placeDetail != null)
+        ? distanceFromUserKm(
+            userPos,
+            placeDetail!.latitude,
+            placeDetail!.longitude,
+          )
+        : null;
+    final localDistText =
+        (distKm != null && distKm <= 50.0) ? formatDistanceKm(distKm) : null;
+    final hoursText = placeDetail != null
+        ? conciseOpeningHoursCardLabelVi(
+            openingHours: placeDetail!.openingHours,
+            provenanceSummary:
+                placeDetail!.operationalProvenance?.openingHoursSummary,
+            hasConflict: placeDetail!.hasDualHoursConflict,
+          )
+        : null;
+
     return AppCard(
       key: Key('reco_item_${item.placeId}'),
       elevated: true,
@@ -250,7 +368,11 @@ class _RecommendationCard extends StatelessWidget {
                   color: catColor.withValues(alpha: 0.12),
                   borderRadius: AppRadius.mdRadius,
                 ),
-                child: Icon(_categoryIcon(item.category), color: catColor, size: 20),
+                child: Icon(
+                  _categoryIcon(item.category),
+                  color: catColor,
+                  size: 20,
+                ),
               ),
               const SizedBox(width: AppSpacing.mdSmall),
               Expanded(
@@ -264,22 +386,82 @@ class _RecommendationCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      humanizeCategoryVi(categoryLabel(item.category)),
-                      style: AppTypography.label.copyWith(color: catColor),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          humanizeCategoryVi(categoryLabel(item.category)),
+                          style: AppTypography.label.copyWith(color: catColor),
+                        ),
+                        if (areaText != null)
+                          Text(
+                            '· $areaText',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
               ),
+              if (localDistText != null) ...[
+                const SizedBox(width: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: AppColors.primaryContainer,
+                    borderRadius: AppRadius.pillRadius,
+                  ),
+                  child: Text(
+                    localDistText,
+                    style: AppTypography.label.copyWith(
+                      color: AppColors.onPrimaryContainer,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(width: AppSpacing.xs),
               const Icon(Icons.chevron_right, color: AppColors.textSecondary),
             ],
           ),
-          if (item.explanation.text.isNotEmpty) ...[
+          if (reasonText.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
             Text(
-              humanizeEmbeddedCategoryTokensVi(item.explanation.text),
+              reasonText,
               style: AppTypography.bodyM,
+            ),
+          ],
+          if (hoursText != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(
+                  Icons.schedule_rounded,
+                  size: 14,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    hoursText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
           if (interests.isNotEmpty) ...[
@@ -290,7 +472,10 @@ class _RecommendationCard extends StatelessWidget {
               children: [
                 for (final key in interests)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: const BoxDecoration(
                       color: AppColors.primaryContainer,
                       borderRadius: AppRadius.smRadius,

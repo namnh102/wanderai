@@ -10,6 +10,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/osm_opening_hours_vi.dart';
 import '../../../core/utils/vietnamese_labels.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_button.dart';
@@ -1104,7 +1105,8 @@ class PlaceDetailView extends StatelessWidget {
   Widget build(BuildContext context) {
     final catColor = AppColors.forCategory(place.categoryName);
     final prov = place.operationalProvenance;
-    final primaryHoursText = prov?.openingHoursSummary ?? place.openingHours;
+    final rawPrimaryHours = prov?.openingHoursSummary ?? place.openingHours;
+    final primaryHoursText = humanizeOsmOpeningHoursVi(rawPrimaryHours);
     final hasHours = primaryHoursText != null && primaryHoursText.trim().isNotEmpty;
     String normalizeHoursDash(String raw) =>
         raw.replaceAll('–', '-').replaceAll('—', '-').replaceAll(' ', '').trim();
@@ -1351,16 +1353,52 @@ class PlaceDetailView extends StatelessWidget {
             if (place.enrichmentMeta?.firstImageLicense != null ||
                 place.enrichmentMeta?.firstImageArtist != null) ...[
               const SizedBox(height: AppSpacing.xs),
-              Text(
-                [
-                  'Ảnh nguồn Wikimedia Commons',
-                  if (place.enrichmentMeta?.firstImageArtist != null)
-                    'Tác giả: ${place.enrichmentMeta!.firstImageArtist!}',
-                  if (place.enrichmentMeta?.firstImageLicense != null)
-                    place.enrichmentMeta!.firstImageLicense!,
-                ].join(' · '),
-                key: const Key('place_detail_photo_attribution'),
-                style: AppTypography.caption,
+              Builder(
+                builder: (context) {
+                  final cleanArtist = cleanAttributionAuthorName(
+                    place.enrichmentMeta?.firstImageArtist,
+                  );
+                  final firstAttr = place.enrichmentMeta?.imageAttributions
+                      .where(
+                        (a) =>
+                            (a.commonsPageUrl != null &&
+                                a.commonsPageUrl!.startsWith('http')) ||
+                            (a.fullUrl != null && a.fullUrl!.startsWith('http')),
+                      )
+                      .firstOrNull;
+                  final attrUrl =
+                      firstAttr?.commonsPageUrl ?? firstAttr?.fullUrl;
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        [
+                          'Ảnh nguồn Wikimedia Commons',
+                          if (cleanArtist != null) 'Tác giả: $cleanArtist',
+                          if (place.enrichmentMeta?.firstImageLicense != null)
+                            place.enrichmentMeta!.firstImageLicense!,
+                        ].join(' · '),
+                        key: const Key('place_detail_photo_attribution'),
+                        style: AppTypography.caption,
+                      ),
+                      if (attrUrl != null)
+                        InkWell(
+                          key: const Key('place_detail_photo_attribution_link'),
+                          onTap: () => onOpenUrl(attrUrl),
+                          child: Text(
+                            'Xem nguồn ảnh',
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.info,
+                              decoration: TextDecoration.underline,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ],
             const SizedBox(height: AppSpacing.mdSmall),
@@ -1915,7 +1953,8 @@ class PlaceDetailView extends StatelessWidget {
                     !(primaryHoursText ?? '').contains(place.openingHours!)) ...[
                   const SizedBox(height: 4),
                   Text(
-                    place.openingHours!,
+                    humanizeOsmOpeningHoursVi(place.openingHours!) ??
+                        place.openingHours!,
                     style: AppTypography.bodyS.copyWith(
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
@@ -2230,7 +2269,7 @@ class PlaceDetailView extends StatelessWidget {
                     onTap: () => onOpenUrl(prov.primarySourceUrl),
                   ),
                   Text(
-                    'Ngày kiểm tra: ${prov.checkedDateDisplay} (${prov.checkedDate})',
+                    'Ngày kiểm tra: ${prov.checkedDateDisplay.isNotEmpty ? prov.checkedDateDisplay : prov.checkedDate}',
                     key: const Key('place_detail_checked_date'),
                     style: AppTypography.caption,
                   ),

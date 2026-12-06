@@ -21,6 +21,7 @@ import '../../features/map/presentation/map_screen.dart';
 import '../../features/places/presentation/place_detail_screen.dart';
 import '../../features/places/presentation/place_reviews_screen.dart';
 import '../../features/profile/presentation/preferences_screen.dart';
+import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/recommendations/presentation/recommendation_screen.dart';
 import '../../features/safety/presentation/safety_and_buddies_screen.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
@@ -252,6 +253,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/wandy-chat',
         builder: (context, state) => const AiChatScreen(),
+      ),
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const ProfileScreen(),
       ),
       GoRoute(
         path: '/profile/preferences',

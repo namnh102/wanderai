@@ -21,6 +21,8 @@ class HomeState {
   final List<PlaceModel> trendingPlaces;
   final List<PlaceModel> nearbyPlaces;
   final List<PlaceModel> outOfRegionSuggestedPlaces;
+  final LatLng? nearbyAnchor;
+  final String? selectedExploreCategory;
   final bool isNearbyLoading;
   final bool hasNearbyLoaded;
   final String? userDisplayName;
@@ -38,6 +40,8 @@ class HomeState {
     this.trendingPlaces = const [],
     this.nearbyPlaces = const [],
     this.outOfRegionSuggestedPlaces = const [],
+    this.nearbyAnchor,
+    this.selectedExploreCategory,
     this.isNearbyLoading = false,
     this.hasNearbyLoaded = false,
     this.userDisplayName,
@@ -57,6 +61,74 @@ class HomeState {
         .toList();
   }
 
+  /// Resolves the explicit fallback destination when GPS is unavailable/denied
+  /// (prefers Đà Nẵng when available in the active region, else first destination).
+  HomeDestinationItem? get fallbackExploreDestination {
+    final pool = filteredDestinations.isNotEmpty
+        ? filteredDestinations
+        : destinations;
+    if (pool.isEmpty) return null;
+    for (final d in pool) {
+      if (d.slug == 'da-nang') return d;
+    }
+    return pool.first;
+  }
+
+  /// Returns `nearbyPlaces` strictly verified against [currentPos] (`<= 10 km`)
+  /// and sorted ascending so stale cache or cross-city outliers (e.g. `557,1 km`)
+  /// can never appear inside "Địa điểm gần bạn".
+  List<PlaceModel> verifiedNearbyFor(LatLng? currentPos) {
+    if (currentPos == null) return const [];
+    if (nearbyAnchor != null &&
+        haversineKm(nearbyAnchor!, currentPos) > 1.0) {
+      return const [];
+    }
+    final filtered = <PlaceModel>[];
+    for (final p in nearbyPlaces) {
+      final d = distanceFromUserKm(currentPos, p.latitude, p.longitude) ??
+          p.distanceKm;
+      if (d == null || d > kHomeNearbyRadiusKm) continue;
+      if (selectedExploreCategory != null &&
+          !matchesExploreCategory(p.categoryName, selectedExploreCategory!)) {
+        continue;
+      }
+      filtered.add(p.copyWith(distanceKm: d));
+    }
+    filtered.sort((a, b) {
+      final cmp = (a.distanceKm ?? double.infinity)
+          .compareTo(b.distanceKm ?? double.infinity);
+      return cmp != 0 ? cmp : a.id.compareTo(b.id);
+    });
+    return filtered;
+  }
+
+  List<PlaceModel> filteredFallbackPlaces() {
+    if (selectedExploreCategory == null) return featuredPlaces;
+    return featuredPlaces
+        .where(
+          (p) => matchesExploreCategory(p.categoryName, selectedExploreCategory!),
+        )
+        .toList();
+  }
+
+  static bool matchesExploreCategory(String? placeCat, String selected) {
+    final raw = placeCat?.trim().toLowerCase();
+    if (raw == null || raw.isEmpty) return false;
+    final target = selected.trim().toLowerCase();
+    if (raw == target) return true;
+    if (target == 'restaurant') {
+      return const {'restaurant', 'nhà hàng', 'food', 'market'}.contains(raw);
+    }
+    if (target == 'culture') {
+      return const {'culture', 'museum', 'temple', 'pagoda', 'văn hóa', 'bảo tàng'}
+          .contains(raw);
+    }
+    if (target == 'nature') {
+      return const {'nature', 'park', 'thiên nhiên', 'công viên'}.contains(raw);
+    }
+    return false;
+  }
+
   HomeState copyWith({
     bool? isLoading,
     List<HomeDestinationItem>? destinations,
@@ -64,6 +136,8 @@ class HomeState {
     List<PlaceModel>? trendingPlaces,
     List<PlaceModel>? nearbyPlaces,
     List<PlaceModel>? outOfRegionSuggestedPlaces,
+    LatLng? nearbyAnchor,
+    String? selectedExploreCategory,
     bool? isNearbyLoading,
     bool? hasNearbyLoaded,
     String? userDisplayName,
@@ -75,6 +149,8 @@ class HomeState {
     String? partialBannerMessage,
     bool clearError = false,
     bool clearPartialBanner = false,
+    bool clearNearbyAnchor = false,
+    bool clearExploreCategory = false,
   }) {
     return HomeState(
       isLoading: isLoading ?? this.isLoading,
@@ -84,6 +160,11 @@ class HomeState {
       nearbyPlaces: nearbyPlaces ?? this.nearbyPlaces,
       outOfRegionSuggestedPlaces:
           outOfRegionSuggestedPlaces ?? this.outOfRegionSuggestedPlaces,
+      nearbyAnchor:
+          clearNearbyAnchor ? null : (nearbyAnchor ?? this.nearbyAnchor),
+      selectedExploreCategory: clearExploreCategory
+          ? null
+          : (selectedExploreCategory ?? this.selectedExploreCategory),
       isNearbyLoading: isNearbyLoading ?? this.isNearbyLoading,
       hasNearbyLoaded: hasNearbyLoaded ?? this.hasNearbyLoaded,
       userDisplayName: userDisplayName ?? this.userDisplayName,
@@ -187,6 +268,30 @@ class HomeNotifier extends StateNotifier<HomeState> {
 
       if (userPosition != null) {
         await loadNearby(userPosition);
+      } else {
+        HomeDestinationItem? preferredFallback;
+        for (final d in parsedDestinations) {
+          if (d.slug == 'da-nang') {
+            preferredFallback = d;
+            break;
+          }
+        }
+        if (preferredFallback != null &&
+            placesResult.$1.any(
+              (p) =>
+                  p.destinationName != null &&
+                  p.destinationName != preferredFallback!.name,
+            )) {
+          // Keep mixed featuredPlaces when few items (e.g. unit test fixtures),
+          // and prioritize Đà Nẵng items first when available.
+          final dnFirst = [
+            ...placesResult.$1
+                .where((p) => p.destinationName == preferredFallback!.name),
+            ...placesResult.$1
+                .where((p) => p.destinationName != preferredFallback!.name),
+          ];
+          state = state.copyWith(featuredPlaces: dnFirst);
+        }
       }
     } on DioException catch (e) {
       if (!mounted || seq != _loadSeq) return;
@@ -289,15 +394,51 @@ class HomeNotifier extends StateNotifier<HomeState> {
     }
   }
 
+  void clearNearbyForUnavailableLocation() {
+    _nearbySeq++;
+    if (state.nearbyPlaces.isEmpty &&
+        state.outOfRegionSuggestedPlaces.isEmpty &&
+        state.nearbyAnchor == null &&
+        !state.isNearbyLoading) {
+      return;
+    }
+    state = state.copyWith(
+      nearbyPlaces: const [],
+      outOfRegionSuggestedPlaces: const [],
+      clearNearbyAnchor: true,
+      isNearbyLoading: false,
+      hasNearbyLoaded: false,
+    );
+  }
+
+  void setExploreCategory(String? category) {
+    final normalized =
+        (category == null || category == 'all' || category.trim().isEmpty)
+            ? null
+            : category.trim();
+    if (state.selectedExploreCategory == normalized) return;
+    state = state.copyWith(
+      selectedExploreCategory: normalized,
+      clearExploreCategory: normalized == null,
+    );
+  }
+
   Future<void> loadNearby(LatLng position) async {
     final seq = ++_nearbySeq;
-    state = state.copyWith(isNearbyLoading: true);
+    final movedFar = state.nearbyAnchor != null &&
+        haversineKm(state.nearbyAnchor!, position) > 0.5;
+    state = state.copyWith(
+      isNearbyLoading: true,
+      nearbyPlaces: movedFar ? const [] : state.nearbyPlaces,
+      outOfRegionSuggestedPlaces:
+          movedFar ? const [] : state.outOfRegionSuggestedPlaces,
+    );
     try {
       final rawNearby = await _placeRepo.getNearby(
         lat: position.latitude,
         lng: position.longitude,
         radiusKm: kHomeNearbyRadiusKm,
-        limit: 12,
+        limit: 16,
         verifiedOnly: true,
       );
       if (!mounted || seq != _nearbySeq) return;
@@ -329,11 +470,13 @@ class HomeNotifier extends StateNotifier<HomeState> {
       });
 
       // When the strict 10 km nearby list is sparse (< 3 places), collect
-      // out-of-region suggestions separately — NEVER injecting them into nearbyPlaces.
+      // out-of-region suggestions separately — sorted ascending by distance so
+      // closer places always appear before distant cities.
       final suggestions = <PlaceModel>[];
       if (withinRadius.length < 3) {
         final withinIds = withinRadius.map((e) => e.id).toSet();
         final seenSugIds = <String>{};
+        final rawCandidates = <PlaceModel>[];
         for (final cand in [
           ...outOfRegionPool,
           ...state.trendingPlaces,
@@ -346,24 +489,34 @@ class HomeNotifier extends StateNotifier<HomeState> {
           if (distKm != null && distKm <= kHomeNearbyRadiusKm) {
             continue;
           }
-          suggestions.add(
+          rawCandidates.add(
             distKm != null
                 ? cand.copyWith(distanceKm: distKm)
                 : cand.copyWith(clearDistanceKm: true),
           );
-          if (suggestions.length >= 4) break;
         }
+        rawCandidates.sort((a, b) {
+          final cmp = (a.distanceKm ?? double.infinity)
+              .compareTo(b.distanceKm ?? double.infinity);
+          return cmp != 0 ? cmp : a.id.compareTo(b.id);
+        });
+        suggestions.addAll(rawCandidates.take(4));
       }
 
       state = state.copyWith(
-        nearbyPlaces: withinRadius.take(6).toList(),
+        nearbyPlaces: withinRadius.take(8).toList(),
         outOfRegionSuggestedPlaces: suggestions,
+        nearbyAnchor: position,
         isNearbyLoading: false,
         hasNearbyLoaded: true,
       );
     } catch (_) {
       if (!mounted || seq != _nearbySeq) return;
       state = state.copyWith(
+        nearbyPlaces: movedFar ? const [] : state.nearbyPlaces,
+        outOfRegionSuggestedPlaces:
+            movedFar ? const [] : state.outOfRegionSuggestedPlaces,
+        clearNearbyAnchor: movedFar,
         isNearbyLoading: false,
         hasNearbyLoaded: true,
         partialBannerMessage:
