@@ -2095,6 +2095,15 @@ class PlaceDetailView extends StatelessWidget {
                     backgroundColor: AppColors.primaryContainer,
                   ),
                   const SizedBox(height: 6),
+                ] else if (prov.ticketPriceStatus == 'route_shared') ...[
+                  const AppBadge(
+                    key: Key('place_detail_route_shared_badge'),
+                    label: 'Vé dùng chung theo tuyến',
+                    icon: Icons.route_rounded,
+                    color: AppColors.primary,
+                    backgroundColor: AppColors.primaryContainer,
+                  ),
+                  const SizedBox(height: 6),
                 ],
                 Text(
                   prov.ticketPriceSummary!,
@@ -2185,7 +2194,14 @@ class PlaceDetailView extends StatelessWidget {
                 _LinkRow(
                   key: const Key('place_detail_source_url'),
                   icon: Icons.open_in_new,
-                  text: place.source!.canonicalUrl,
+                  text: (place.source!.name
+                              .toLowerCase()
+                              .contains('openstreetmap') ||
+                          place.source!.canonicalUrl
+                              .toLowerCase()
+                              .contains('openstreetmap.org'))
+                      ? 'Xem địa điểm trên OpenStreetMap'
+                      : place.source!.canonicalUrl,
                   onTap: () => onOpenUrl(place.source!.canonicalUrl),
                 ),
                 if (place.source!.license != null ||

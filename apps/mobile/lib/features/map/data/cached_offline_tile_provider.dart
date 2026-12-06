@@ -37,6 +37,7 @@ class CachedOfflineTileProvider extends TileProvider {
   final Dio dio;
   final bool Function() isOfflineOnly;
   final VoidCallback? onNetworkTileLoaded;
+  final VoidCallback? onTileLoaded;
   int cacheEpoch;
 
   CachedOfflineTileProvider({
@@ -44,6 +45,7 @@ class CachedOfflineTileProvider extends TileProvider {
     Dio? dio,
     bool Function()? isOfflineOnly,
     this.onNetworkTileLoaded,
+    this.onTileLoaded,
     this.cacheEpoch = 0,
     super.headers,
   })  : dio = dio ??
@@ -59,9 +61,15 @@ class CachedOfflineTileProvider extends TileProvider {
   ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
     final primaryUrl = getTileUrl(coordinates, options);
     final fallbackUrl = getTileFallbackUrl(coordinates, options);
+    final incomingUa = headers['User-Agent'];
+    final effectiveUserAgent = (incomingUa == null ||
+            incomingUa.trim().isEmpty ||
+            incomingUa.startsWith('flutter_map'))
+        ? OfflineTileDownloader.defaultUserAgent
+        : incomingUa;
     final mergedHeaders = <String, String>{
-      'User-Agent': OfflineTileDownloader.defaultUserAgent,
       ...headers,
+      'User-Agent': effectiveUserAgent,
     };
 
     return _CachedTileImageProvider(
@@ -74,6 +82,7 @@ class CachedOfflineTileProvider extends TileProvider {
       offlineOnly: isOfflineOnly(),
       cacheEpoch: cacheEpoch,
       onNetworkTileLoaded: onNetworkTileLoaded,
+      onTileLoaded: onTileLoaded,
     );
   }
 }
@@ -89,6 +98,7 @@ class _CachedTileImageProvider extends ImageProvider<_CachedTileImageProvider> {
   final bool offlineOnly;
   final int cacheEpoch;
   final VoidCallback? onNetworkTileLoaded;
+  final VoidCallback? onTileLoaded;
 
   const _CachedTileImageProvider({
     required this.coordinates,
@@ -100,6 +110,7 @@ class _CachedTileImageProvider extends ImageProvider<_CachedTileImageProvider> {
     required this.offlineOnly,
     required this.cacheEpoch,
     this.onNetworkTileLoaded,
+    this.onTileLoaded,
   });
 
   @override
@@ -144,7 +155,9 @@ class _CachedTileImageProvider extends ImageProvider<_CachedTileImageProvider> {
     );
     if (cached != null && OfflineTileStore.isValidPng(cached)) {
       try {
-        return await _decodeBytes(cached, decode);
+        final codec = await _decodeBytes(cached, decode);
+        onTileLoaded?.call();
+        return codec;
       } catch (_) {
         scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
         if (offlineOnly) {
@@ -162,6 +175,7 @@ class _CachedTileImageProvider extends ImageProvider<_CachedTileImageProvider> {
     if (primaryBytes != null) {
       try {
         final codec = await _decodeBytes(primaryBytes, decode);
+        onTileLoaded?.call();
         onNetworkTileLoaded?.call();
         return codec;
       } catch (_) {
@@ -174,6 +188,7 @@ class _CachedTileImageProvider extends ImageProvider<_CachedTileImageProvider> {
       if (fallbackBytes != null) {
         try {
           final codec = await _decodeBytes(fallbackBytes, decode);
+          onTileLoaded?.call();
           onNetworkTileLoaded?.call();
           return codec;
         } catch (_) {

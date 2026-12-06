@@ -352,6 +352,10 @@ void main() {
         expect(find.text('Cập nhật xã hội · YouTube'), findsOneWidget);
         expect(
           find.textContaining('DYNAMIC_SOCIAL_FRESHNESS_LAYER'),
+          findsNothing,
+        );
+        expect(
+          find.textContaining('Nguồn video trải nghiệm từ cộng đồng'),
           findsOneWidget,
         );
         expect(
@@ -645,6 +649,69 @@ void main() {
         expect(find.text('Thời gian thực'), findsNothing);
         expect(find.text('Cập nhật gần đây'), findsOneWidget);
         expect(find.text('Xuất bản: Không rõ thời điểm xuất bản'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '(e) Empty YouTube videos (0 items / 404) collapses into compact card without DYNAMIC_SOCIAL_FRESHNESS_LAYER',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final fixedNow = DateTime.utc(2026, 11, 25, 1, 50, 0);
+        final backend = _YoutubeTestBackendAdapter(
+          onYoutubePlace: (_) async => _YoutubeTestBackendAdapter.jsonResponse(
+            200,
+            {
+              'success': true,
+              'data': {
+                'placeId': _clockTowerId,
+                'placeName': 'Tháp Đồng Hồ',
+                'destinationId': _haLongDestId,
+                'destinationSlug': 'ha-long',
+                'destinationName': 'Hạ Long',
+                'governanceRole': 'DYNAMIC_SOCIAL_FRESHNESS_LAYER',
+                'notPrimaryFactualCorpus': true,
+                'serverDeliveredAt': '2026-11-25T01:49:30.000Z',
+                'realtimeSlaMaxLatencyMs': 300000,
+                'total': 0,
+                'items': [],
+                'cityFallbackTotal': 0,
+                'cityFallbackItems': [],
+              },
+            },
+          ),
+          onYoutubeDest: (_) async => _YoutubeTestBackendAdapter.jsonResponse(
+            200,
+            {
+              'success': true,
+              'data': {
+                'destinationId': _haLongDestId,
+                'destinationSlug': 'ha-long',
+                'destinationName': 'Hạ Long',
+                'total': 0,
+                'items': [],
+              },
+            },
+          ),
+        );
+
+        await tester.pumpWidget(_buildScreen(backend: backend, fixedNow: fixedNow));
+        await _pump(tester, 8);
+
+        await tester.ensureVisible(
+          find.byKey(const Key('place_youtube_freshness_section')),
+        );
+        await _pump(tester, 2);
+
+        expect(
+          find.byKey(const Key('youtube_updates_collapsed_empty')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('youtube_updates_empty')), findsOneWidget);
+        expect(
+          find.textContaining('DYNAMIC_SOCIAL_FRESHNESS_LAYER'),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('youtube_governance_badge')), findsNothing);
       },
     );
   });

@@ -213,7 +213,11 @@ void main() {
       expect(find.text('https://example.org/tran-quoc'), findsOneWidget);
       expect(find.text('+84 24 1234 5678'), findsOneWidget);
       expect(find.text('Nguồn: OpenStreetMap'), findsOneWidget);
-      expect(find.text('https://www.openstreetmap.org/way/123'), findsOneWidget);
+      expect(find.text('Xem địa điểm trên OpenStreetMap'), findsOneWidget);
+      expect(
+        find.text('© OpenStreetMap contributors · Giấy phép ODbL 1.0'),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('place_detail_coordinates')), findsOneWidget);
       expect(find.text('Chỉ đường'), findsOneWidget);
     });
