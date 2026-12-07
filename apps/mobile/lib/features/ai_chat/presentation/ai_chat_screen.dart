@@ -32,7 +32,7 @@ TextSpan buildWandyFormattedTextSpan(
   final sanitizedText = humanizeEmbeddedCategoryTokensVi(rawText);
 
   final inlineTokenRegex = RegExp(
-    r'\[([^\[\]]+)\]\((https?://[^\s\)]+(?:\([^\s\)]*\)[^\s\)]*)*)\)|\*\*(.+?)\*\*',
+    r'\[([^\[\]]+)\]\((https?://[^\s\)]+(?:\([^\s\)]*\)[^\s\)]*)*)\)|\*\*(.+?)\*\*|(?<!\*)\*(?!\s|\*)([^\*\n]+?)(?<!\s|\*)\*(?!\*)|(https?://[^\s\)\]\*,;]+)',
   );
   final headingRegex = RegExp(r'^\s*#{1,4}\s+(.+)$');
   final bulletRegex = RegExp(r'^(\s*)[\*\-]\s+(.*)$');
@@ -46,11 +46,14 @@ TextSpan buildWandyFormattedTextSpan(
       }
       final linkLabel = match.group(1);
       final linkUrl = match.group(2);
+      final boldContent = match.group(3);
+      final italicContent = match.group(4);
+      final bareUrl = match.group(5);
       if (linkLabel != null && linkUrl != null) {
         final cleanLabel = linkLabel.replaceAll('**', '').trim();
         spans.add(
           TextSpan(
-            text: cleanLabel.isNotEmpty ? cleanLabel : linkUrl,
+            text: cleanLabel.isNotEmpty ? cleanLabel : friendlySourceLabelFromUrl(linkUrl),
             style: lineStyle.copyWith(
               color: AppColors.primary,
               fontWeight: FontWeight.w700,
@@ -59,12 +62,32 @@ TextSpan buildWandyFormattedTextSpan(
             recognizer: recognizerFactory?.call(linkUrl.trim()),
           ),
         );
-      } else {
-        final boldContent = match.group(3) ?? '';
+      } else if (boldContent != null) {
         spans.add(
           TextSpan(
             text: boldContent,
             style: lineStyle.copyWith(fontWeight: FontWeight.w700),
+          ),
+        );
+      } else if (italicContent != null) {
+        final italicStyle = lineStyle.copyWith(fontStyle: FontStyle.italic);
+        spans.add(
+          TextSpan(
+            style: italicStyle,
+            children: parseInlineTokens(italicContent, italicStyle),
+          ),
+        );
+      } else if (bareUrl != null) {
+        final cleanBare = bareUrl.trim().replaceFirst(RegExp(r'[.]+$'), '');
+        spans.add(
+          TextSpan(
+            text: friendlySourceLabelFromUrl(cleanBare),
+            style: lineStyle.copyWith(
+              color: AppColors.primary,
+              fontWeight: FontWeight.w700,
+              decoration: TextDecoration.underline,
+            ),
+            recognizer: recognizerFactory?.call(cleanBare),
           ),
         );
       }
@@ -287,7 +310,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     var count = 0;
     for (final line in lines) {
       final cleanedLine = line
-          .replaceAll(RegExp(r'\s*\*\([^)]*\)\*\.?'), '')
+          .replaceAll(
+            RegExp(
+              r'\s*\*\([^)]*\)\*\.?|\s*\((?:theo|nguồn|Vé\s+tiêu\s+chuẩn|biểu\s+giá)[^)]*\)\.?'),
+            '',
+          )
           .trimRight();
       if (cleanedLine.isEmpty) continue;
       if (count >= 2 && (buf.length + cleanedLine.length) > 190) {
@@ -1048,9 +1075,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
     return ListView.builder(
       controller: _scrollController,
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.mdSmall,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.mdSmall,
+        AppSpacing.md,
+        AppSpacing.lg + 10,
       ),
       itemCount: itemCount,
       itemBuilder: (context, index) {
@@ -1070,6 +1099,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     ColorScheme cs,
   ) {
     final isUser = message.isUser;
+    final multiPoiCard = isUser
+        ? null
+        : parseWandyMultiPoiReply(
+            message.content,
+            partyDescriptionHint: message.planningContext?.partyDescription,
+          );
+    final isMultiPoiPlanCard =
+        !isUser && !message.isError && message.canPlanTrip && multiPoiCard != null;
     final displayContent = isUser
         ? message.content
         : reorderWandyReplyAnswerFirst(
@@ -1133,7 +1170,110 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         color: AppColors.onPrimary,
                       ),
                     )
-                  else ...[
+                  else if (isMultiPoiPlanCard) ...[
+                    // Mục 10–14: Lịch hai chặng -> Phần tiền đã biết -> Nút Lập lịch lên trước;
+                    // Giờ mở cửa chi tiết (theo tiêu đề từng nơi) và nguồn nằm ở phần mở rộng bên dưới.
+                    _WandyFormattedMessageText(
+                      messageId: message.id,
+                      content: multiPoiCard.leadMarkdown,
+                      style: AppTypography.bodyM.copyWith(
+                        fontSize: 14.5,
+                        height: 1.48,
+                        color: AppColors.textPrimary,
+                      ),
+                      onTapUrl: _launchSourceUrl,
+                    ),
+                    _buildPlanForTripAction(message, chatState, cs),
+                    Builder(
+                      builder: (_) {
+                        final isExpanded =
+                            _expandedLongPlanMessages.contains(message.id);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Semantics(
+                                button: true,
+                                label: isExpanded
+                                    ? 'Thu gọn giờ mở cửa và nguồn kiểm chứng'
+                                    : 'Xem giờ mở cửa, địa chỉ và nguồn kiểm chứng',
+                                child: InkWell(
+                                  key: Key(
+                                    'wandy_toggle_long_plan_reply_${message.id}',
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () {
+                                    setState(() {
+                                      if (isExpanded) {
+                                        _expandedLongPlanMessages
+                                            .remove(message.id);
+                                      } else {
+                                        _expandedLongPlanMessages
+                                            .add(message.id);
+                                      }
+                                    });
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 6,
+                                      horizontal: 2,
+                                    ),
+                                    child: Text(
+                                      isExpanded
+                                          ? 'Thu gọn giờ mở cửa & nguồn ▴'
+                                          : 'Xem giờ mở cửa, địa chỉ & nguồn ▾',
+                                      style: AppTypography.bodyS.copyWith(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (isExpanded) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryContainer.withValues(
+                                    alpha: 0.18,
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: _WandyFormattedMessageText(
+                                  messageId: '${message.id}_expanded_details',
+                                  content: multiPoiCard.expandedDetailsMarkdown,
+                                  style: AppTypography.bodyS.copyWith(
+                                    fontSize: 13.5,
+                                    height: 1.48,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                  onTapUrl: _launchSourceUrl,
+                                ),
+                              ),
+                              if (message.retrievalStatus ==
+                                      RetrievalStatus.ok &&
+                                  message.sources.isNotEmpty)
+                                _buildSourcesSection(
+                                  message.id,
+                                  message.sources,
+                                  cs,
+                                  placeName: msgPlaceName,
+                                  placeCity: msgPlaceCity,
+                                  sourceCityByUrl: message.sourceCityByUrl,
+                                ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                  ] else ...[
                     Builder(
                       builder: (_) {
                         final isCollapsiblePlan = !message.isError &&
@@ -1162,34 +1302,37 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                             if (isCollapsiblePlan)
                               Padding(
                                 padding: const EdgeInsets.only(top: 4),
-                                child: InkWell(
-                                  key: Key(
-                                    'wandy_toggle_long_plan_reply_${message.id}',
-                                  ),
-                                  borderRadius: BorderRadius.circular(6),
-                                  onTap: () {
-                                    setState(() {
-                                      if (isExpanded) {
-                                        _expandedLongPlanMessages
-                                            .remove(message.id);
-                                      } else {
-                                        _expandedLongPlanMessages
-                                            .add(message.id);
-                                      }
-                                    });
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 3,
+                                child: Semantics(
+                                  button: true,
+                                  child: InkWell(
+                                    key: Key(
+                                      'wandy_toggle_long_plan_reply_${message.id}',
                                     ),
-                                    child: Text(
-                                      isExpanded
-                                          ? 'Thu gọn chi tiết ▴'
-                                          : 'Xem đầy đủ giờ, giá & địa chỉ ▾',
-                                      style: AppTypography.bodyS.copyWith(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.primary,
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () {
+                                      setState(() {
+                                        if (isExpanded) {
+                                          _expandedLongPlanMessages
+                                              .remove(message.id);
+                                        } else {
+                                          _expandedLongPlanMessages
+                                              .add(message.id);
+                                        }
+                                      });
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 4,
+                                      ),
+                                      child: Text(
+                                        isExpanded
+                                            ? 'Thu gọn chi tiết ▴'
+                                            : 'Xem đầy đủ giờ, giá & địa chỉ ▾',
+                                        style: AppTypography.bodyS.copyWith(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1200,7 +1343,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       },
                     ),
                   ],
-                  if (!isUser && !message.isError && message.canPlanTrip)
+                  if (!isUser &&
+                      !message.isError &&
+                      message.canPlanTrip &&
+                      !isMultiPoiPlanCard)
                     _buildPlanForTripAction(message, chatState, cs),
                   if (!isUser &&
                       !message.isError &&
@@ -1217,6 +1363,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     _buildVideosSection(message, cs),
                   if (!isUser &&
                       !message.isError &&
+                      !isMultiPoiPlanCard &&
                       message.retrievalStatus == RetrievalStatus.ok &&
                       message.sources.isNotEmpty)
                     _buildSourcesSection(
@@ -1302,24 +1449,28 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 ],
               ),
             ),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.tonalIcon(
-              key: Key('wandy_plan_for_trip_button_${message.id}'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryContainer.withValues(alpha: 0.75),
-                foregroundColor: AppColors.primary,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: AppColors.primary.withValues(alpha: 0.35)),
+          Semantics(
+            button: true,
+            label: 'Lập lịch cho chuyến đi',
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                key: Key('wandy_plan_for_trip_button_${message.id}'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primaryContainer.withValues(alpha: 0.75),
+                  foregroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(color: AppColors.primary.withValues(alpha: 0.35)),
+                  ),
                 ),
-              ),
-              onPressed: () => _handlePlanForTripTap(message, chatState),
-              icon: const Icon(Icons.event_available_rounded, size: 17),
-              label: const Text(
-                'Lập lịch cho chuyến đi',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                onPressed: () => _handlePlanForTripTap(message, chatState),
+                icon: const Icon(Icons.event_available_rounded, size: 17),
+                label: const Text(
+                  'Lập lịch cho chuyến đi',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
               ),
             ),
           ),
@@ -1331,6 +1482,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 key: Key('wandy_chat_initial_hours_hint_${message.id}'),
                 style: AppTypography.bodyS.copyWith(
                   fontSize: 11,
+                  height: 1.35,
                   color: AppColors.textSecondary,
                 ),
               ),
@@ -1512,24 +1664,31 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         WandyPlanningContext.extractFromPrompt(promptText) ??
         WandyPlanningContext(rawPrompt: promptText);
     final chatState = ref.read(chatProvider);
-    final candidatePid = (baseCtx.placeId?.trim().isNotEmpty == true)
-        ? baseCtx.placeId!.trim()
-        : (message.contextPlaceId?.trim().isNotEmpty == true)
-            ? message.contextPlaceId!.trim()
-            : (message.photoPlaceId?.trim().isNotEmpty == true)
-                ? message.photoPlaceId!.trim()
-                : chatState.activePlaceId?.trim();
-    final candidatePname = (baseCtx.placeName?.trim().isNotEmpty == true)
-        ? baseCtx.placeName!.trim()
-        : (message.contextPlaceName?.trim().isNotEmpty == true)
-            ? message.contextPlaceName!.trim()
-            : (message.photoPlaceName?.trim().isNotEmpty == true)
-                ? message.photoPlaceName!.trim()
-                : chatState.activePlaceName?.trim();
+    final isMultiPoiReply = baseCtx.recommendedPlaceIds.length >= 2 ||
+        parseWandyMultiPoiReply(message.content) != null;
+    final candidatePid = isMultiPoiReply
+        ? null
+        : (baseCtx.placeId?.trim().isNotEmpty == true)
+            ? baseCtx.placeId!.trim()
+            : (message.contextPlaceId?.trim().isNotEmpty == true)
+                ? message.contextPlaceId!.trim()
+                : (message.photoPlaceId?.trim().isNotEmpty == true)
+                    ? message.photoPlaceId!.trim()
+                    : chatState.activePlaceId?.trim();
+    final candidatePname = isMultiPoiReply
+        ? null
+        : (baseCtx.placeName?.trim().isNotEmpty == true)
+            ? baseCtx.placeName!.trim()
+            : (message.contextPlaceName?.trim().isNotEmpty == true)
+                ? message.contextPlaceName!.trim()
+                : (message.photoPlaceName?.trim().isNotEmpty == true)
+                    ? message.photoPlaceName!.trim()
+                    : chatState.activePlaceName?.trim();
     final ctx = baseCtx.copyWith(
       rawPrompt: baseCtx.rawPrompt.trim().isNotEmpty
           ? baseCtx.rawPrompt.trim()
           : promptText,
+      clearPlace: isMultiPoiReply,
       placeId: (candidatePid != null && candidatePid.isNotEmpty)
           ? candidatePid
           : null,

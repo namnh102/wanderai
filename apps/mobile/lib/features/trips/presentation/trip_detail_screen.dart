@@ -416,14 +416,78 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     }
   }
 
+  Map<String, String> _extractChatSuggestedStartByPlace(
+    String? initialChatReply,
+  ) {
+    final map = <String, String>{};
+    if (initialChatReply == null || initialChatReply.trim().isEmpty) {
+      return map;
+    }
+    // Match `1. **08:30–10:00** · **Bảo tàng Đà Nẵng**` or `• 08:30 - 10:00 · Chợ Cồn`
+    final lineRe = RegExp(
+      r'(?:^|\n)\s*(?:\d+\.|[•\*\-])\s*\*{0,2}(\d{1,2}:\d{2})\s*[–\-]\s*\d{1,2}:\d{2}\*{0,2}\s*[·•\-—]\s*\*{0,2}([^*\n·•]+?)\*{0,2}(?:\s*[·•\-—]|\s*$)',
+    );
+    var ordinal = 0;
+    for (final m in lineRe.allMatches(initialChatReply)) {
+      ordinal++;
+      final startHm = m.group(1)!.trim();
+      final placeRaw = m.group(2)!.replaceAll('*', '').trim();
+      final folded = foldViText(placeRaw);
+      if (folded.isNotEmpty) {
+        map[folded] = startHm;
+      }
+      map['__order_$ordinal'] = startHm;
+    }
+    return map;
+  }
+
+  String? _resolveShiftedChatStartForItem(
+    AiPlanItemModel item,
+    Map<String, String> chatSuggestedStartByPlace,
+  ) {
+    if (chatSuggestedStartByPlace.isEmpty) return null;
+    final newStart = item.startTime?.trim() ?? '';
+    if (!RegExp(r'^\d{1,2}:\d{2}$').hasMatch(newStart)) return null;
+
+    final foldedPlace = foldViText(item.placeName ?? '');
+    final foldedAct = foldViText(item.activity);
+    String? chatStart;
+    if (foldedPlace.isNotEmpty &&
+        chatSuggestedStartByPlace.containsKey(foldedPlace)) {
+      chatStart = chatSuggestedStartByPlace[foldedPlace];
+    } else {
+      for (final entry in chatSuggestedStartByPlace.entries) {
+        if (entry.key.startsWith('__order_')) continue;
+        if ((foldedPlace.isNotEmpty &&
+                (foldedPlace.contains(entry.key) ||
+                    entry.key.contains(foldedPlace))) ||
+            (foldedAct.isNotEmpty && foldedAct.contains(entry.key))) {
+          chatStart = entry.value;
+          break;
+        }
+      }
+    }
+    chatStart ??= chatSuggestedStartByPlace['__order_${item.orderIndex}'];
+    if (chatStart == null || chatStart == newStart) return null;
+    return chatStart;
+  }
+
   bool _doesPlanTimeShiftFromChat(
     AiPlanPreviewModel plan,
     String initialChatReply,
   ) {
     final normalizedChat = initialChatReply.toLowerCase();
     if (normalizedChat.trim().isEmpty) return false;
-    if (!RegExp(r'\b\d{1,2}:\d{2}\b').hasMatch(normalizedChat)) return false;
+    final map = _extractChatSuggestedStartByPlace(initialChatReply);
     final items = plan.days.expand((d) => d.items).toList();
+    if (map.isNotEmpty) {
+      for (final item in items) {
+        if (_resolveShiftedChatStartForItem(item, map) != null) {
+          return true;
+        }
+      }
+    }
+    if (!RegExp(r'\b\d{1,2}:\d{2}\b').hasMatch(normalizedChat)) return false;
     for (final item in items) {
       final st = item.startTime?.trim() ?? '';
       if (RegExp(r'^\d{1,2}:\d{2}$').hasMatch(st) &&
@@ -495,6 +559,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             .expand((d) => d.items.expand((item) => item.violations))
             .toList();
 
+    final chatSuggestedStartByPlace =
+        _extractChatSuggestedStartByPlace(wandyHandoff?.initialChatReply);
     final timeShiftedFromChat = wandyHandoff != null &&
         _doesPlanTimeShiftFromChat(plan, wandyHandoff.initialChatReply);
     final differsFromChat = wandyHandoff != null &&
@@ -1065,6 +1131,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         cs,
                         previewCurrency,
                         hasSystemProposedHours: hasSystemProposedHours,
+                        chatSuggestedStartByPlace: chatSuggestedStartByPlace,
                       );
                     },
                   ),
@@ -1235,6 +1302,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     ColorScheme cs,
     String currency, {
     bool hasSystemProposedHours = false,
+    Map<String, String> chatSuggestedStartByPlace = const {},
   }) {
     final dayUnknownCount = day.effectiveUnknownCostCount;
     final allDayItemsUnknown = day.items.isNotEmpty &&
@@ -1438,6 +1506,24 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                             ),
                           ],
                         ),
+                        if (_resolveShiftedChatStartForItem(
+                              item,
+                              chatSuggestedStartByPlace,
+                            ) !=
+                            null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Giờ bắt đầu đổi từ ${_resolveShiftedChatStartForItem(item, chatSuggestedStartByPlace)} sang ${item.startTime!.trim()}',
+                            key: Key(
+                              'ai_preview_item_time_change_${day.dayNumber}_${item.orderIndex}',
+                            ),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.amber.shade900,
+                            ),
+                          ),
+                        ],
                         if (verifiedPriceBasis != null &&
                             verifiedPriceBasis.isNotEmpty) ...[
                           const SizedBox(height: 2),

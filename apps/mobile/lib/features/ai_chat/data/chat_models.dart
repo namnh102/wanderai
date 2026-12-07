@@ -435,25 +435,468 @@ String? detectResolvedCityInReply(String reply) {
   return null;
 }
 
+String friendlySourceLabelFromUrl(String rawUrl) {
+  final u = rawUrl.trim().toLowerCase();
+  if (u.contains('baotangdanang.vn')) return 'Bảo tàng Đà Nẵng';
+  if (u.contains('danangfantasticity.com')) return 'Cổng Du lịch TP. Đà Nẵng';
+  if (u.contains('chammuseum.vn')) return 'Bảo tàng Điêu khắc Chăm';
+  if (u.contains('dnfam.vn')) return 'Bảo tàng Mỹ thuật Đà Nẵng';
+  if (u.contains('halongbay.com.vn')) return 'Ban Quản lý Vịnh Hạ Long';
+  if (u.contains('baochinhphu.vn')) return 'Báo Chính phủ';
+  if (u.contains('openstreetmap.org')) return 'OpenStreetMap';
+  if (u.contains('wikimedia.org')) return 'Wikimedia Commons';
+  if (u.contains('wikipedia.org')) return 'Wikipedia';
+  if (u.contains('wikivoyage.org')) return 'Wikivoyage';
+  if (u.contains('sunworld.vn')) return 'Sun World';
+  final host = Uri.tryParse(rawUrl.trim())?.host.replaceFirst(RegExp(r'^www\.'), '') ?? '';
+  return host.isNotEmpty ? host : 'Nguồn đối chiếu';
+}
+
 String _convertInlineUrlParensToMarkdown(String line) {
-  // 1. Convert `Source Name (https://example.com/...)` into `[Source Name](https://example.com/...)`
+  // 0. Convert `theo Name (Alias): https://...` into `theo [Name](https://...)`
   var out = line.replaceAllMapped(
+    RegExp(
+      r'\b(theo|nguồn:?)\s+([A-ZÀ-Ỹa-zà-ỹ0-9][\wÀ-ỹ\s–\-/.]{1,52}?)(?:\s*\([A-Za-z0-9\s\-]+\))?\s*[:—\-]\s*(https?://[^\s\)\*]+)',
+      caseSensitive: false,
+      unicode: true,
+    ),
+    (m) {
+      final prefix = m.group(1)!.trim();
+      final label = m.group(2)!.replaceAll('*', '').trim();
+      final cleanUrl = m.group(3)!.trim().replaceFirst(RegExp(r'[.,;]+$'), '');
+      return '$prefix [$label]($cleanUrl)';
+    },
+  );
+  // 1. Convert `Source Name (https://example.com/...)` into `[Source Name](https://example.com/...)`
+  out = out.replaceAllMapped(
     RegExp(
       r'(?<!\])\b([A-ZÀ-Ỹa-zà-ỹ0-9][\wÀ-ỹ\s–\-/.]{1,48}?)\s*\((https?://[^\s\)]+)\)',
       unicode: true,
     ),
     (m) => '[${m.group(1)!.trim()}](${m.group(2)!.trim()})',
   );
-  // 2. Convert `theo OpenStreetMap: https://...` or `nguồn: OpenStreetMap — https://...` into clickable `[Name](url)`
+  // 2. Convert `OpenStreetMap: https://...` into `[Name](url)`
   out = out.replaceAllMapped(
     RegExp(
-      r'(?<!\[)\b(OpenStreetMap|Visit\s+Da\s+Nang|Wikipedia|Wikimedia\s+Commons|Wikivoyage|Bảo\s+tàng[\wÀ-ỹ\s–\-]{0,36}|Sun\s+World)\s*[:—\-]\s*(https?://[^\s\)\*]+)',
+      r'(?<!\[)\b(OpenStreetMap|Visit\s+Da\s+Nang|Wikipedia|Wikimedia\s+Commons|Wikivoyage|Cổng\s+Du\s+lịch[\wÀ-ỹ\s.]{0,24}|Ban\s+Quản\s+lý[\wÀ-ỹ\s]{0,30}|Bảo\s+tàng[\wÀ-ỹ\s–\-]{0,36}|Sun\s+World)\s*[:—\-]\s*(https?://[^\s\)\*]+)',
       caseSensitive: false,
       unicode: true,
     ),
     (m) => '[${m.group(1)!.trim()}](${m.group(2)!.trim().replaceFirst(RegExp(r'[.,;]+$'), '')})',
   );
-  return out;
+  // 3. Convert any remaining bare `https?://...` (not inside Markdown `](url)`) into named `[Source](url)`
+  final mdSpanRe = RegExp(r'\[[^\]]+\]\(https?://[^\s\)]+\)');
+  final buf = StringBuffer();
+  var cursor = 0;
+  String convertBareUrls(String segment) {
+    return segment.replaceAllMapped(
+      RegExp(r'https?://[^\s\)\]\*,;]+'),
+      (um) {
+        var raw = um.group(0)!;
+        var trailing = '';
+        final tm = RegExp(r'([.]+)$').firstMatch(raw);
+        if (tm != null) {
+          trailing = tm.group(1)!;
+          raw = raw.substring(0, raw.length - trailing.length);
+        }
+        return '[${friendlySourceLabelFromUrl(raw)}]($raw)$trailing';
+      },
+    );
+  }
+
+  for (final m in mdSpanRe.allMatches(out)) {
+    if (m.start > cursor) {
+      buf.write(convertBareUrls(out.substring(cursor, m.start)));
+    }
+    buf.write(m.group(0)!);
+    cursor = m.end;
+  }
+  if (cursor < out.length) {
+    buf.write(convertBareUrls(out.substring(cursor)));
+  }
+  return buf.toString();
+}
+
+/// Cleans technical jargon (`UNKNOWN`, `quy tắc C4`, duplicate arithmetic
+/// `20.000đ → 20.000đ`, stray `*` around source notes, and raw URLs) from
+/// customer-facing Wandy prose while keeping named source links and check dates.
+String cleanWandyCustomerProse(String raw) {
+  if (raw.trim().isEmpty) return raw;
+  var s = raw;
+  // Remove "(quy tắc C4)"
+  s = s.replaceAll(
+    RegExp(r'\s*\(\s*quy\s*tắc\s*C4\s*\)', caseSensitive: false),
+    '',
+  );
+  // Clean verbose technical UNKNOWN clauses
+  s = s.replaceAll(
+    RegExp(
+      r'\*?\*?Chưa\s+có\s+giá\s+xác\s+minh\*?\*?\s*\(\s*giữ\s+trạng\s+thái\s+UNKNOWN[^)]*\)',
+      caseSensitive: false,
+    ),
+    'Chưa được xác minh',
+  );
+  s = s.replaceAll(
+    RegExp(
+      r'\*?\*?Chưa\s+biết\s+giá\*?\*?\s*\(\s*chưa\s+có\s+biểu\s+giá\s+cố\s+định[^)]*\)',
+      caseSensitive: false,
+    ),
+    'Chưa được xác minh',
+  );
+  s = s.replaceAll(
+    RegExp(
+      r'còn\s+khoản\s+\*?\*?Chưa\s+có\s+giá\s+xác\s+minh[^:]*:\*?\*?\s*',
+      caseSensitive: false,
+    ),
+    'còn khoản chưa xác minh: ',
+  );
+  s = s.replaceAll(
+    RegExp(r'\s*\(\s*(?:giữ\s+)?trạng\s+thái\s+UNKNOWN[^)]*\)', caseSensitive: false),
+    '',
+  );
+  s = s.replaceAll(RegExp(r'\bUNKNOWN\b\s*[/\-—]?\s*'), '');
+  // Collapse duplicate arrow arithmetic `20.000đ → 20.000đ` and `1 sinh viên × 20.000đ = 20.000đ`
+  s = s.replaceAllMapped(
+    RegExp(r'(\d[\d.]*đ)\s*(?:→|->)\s*\*?\*?\1\*?\*?'),
+    (m) => m.group(1)!,
+  );
+  s = s.replaceAllMapped(
+    RegExp(
+      r'(\d+\s+[A-Za-zÀ-ỹ\s]{2,22}?)\s*×\s*(\d[\d.]*đ(?:/lượt|/người)?)\s*=\s*(\d[\d.]*đ)',
+      unicode: true,
+    ),
+    (m) {
+      final party = m.group(1)!.trim();
+      final total = m.group(3)!.trim();
+      return '$total ($party)';
+    },
+  );
+  // Strip outer single-asterisk wrapper around parenthetical citations `*(theo ...)*` -> `(theo ...)`
+  s = s.replaceAllMapped(
+    RegExp(r'(?<!\*)\*\(([^\n]+?)\)\*(?!\*)'),
+    (m) => '(${m.group(1)!.trim()})',
+  );
+  s = s
+      .split('\n')
+      .map(_convertInlineUrlParensToMarkdown)
+      .join('\n');
+  return s;
+}
+
+class ParsedWandyStop {
+  final int orderIndex;
+  final String? suggestedTimeRange;
+  final String placeName;
+  final String? address;
+  final String? openingHoursLine;
+  final String? costLine;
+  final String? verifiedAmountVi;
+  final bool isCostUnverified;
+
+  const ParsedWandyStop({
+    required this.orderIndex,
+    this.suggestedTimeRange,
+    required this.placeName,
+    this.address,
+    this.openingHoursLine,
+    this.costLine,
+    this.verifiedAmountVi,
+    required this.isCostUnverified,
+  });
+}
+
+class ParsedWandyMultiPoiCard {
+  final List<ParsedWandyStop> stops;
+  final String? partyDescription;
+  final String? city;
+  final String? dateVi;
+  final String? verifiedTotalVi;
+  final String? footerSourcesLine;
+
+  const ParsedWandyMultiPoiCard({
+    required this.stops,
+    this.partyDescription,
+    this.city,
+    this.dateVi,
+    this.verifiedTotalVi,
+    this.footerSourcesLine,
+  });
+
+  bool get hasScheduleTimes =>
+      stops.any((s) => (s.suggestedTimeRange ?? '').trim().isNotEmpty);
+
+  String buildConciseCostSummaryVi() {
+    final party = (partyDescription ?? '').trim();
+    final forParty = party.isNotEmpty ? ' cho $party' : '';
+    final verifiedStops = stops
+        .where((s) => !s.isCostUnverified && (s.verifiedAmountVi ?? '').isNotEmpty)
+        .toList();
+    final unknownStops = stops.where((s) => s.isCostUnverified).toList();
+
+    final parts = <String>[];
+    if (verifiedStops.length == 1) {
+      final st = verifiedStops.first;
+      final isMuseum = _foldViForMatch(st.placeName).startsWith('bao tang');
+      final noun = isMuseum ? 'Vé ${st.placeName}' : 'Vé ${st.placeName}';
+      parts.add('$noun$forParty: **${st.verifiedAmountVi}**');
+    } else if (verifiedStops.length >= 2) {
+      final breakdown = verifiedStops
+          .map((s) => '${s.placeName}: ${s.verifiedAmountVi}')
+          .join(' · ');
+      final tot = (verifiedTotalVi ?? '').isNotEmpty ? verifiedTotalVi! : null;
+      if (tot != null) {
+        parts.add('Tổng vé đã xác minh$forParty: **$tot** ($breakdown)');
+      } else {
+        parts.add('Vé đã xác minh$forParty: $breakdown');
+      }
+    }
+
+    if (unknownStops.isNotEmpty) {
+      final names = unknownStops.map((s) => s.placeName).join(', ');
+      parts.add('Chi phí tại $names chưa được xác minh');
+    }
+
+    if (parts.isEmpty) return '';
+    return '${parts.join('. ')}.';
+  }
+
+  /// Lead block for Mục 10 + Mục 12:
+  /// 1) 2-stop schedule (`1. 08:30–10:00 · Bảo tàng Đà Nẵng`, `2. 10:30–12:00 · Chợ Cồn`)
+  /// 2) Concise known-cost summary (`Vé Bảo tàng Đà Nẵng cho 1 sinh viên: 20.000đ. Chi phí tại Chợ Cồn chưa được xác minh.`)
+  String get leadMarkdown {
+    final lines = <String>[];
+    for (final st in stops) {
+      final timePart = (st.suggestedTimeRange ?? '').trim();
+      if (timePart.isNotEmpty) {
+        lines.add('${st.orderIndex}. **$timePart · ${st.placeName}**');
+      } else {
+        lines.add('${st.orderIndex}. **${st.placeName}**');
+      }
+    }
+    final costLine = buildConciseCostSummaryVi();
+    if (costLine.isNotEmpty) {
+      lines.add('');
+      lines.add(costLine);
+    }
+    return lines.join('\n');
+  }
+
+  /// Expanded details block for Mục 10 + Mục 11 + Mục 12:
+  /// Titled sections per place (`**Bảo tàng Đà Nẵng**`, `**Chợ Cồn**`) so each
+  /// opening-hours & source line is unmistakably bound to its own place.
+  String get expandedDetailsMarkdown {
+    final party = (partyDescription ?? '').trim();
+    final sections = <String>[];
+    for (final st in stops) {
+      final itemLines = <String>['**${st.placeName}**'];
+      if ((st.openingHoursLine ?? '').trim().isNotEmpty) {
+        itemLines.add('* Giờ mở cửa: ${st.openingHoursLine!.trim()}');
+      }
+      if (st.isCostUnverified) {
+        itemLines.add('* Chi phí: Chưa được xác minh');
+      } else if ((st.verifiedAmountVi ?? '').trim().isNotEmpty) {
+        final label = party.isNotEmpty ? 'Vé ($party)' : 'Vé';
+        itemLines.add('* $label: **${st.verifiedAmountVi!.trim()}**');
+      } else if ((st.costLine ?? '').trim().isNotEmpty) {
+        itemLines.add('* Chi phí: ${st.costLine!.trim()}');
+      }
+      if ((st.address ?? '').trim().isNotEmpty) {
+        itemLines.add('* Địa chỉ: ${st.address!.trim()}');
+      }
+      sections.add(itemLines.join('\n'));
+    }
+    if ((footerSourcesLine ?? '').trim().isNotEmpty) {
+      sections.add(footerSourcesLine!.trim());
+    }
+    return sections.join('\n\n');
+  }
+
+  /// Full clean titled display when `canPlanTrip == false` (pure multi-POI fact answer).
+  String get fullTitledFactsMarkdown {
+    final parts = <String>[expandedDetailsMarkdown];
+    final costSummary = buildConciseCostSummaryVi();
+    if (costSummary.isNotEmpty) {
+      parts.add(costSummary);
+    }
+    return parts.join('\n\n');
+  }
+}
+
+ParsedWandyMultiPoiCard? parseWandyMultiPoiReply(
+  String rawReply, {
+  String? partyDescriptionHint,
+}) {
+  final trimmed = rawReply.trim();
+  if (trimmed.isEmpty) return null;
+  if (trimmed.contains('bảng đối chiếu riêng từng cơ sở') ||
+      trimmed.contains('cơ sở cùng tên')) {
+    return null;
+  }
+
+  // Match numbered multi-POI headings:
+  // `1. **08:30–10:00** · **Bảo tàng Đà Nẵng** · Đ/c: ...`
+  // OR `1. **Bảo tàng Đà Nẵng** · Đ/c: ...`
+  final headerRe = RegExp(
+    r'^\s*(\d+)\.\s*(?:\*\*(\d{1,2}:\d{2}\s*[–\-]\s*\d{1,2}:\d{2})\*\*\s*[·•\-—]\s*)?\*\*([^*\n]+)\*\*(?:\s*[·•\-—]\s*Đ/c:\s*([^\n]+))?\s*$',
+    multiLine: true,
+  );
+  final matches = headerRe.allMatches(trimmed).toList();
+  if (matches.length < 2) return null;
+
+  // Reject single-POI numbered fact lists like `1. **Giờ mở cửa:**` / `2. **Bảng giá:**`
+  final singlePoiFieldRe = RegExp(
+    r'^(?:giờ\s+mở\s+cửa|gio\s+mo\s+cua|giờ\s+hoạt\s+động|bảng\s+giá|giá\s+vé|chi\s+phí|địa\s+chỉ|nguồn|khung\s+giờ|lưu\s+ý|mục\s+\d)',
+    caseSensitive: false,
+  );
+  for (final m in matches) {
+    final titleCandidate = (m.group(3) ?? '').replaceAll('*', '').trim();
+    if (titleCandidate.endsWith(':') ||
+        singlePoiFieldRe.hasMatch(titleCandidate)) {
+      return null;
+    }
+  }
+
+  String? partyDesc = partyDescriptionHint?.trim();
+  if (partyDesc == null || partyDesc.isEmpty) {
+    final pm = RegExp(
+      r'cho\s+\*\*(\d+\s+[^*\n]{2,24})\*\*',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    partyDesc = pm?.group(1)?.trim();
+  }
+
+  String? verifiedTotalVi;
+  final totMatch = RegExp(
+    r'Tổng\s+chi\s+phí\s+vé\s+đã\s+xác\s+minh[^:]*:\*?\*?\s*\*\*(\d[\d.]*đ)\*\*',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (totMatch != null) {
+    verifiedTotalVi = totMatch.group(1)?.trim();
+  }
+
+  String? footerSourcesLine;
+  for (final rawLine in trimmed.split('\n')) {
+    final l = rawLine.trim();
+    if (RegExp(r'^[\*\-]\s*\*\*Nguồn\s+đối\s+chiếu', caseSensitive: false)
+        .hasMatch(l)) {
+      final cleaned = cleanWandyCustomerProse(l)
+          .replaceFirst(RegExp(r'^[\*\-]\s*'), '')
+          .replaceAll('**', '')
+          .replaceFirst(
+            RegExp(r'^Nguồn\s+đối\s+chiếu(?:\s+đã\s+xác\s+minh)?:\s*', caseSensitive: false),
+            '',
+          )
+          .trim();
+      // Deduplicate identical consecutive named links (e.g. two OpenStreetMap links)
+      final linkMatches =
+          RegExp(r'\[([^\]]+)\]\((https?://[^\s\)]+)\)').allMatches(cleaned).toList();
+      if (linkMatches.isNotEmpty) {
+        final seenLabels = <String>{};
+        final dedupLinks = <String>[];
+        for (final lm in linkMatches) {
+          final lbl = lm.group(1)!.trim();
+          final url = lm.group(2)!.trim();
+          if (seenLabels.add(lbl.toLowerCase())) {
+            dedupLinks.add('[$lbl]($url)');
+          }
+        }
+        final dateMatch = RegExp(
+          r'((?:Kiểm\s+tra|Ngày\s+kiểm)[^.\n]*)',
+          caseSensitive: false,
+        ).firstMatch(cleaned);
+        final dateSuffix =
+            dateMatch != null ? ' · ${dateMatch.group(1)!.trim()}' : '';
+        footerSourcesLine = 'Nguồn kiểm chứng: ${dedupLinks.join(' · ')}$dateSuffix';
+      }
+    }
+  }
+
+  final stops = <ParsedWandyStop>[];
+  for (var i = 0; i < matches.length; i++) {
+    final m = matches[i];
+    final idx = int.tryParse(m.group(1) ?? '') ?? (i + 1);
+    final timeRange = m.group(2)?.trim();
+    final placeName = (m.group(3) ?? '').replaceAll('**', '').trim();
+    final address = m.group(4)?.replaceAll('**', '').trim();
+
+    final bodyStart = m.end;
+    final bodyEnd = (i + 1 < matches.length)
+        ? matches[i + 1].start
+        : trimmed.length;
+    final rawSection = trimmed.substring(bodyStart, bodyEnd);
+
+    String? hoursVal;
+    String? costVal;
+    for (final rawLine in rawSection.split('\n')) {
+      final l = rawLine.trim();
+      if (l.isEmpty) continue;
+      // Stop reading stop-body once we hit global summary bullets (`* **Tổng...`, `* **Nguồn...`, `Bạn bấm...`)
+      if (RegExp(
+        r'^(?:[\*\-]\s*\*\*(?:Tổng|Nguồn)|Bạn\s+bấm\b)',
+        caseSensitive: false,
+      ).hasMatch(l)) {
+        break;
+      }
+      final hm = RegExp(
+        r'^[\*\-]\s*\*\*Giờ\s+mở\s+cửa:\*\*\s*(.+)$',
+        caseSensitive: false,
+      ).firstMatch(l);
+      if (hm != null) {
+        hoursVal = cleanWandyCustomerProse(hm.group(1)!.trim())
+            .replaceAll('**', '')
+            .trim();
+        continue;
+      }
+      final cm = RegExp(
+        r'^[\*\-]\s*\*\*(?:Chi\s+phí\s*/\s*Vé|Giá\s+vé|Chi\s+phí):\*\*\s*(.+)$',
+        caseSensitive: false,
+      ).firstMatch(l);
+      if (cm != null) {
+        costVal = cleanWandyCustomerProse(cm.group(1)!.trim())
+            .replaceAll('**', '')
+            .trim();
+        continue;
+      }
+    }
+
+    final foldedCost = _foldViForMatch(costVal ?? '');
+    final isUnverified = costVal == null ||
+        foldedCost.contains('chua co gia') ||
+        foldedCost.contains('chua biet gia') ||
+        foldedCost.contains('chua duoc xac minh') ||
+        foldedCost.contains('chua xac minh');
+
+    String? verifiedAmount;
+    if (!isUnverified && costVal != null) {
+      if (foldedCost.contains('da gom trong ve tuyen')) {
+        verifiedAmount = '0đ (đã gồm trong vé tuyến)';
+      } else {
+        final am = RegExp(r'(\d[\d.]*đ)').firstMatch(costVal);
+        verifiedAmount = am?.group(1) ?? costVal;
+      }
+    }
+
+    stops.add(
+      ParsedWandyStop(
+        orderIndex: idx,
+        suggestedTimeRange: timeRange,
+        placeName: placeName,
+        address: address,
+        openingHoursLine: hoursVal,
+        costLine: costVal,
+        verifiedAmountVi: verifiedAmount,
+        isCostUnverified: isUnverified,
+      ),
+    );
+  }
+
+  if (stops.length < 2) return null;
+  return ParsedWandyMultiPoiCard(
+    stops: stops,
+    partyDescription: partyDesc,
+    verifiedTotalVi: verifiedTotalVi,
+    footerSourcesLine: footerSourcesLine,
+  );
 }
 
 /// Ensures hours (`giờ`), price (`giá`), and photo (`ảnh`) answers or explicit
@@ -465,6 +908,12 @@ String reorderWandyReplyAnswerFirst(
 }) {
   final trimmed = rawReply.trim();
   if (trimmed.isEmpty) return trimmed;
+
+  // Multi-POI schedule or multi-POI fact reply: keep each place's facts under its own heading (Mục 11 & 12)
+  final multiPoi = parseWandyMultiPoiReply(trimmed);
+  if (multiPoi != null) {
+    return multiPoi.fullTitledFactsMarkdown;
+  }
 
   // Preserve side-by-side numbered blocks on comparison & multi-branch disambiguation replies
   final isMultiEntityComparisonOrDisambig = trimmed.contains(
@@ -478,10 +927,7 @@ String reorderWandyReplyAnswerFirst(
           RegExp(r'(?:^|\n)\s*2\.\s*\*\*[^*\n]+\*\*\s*[—\-–]')
               .hasMatch(trimmed));
   if (isMultiEntityComparisonOrDisambig) {
-    return trimmed
-        .split('\n')
-        .map(_convertInlineUrlParensToMarkdown)
-        .join('\n');
+    return cleanWandyCustomerProse(trimmed);
   }
 
   final promptFolded = _foldViForMatch(userPrompt ?? '');
@@ -743,7 +1189,7 @@ String reorderWandyReplyAnswerFirst(
     ordered.add('* **Nguồn đối chiếu:** $srcPart$datePart');
   }
 
-  return ordered.join('\n');
+  return cleanWandyCustomerProse(ordered.join('\n'));
 }
 
 enum MessageRole { user, assistant }
@@ -777,6 +1223,7 @@ class WandyPlanningContext {
   final List<String> interests;
   final String? placeId;
   final String? placeName;
+  final List<String> recommendedPlaceIds;
   final String? sessionLabelVi;
   final String? timeWindowStatus;
 
@@ -790,6 +1237,7 @@ class WandyPlanningContext {
     this.interests = const [],
     this.placeId,
     this.placeName,
+    this.recommendedPlaceIds = const [],
     this.sessionLabelVi,
     this.timeWindowStatus,
   });
@@ -798,6 +1246,7 @@ class WandyPlanningContext {
       rawPrompt.trim().isNotEmpty ||
       (placeId != null && placeId!.trim().isNotEmpty) ||
       (placeName != null && placeName!.trim().isNotEmpty) ||
+      recommendedPlaceIds.isNotEmpty ||
       partySize != null ||
       (partyDescription != null && partyDescription!.trim().isNotEmpty) ||
       (timeWindowStart != null && timeWindowStart!.trim().isNotEmpty) ||
@@ -815,6 +1264,8 @@ class WandyPlanningContext {
     List<String>? interests,
     String? placeId,
     String? placeName,
+    bool clearPlace = false,
+    List<String>? recommendedPlaceIds,
     String? sessionLabelVi,
     String? timeWindowStatus,
   }) {
@@ -826,8 +1277,9 @@ class WandyPlanningContext {
       timeWindowEnd: timeWindowEnd ?? this.timeWindowEnd,
       totalBudget: totalBudget ?? this.totalBudget,
       interests: interests ?? this.interests,
-      placeId: placeId ?? this.placeId,
-      placeName: placeName ?? this.placeName,
+      placeId: clearPlace ? null : (placeId ?? this.placeId),
+      placeName: clearPlace ? null : (placeName ?? this.placeName),
+      recommendedPlaceIds: recommendedPlaceIds ?? this.recommendedPlaceIds,
       sessionLabelVi: sessionLabelVi ?? this.sessionLabelVi,
       timeWindowStatus: timeWindowStatus ?? this.timeWindowStatus,
     );
@@ -860,6 +1312,10 @@ class WandyPlanningContext {
     String fallbackPrompt = '',
   }) {
     final rawInterests = json['interests'] as List<dynamic>? ?? const [];
+    final rawRecommendedIds =
+        (json['recommended_place_ids'] as List<dynamic>?) ??
+            (json['recommendedPlaceIds'] as List<dynamic>?) ??
+            const [];
     final rawPid =
         ((json['place_id'] as String?) ?? (json['placeId'] as String?))?.trim();
     final rawPname =
@@ -898,6 +1354,10 @@ class WandyPlanningContext {
       interests: rawInterests.map((e) => e.toString()).toList(),
       placeId: (rawPid != null && rawPid.isNotEmpty) ? rawPid : null,
       placeName: (rawPname != null && rawPname.isNotEmpty) ? rawPname : null,
+      recommendedPlaceIds: rawRecommendedIds
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList(),
       sessionLabelVi: resolvedSessionLabel,
       timeWindowStatus: ((json['time_window_status'] as String?) ??
               (json['timeWindowStatus'] as String?))
