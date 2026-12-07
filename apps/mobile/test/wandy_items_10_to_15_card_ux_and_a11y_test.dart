@@ -1,4 +1,3 @@
-import 'dart:ui' show FakeViewPadding;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -461,8 +460,7 @@ void main() {
           });
         }
 
-        final rootSem =
-            tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!;
+        final rootSem = tester.getSemantics(find.byType(MaterialApp));
         collectSemantics(rootSem);
         final joinedOrder = semanticsLabels.join(' || ');
         final placePos = joinedOrder.indexOf('Bảo tàng Đà Nẵng');

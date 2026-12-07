@@ -867,7 +867,7 @@ ParsedWandyMultiPoiCard? parseWandyMultiPoiReply(
         foldedCost.contains('chua xac minh');
 
     String? verifiedAmount;
-    if (!isUnverified && costVal != null) {
+    if (!isUnverified) {
       if (foldedCost.contains('da gom trong ve tuyen')) {
         verifiedAmount = '0đ (đã gồm trong vé tuyến)';
       } else {
