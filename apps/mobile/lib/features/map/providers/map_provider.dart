@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../core/network/api_client.dart';
+import '../../location/domain/geo_distance.dart';
 import '../data/destination_model.dart';
 import '../data/offline_map_models.dart';
 import '../data/offline_tile_downloader.dart';
@@ -43,6 +44,35 @@ const mapCategories = [
 
 // ── Radius options (km) ──
 const radiusOptions = [1.0, 5.0, 10.0, 25.0];
+
+/// Live startup timing snapshot for `MapScreen` (first tile visible vs pins tappable).
+class MapTimingMetrics {
+  final int? firstTileVisibleMs;
+  final int? pinsTappableMs;
+  final int tappablePinCount;
+
+  const MapTimingMetrics({
+    this.firstTileVisibleMs,
+    this.pinsTappableMs,
+    this.tappablePinCount = 0,
+  });
+
+  MapTimingMetrics copyWith({
+    int? firstTileVisibleMs,
+    int? pinsTappableMs,
+    int? tappablePinCount,
+  }) {
+    return MapTimingMetrics(
+      firstTileVisibleMs: firstTileVisibleMs ?? this.firstTileVisibleMs,
+      pinsTappableMs: pinsTappableMs ?? this.pinsTappableMs,
+      tappablePinCount: tappablePinCount ?? this.tappablePinCount,
+    );
+  }
+}
+
+final mapTimingProvider = StateProvider<MapTimingMetrics>(
+  (ref) => const MapTimingMetrics(),
+);
 
 // ── Map State ──
 enum MapLoadingStatus { initial, loading, loaded, empty, error }
@@ -421,11 +451,35 @@ class MapNotifier extends StateNotifier<MapState> {
       );
       if (_stale(token)) return;
 
-      final filtered = _applyClientFilters(places);
+      final seenIds = <String>{};
+      final verifiedWithinRadius = <PlaceModel>[];
+      for (final p in _applyClientFilters(places)) {
+        if (!seenIds.add(p.id)) continue;
+        final distKm =
+            distanceFromUserKm(c, p.latitude, p.longitude) ?? p.distanceKm;
+        if (distKm != null && distKm <= r + 0.05) {
+          verifiedWithinRadius.add(p.copyWith(distanceKm: distKm));
+        }
+      }
+      verifiedWithinRadius.sort((a, b) {
+        final cmp = (a.distanceKm ?? double.infinity)
+            .compareTo(b.distanceKm ?? double.infinity);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+
+      final preservedSelected = state.selectedPlace != null &&
+              verifiedWithinRadius.any((p) => p.id == state.selectedPlace!.id)
+          ? verifiedWithinRadius
+              .firstWhere((p) => p.id == state.selectedPlace!.id)
+          : null;
 
       state = state.copyWith(
-        status: filtered.isEmpty ? MapLoadingStatus.empty : MapLoadingStatus.loaded,
-        places: filtered,
+        status: verifiedWithinRadius.isEmpty
+            ? MapLoadingStatus.empty
+            : MapLoadingStatus.loaded,
+        places: verifiedWithinRadius,
+        selectedPlace: preservedSelected,
+        clearSelectedPlace: preservedSelected == null,
       );
     } catch (e) {
       if (_stale(token)) return;
@@ -572,13 +626,226 @@ class MapNotifier extends StateNotifier<MapState> {
     }
   }
 
+  /// Synchronizes Map directly from Explore's "Gần bạn" section, keeping the
+  /// exact user coordinates, active category filter, and already-loaded places.
+  Future<void> syncFromExploreNearby({
+    required LatLng center,
+    double radiusKm = 10.0,
+    String? category,
+    List<PlaceModel> preloadedPlaces = const [],
+    PlaceModel? selectedPlace,
+  }) async {
+    final normalizedCategory =
+        (category == null || category == 'all' || category.trim().isEmpty)
+            ? null
+            : category.trim();
+    state = state.copyWith(
+      useLocation: true,
+      mode: MapMode.nearby,
+      center: center,
+      radiusKm: radiusKm,
+      selectedCategory: normalizedCategory,
+      clearCategory: normalizedCategory == null,
+      clearActiveDestination: true,
+      clearSearch: true,
+      clearError: true,
+      selectedPlace: selectedPlace,
+      clearSelectedPlace: selectedPlace == null,
+    );
+    final warm = _applyClientFilters(preloadedPlaces);
+    if (warm.isNotEmpty) {
+      state = state.copyWith(
+        status: MapLoadingStatus.loaded,
+        places: warm,
+      );
+    }
+    _emitCamera(center, 14.5);
+    await loadNearby(center: center, radiusKm: radiusKm);
+    if (selectedPlace != null && mounted) {
+      final match = state.places.where((p) => p.id == selectedPlace.id);
+      if (match.isNotEmpty) {
+        state = state.copyWith(selectedPlace: match.first);
+      }
+    }
+  }
+
+  /// Synchronizes Map from Explore's Destination sheet or city fallback,
+  /// preserving destination slug, active category filter, and optional search query.
+  Future<void> syncFromExploreDestination({
+    required String slug,
+    String? category,
+    String? searchQuery,
+    List<PlaceModel> preloadedPlaces = const [],
+    PlaceModel? selectedPlace,
+  }) async {
+    final normalizedCategory =
+        (category == null || category == 'all' || category.trim().isEmpty)
+            ? null
+            : category.trim();
+    final trimmedSearch = searchQuery?.trim() ?? '';
+    state = state.copyWith(
+      selectedCategory: normalizedCategory,
+      clearCategory: normalizedCategory == null,
+      selectedPlace: selectedPlace,
+      clearSelectedPlace: selectedPlace == null,
+    );
+
+    final isSupported = supportedDestinations.any((d) => d.slug == slug);
+    if (!isSupported) {
+      final fallbackQuery =
+          trimmedSearch.isNotEmpty ? trimmedSearch : slug.replaceAll('-', ' ');
+      return syncFromExploreSearch(
+        query: fallbackQuery,
+        category: normalizedCategory,
+        preloadedPlaces: preloadedPlaces,
+        selectedPlace: selectedPlace,
+      );
+    }
+
+    if (trimmedSearch.isEmpty) {
+      final warm = _applyClientFilters(preloadedPlaces);
+      if (warm.isNotEmpty) {
+        state = state.copyWith(
+          status: MapLoadingStatus.loaded,
+          mode: MapMode.destination,
+          activeDestinationSlug: slug,
+          lastBrowseSlug: slug,
+          places: warm,
+          clearSearch: true,
+          clearError: true,
+        );
+      }
+      await selectDestination(slug, recenter: true);
+      if (selectedPlace != null && mounted) {
+        final match = state.places.where((p) => p.id == selectedPlace.id);
+        if (match.isNotEmpty) {
+          state = state.copyWith(selectedPlace: match.first);
+        }
+      }
+      return;
+    }
+
+    // Destination + active search query: filter within this destination AND keep both!
+    final token = ++_seq;
+    final warm = _applyClientFilters(preloadedPlaces);
+    state = state.copyWith(
+      status: warm.isNotEmpty ? MapLoadingStatus.loaded : MapLoadingStatus.loading,
+      mode: MapMode.destination,
+      activeDestinationSlug: slug,
+      lastBrowseSlug: slug,
+      searchQuery: trimmedSearch,
+      places: warm,
+      clearError: true,
+      selectedPlace: selectedPlace,
+      clearSelectedPlace: selectedPlace == null,
+    );
+    try {
+      var dests = state.destinations;
+      if (dests.length < supportedDestinations.length) {
+        final all = await _repo.getDestinations();
+        if (_stale(token)) return;
+        dests = resolveSupportedDestinations(all);
+        state = state.copyWith(destinations: dests);
+      }
+      final dest = dests[slug];
+      if (dest == null) {
+        await syncFromExploreSearch(
+          query: trimmedSearch,
+          category: normalizedCategory,
+          preloadedPlaces: preloadedPlaces,
+          selectedPlace: selectedPlace,
+        );
+        return;
+      }
+      final fetched = await _repo.getPlaces(
+        destinationId: dest.id,
+        search: trimmedSearch,
+        category: normalizedCategory,
+        limit: placesMaxPageSize,
+        verifiedOnly: true,
+      );
+      if (_stale(token)) return;
+      final withCoords = _applyClientFilters(fetched);
+      state = state.copyWith(
+        status: withCoords.isEmpty
+            ? MapLoadingStatus.empty
+            : MapLoadingStatus.loaded,
+        places: withCoords,
+        isOfflineMode: false,
+      );
+      if (withCoords.length == 1) {
+        final only = withCoords.single;
+        state = state.copyWith(selectedPlace: selectedPlace ?? only);
+        _emitCamera(LatLng(only.latitude!, only.longitude!), singleResultZoom);
+      } else if (withCoords.length > 1) {
+        final pts =
+            withCoords.map((p) => LatLng(p.latitude!, p.longitude!)).toList();
+        _emitCamera(dest.center, destinationZoom, fitPoints: pts);
+      } else {
+        _emitCamera(dest.center, destinationZoom);
+      }
+    } catch (_) {
+      if (_stale(token)) return;
+      if (warm.isEmpty) {
+        state = state.copyWith(
+          status: MapLoadingStatus.error,
+          errorMessage: 'Không thể tải địa điểm đã lọc. Vui lòng thử lại.',
+        );
+      }
+    }
+  }
+
+  /// Synchronizes Map from Explore's Search sheet, keeping query, category, and results.
+  Future<void> syncFromExploreSearch({
+    required String query,
+    String? category,
+    List<PlaceModel> preloadedPlaces = const [],
+    PlaceModel? selectedPlace,
+  }) async {
+    final normalizedCategory =
+        (category == null || category == 'all' || category.trim().isEmpty)
+            ? null
+            : category.trim();
+    final q = query.trim();
+    state = state.copyWith(
+      selectedCategory: normalizedCategory,
+      clearCategory: normalizedCategory == null,
+    );
+    if (q.isEmpty) {
+      return ensureInitialized();
+    }
+    if (preloadedPlaces.isNotEmpty) {
+      final warm = _applyClientFilters(preloadedPlaces);
+      if (warm.isNotEmpty) {
+        state = state.copyWith(
+          mode: MapMode.search,
+          searchQuery: q,
+          clearActiveDestination: true,
+          clearError: true,
+        );
+        _applySearchResults(warm);
+        if (selectedPlace != null) {
+          state = state.copyWith(selectedPlace: selectedPlace);
+        }
+        return;
+      }
+    }
+    await searchPlaces(q);
+    if (selectedPlace != null && mounted) {
+      state = state.copyWith(selectedPlace: selectedPlace);
+    }
+  }
+
   /// Filter by category (re-queries the current mode; never keeps stale rows).
   void setCategory(String? category) {
     if (category == 'all') category = null;
+    final keepSelected = state.selectedPlace != null &&
+        (category == null ||
+            _matchesCategory(state.selectedPlace!.categoryName, category));
     state = state.copyWith(
       selectedCategory: category,
       clearCategory: category == null,
-      clearSelectedPlace: true,
+      clearSelectedPlace: !keepSelected,
     );
 
     switch (state.mode) {

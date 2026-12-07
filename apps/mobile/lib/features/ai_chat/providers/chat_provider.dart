@@ -199,6 +199,7 @@ class ChatState {
   final ChatStatus status;
   final String? errorMessage;
   final WandyErrorKind? errorKind;
+  final String? lastErrorRequestId;
   final int? retryAfterSeconds;
   final String? sessionId;
   final String? lastFailedMessage;
@@ -223,6 +224,7 @@ class ChatState {
     this.status = ChatStatus.initial,
     this.errorMessage,
     this.errorKind,
+    this.lastErrorRequestId,
     this.retryAfterSeconds,
     this.sessionId,
     this.lastFailedMessage,
@@ -274,6 +276,7 @@ class ChatState {
     ChatStatus? status,
     String? errorMessage,
     WandyErrorKind? errorKind,
+    String? lastErrorRequestId,
     int? retryAfterSeconds,
     String? sessionId,
     String? lastFailedMessage,
@@ -303,6 +306,9 @@ class ChatState {
       status: status ?? this.status,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       errorKind: clearError ? null : (errorKind ?? this.errorKind),
+      lastErrorRequestId: clearError
+          ? null
+          : (lastErrorRequestId ?? this.lastErrorRequestId),
       retryAfterSeconds: clearError
           ? null
           : (retryAfterSeconds ?? this.retryAfterSeconds),
@@ -1648,6 +1654,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
             lastTapToAckMs: ackMs,
             lastTapToServerMs: serverErrorMs,
             lastTapToErrorRenderMs: paintedErrMs,
+            lastErrorRequestId: mapped.details.requestId,
           );
         }
         _recordTurnTiming(

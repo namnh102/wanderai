@@ -41,10 +41,14 @@ class AppSectionHeader extends StatelessWidget {
                   ),
                   if (countLabel != null) ...[
                     const SizedBox(width: AppSpacing.sm),
-                    Text(
-                      countLabel!,
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.textSecondary,
+                    Flexible(
+                      child: Text(
+                        countLabel!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ),
                   ],

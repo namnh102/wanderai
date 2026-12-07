@@ -20,6 +20,49 @@ class PlaceReviewsPage {
 }
 
 /// Repository for verified traveler reviews (`GET /reviews`, `GET /reviews/my`, `POST /reviews`, `DELETE /reviews/:id`).
+class MyPlaceReviewItem {
+  final String id;
+  final String placeId;
+  final String placeName;
+  final String? placeCoverImage;
+  final double rating;
+  final String content;
+  final bool trusted;
+  final DateTime? createdAt;
+
+  const MyPlaceReviewItem({
+    required this.id,
+    required this.placeId,
+    required this.placeName,
+    this.placeCoverImage,
+    required this.rating,
+    required this.content,
+    this.trusted = true,
+    this.createdAt,
+  });
+
+  factory MyPlaceReviewItem.fromJson(Map<String, dynamic> json) {
+    final place = json['place'] as Map?;
+    final rawPlaceId =
+        (json['placeId'] as String?) ?? (place?['id'] as String?) ?? '';
+    final rawPlaceName = (place?['name'] as String?)?.trim();
+    return MyPlaceReviewItem(
+      id: json['id'] as String? ?? '',
+      placeId: rawPlaceId,
+      placeName: (rawPlaceName != null && rawPlaceName.isNotEmpty)
+          ? rawPlaceName
+          : 'Địa điểm đã đánh giá',
+      placeCoverImage: place?['coverImage'] as String?,
+      rating: (json['rating'] as num?)?.toDouble() ?? 0.0,
+      content: (json['content'] as String? ?? '').trim(),
+      trusted: json['trusted'] as bool? ?? true,
+      createdAt: json['createdAt'] is String
+          ? DateTime.tryParse(json['createdAt'] as String)
+          : null,
+    );
+  }
+}
+
 class ReviewRepository {
   final Dio _dio;
 
@@ -109,6 +152,26 @@ class ReviewRepository {
       return model;
     }
     return null;
+  }
+
+  Future<List<MyPlaceReviewItem>> getMyReviews({
+    int page = 1,
+    int limit = 20,
+  }) async {
+    final response = await _dio.get('/reviews/my', queryParameters: {
+      'page': page,
+      'limit': limit,
+    });
+    final data = response.data;
+    final inner = data is Map ? (data['data'] ?? data) : data;
+    final rawItems = inner is Map
+        ? (inner['items'] as List? ?? const [])
+        : (inner is List ? inner : const []);
+    return rawItems
+        .whereType<Map>()
+        .map((m) => MyPlaceReviewItem.fromJson(Map<String, dynamic>.from(m)))
+        .where((r) => r.id.isNotEmpty)
+        .toList();
   }
 
   Future<PlaceReviewModel> createReview({

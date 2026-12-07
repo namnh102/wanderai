@@ -169,6 +169,89 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> {
                 const SizedBox(height: AppSpacing.md),
               ],
 
+              // Group 1: Directly drives Explore Recommendations
+              Container(
+                key: const Key('preferences_active_recommendation_group'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryContainer.withValues(alpha: 0.35),
+                  borderRadius: AppRadius.cardRadius,
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.recommend_outlined,
+                          size: 18,
+                          color: AppColors.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Áp dụng ngay cho Gợi ý khám phá',
+                            style: AppTypography.label.copyWith(
+                              color: AppColors.primaryDeep,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    _buildSectionTitle(
+                      context,
+                      'Sở thích du lịch',
+                      Icons.favorite_border,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Thay đổi mục này sẽ cập nhật ngay danh sách “Gợi ý cho bạn” trên Khám phá.',
+                      style: AppTypography.caption,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    _buildInterestsSelector(
+                      state.formPreferences.interests,
+                      notifier,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // Group 2: Stored for Trip Planning & Wandy AI (not claimed as Explore ranking filter)
+              Row(
+                children: [
+                  const Icon(
+                    Icons.luggage_outlined,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Lưu cho lập lịch chuyến đi & Wandy AI',
+                      key: const Key('preferences_trip_profile_group_header'),
+                      style: AppTypography.label.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Các mục bên dưới giúp Wandy AI và trình tạo chuyến đi tham khảo; Gợi ý khám phá không gắn nhãn “phù hợp ngân sách” khi địa điểm chưa có căn cứ giá xác minh.',
+                style: AppTypography.caption,
+              ),
+              const SizedBox(height: AppSpacing.md),
+
               // 1. Travel Style
               _buildSectionTitle(context, 'Phong cách du lịch', Icons.explore_outlined),
               const SizedBox(height: AppSpacing.xs),
@@ -185,12 +268,6 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> {
               _buildSectionTitle(context, 'Quy mô nhóm ưu tiên', Icons.groups_outlined),
               const SizedBox(height: AppSpacing.xs),
               _buildGroupSizeSelector(state.formPreferences.preferredGroup, notifier),
-              const SizedBox(height: AppSpacing.lg),
-
-              // 4. Canonical Interests
-              _buildSectionTitle(context, 'Sở thích du lịch', Icons.favorite_border),
-              const SizedBox(height: AppSpacing.xs),
-              _buildInterestsSelector(state.formPreferences.interests, notifier),
               const SizedBox(height: AppSpacing.lg),
 
               // 5. Avoidances

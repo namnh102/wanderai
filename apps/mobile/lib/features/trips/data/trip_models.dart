@@ -750,6 +750,7 @@ class AiPlanItemModel {
   final String? costBadgeVi;
   final bool isVerifiedFree;
   final bool costSourceVerified;
+  final String? verifiedSourceUrl;
   final String? transportMode;
   final String openingHoursStatus;
   final List<ItineraryScheduleViolationModel> violations;
@@ -767,6 +768,7 @@ class AiPlanItemModel {
     this.costBadgeVi,
     this.isVerifiedFree = false,
     this.costSourceVerified = false,
+    this.verifiedSourceUrl,
     this.transportMode,
     this.openingHoursStatus = 'UNKNOWN',
     this.violations = const [],
@@ -794,6 +796,8 @@ class AiPlanItemModel {
       costBadgeVi: json['costBadgeVi'] as String?,
       isVerifiedFree: json['isVerifiedFree'] as bool? ?? false,
       costSourceVerified: json['costSourceVerified'] as bool? ?? false,
+      verifiedSourceUrl: (json['verifiedSourceUrl'] as String?) ??
+          (json['verified_source_url'] as String?),
       transportMode: json['transportMode'] as String?,
       openingHoursStatus: json['openingHoursStatus'] as String? ?? 'UNKNOWN',
       violations: rawViolations

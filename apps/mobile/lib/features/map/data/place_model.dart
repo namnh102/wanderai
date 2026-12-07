@@ -1,3 +1,5 @@
+import '../../../core/utils/osm_opening_hours_vi.dart';
+
 /// Place model for map display — reuses backend Place schema fields.
 class PlaceModel {
   final String id;
@@ -203,7 +205,7 @@ class PlaceModel {
     if (!hasVerifiedPhoto) return null;
     final meta = enrichmentMeta;
     if (meta == null) return null;
-    final artist = meta.firstImageArtist?.trim();
+    final artist = cleanAttributionAuthorName(meta.firstImageArtist);
     final license = meta.firstImageLicense?.trim();
     if ((artist == null || artist.isEmpty) &&
         (license == null || license.isEmpty)) {

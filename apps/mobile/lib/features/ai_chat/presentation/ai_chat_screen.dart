@@ -274,6 +274,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final FocusNode _focusNode = FocusNode();
   final Map<String, GlobalKey> _assistantBubbleKeys = <String, GlobalKey>{};
   final Set<String> _expandedLongPlanMessages = <String>{};
+  bool _showErrorSupportDetail = false;
 
   static String _buildCompactPlanLeadContent(String fullText) {
     final lines = fullText
@@ -2911,6 +2912,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   Widget _buildErrorBanner(ChatState chatState, ColorScheme cs) {
     final isSessionExpired =
         chatState.errorKind == WandyErrorKind.sessionExpired;
+    final reqId = chatState.lastErrorRequestId;
     return Container(
       key: const Key('ai_chat_error_banner'),
       margin: const EdgeInsets.symmetric(
@@ -2925,64 +2927,103 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         color: AppColors.errorContainer,
         borderRadius: AppRadius.smRadius,
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_outline, size: 18, color: AppColors.error),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              chatState.errorMessage ?? 'Chưa thể gửi câu hỏi lúc này.',
-              key: const Key('ai_chat_error_text'),
-              style: AppTypography.bodyS.copyWith(color: AppColors.error),
-            ),
+          Row(
+            children: [
+              const Icon(Icons.error_outline, size: 18, color: AppColors.error),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  chatState.errorMessage ??
+                      'Chưa gửi được câu hỏi. Bấm “Thử lại” để gửi lại.',
+                  key: const Key('ai_chat_error_text'),
+                  style: AppTypography.bodyS.copyWith(color: AppColors.error),
+                ),
+              ),
+              if (isSessionExpired)
+                TextButton(
+                  key: const Key('ai_chat_relogin_button'),
+                  onPressed: () {
+                    GoRouter.maybeOf(context)?.go('/login');
+                  },
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Đăng nhập lại',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.error,
+                    ),
+                  ),
+                )
+              else if (chatState.lastFailedMessage != null &&
+                  chatState.lastFailedMessage!.isNotEmpty)
+                TextButton(
+                  key: const Key('ai_chat_retry_button'),
+                  onPressed: chatState.isLoading
+                      ? null
+                      : () {
+                          final isKbOpen =
+                              MediaQuery.viewInsetsOf(context).bottom > 0;
+                          ref
+                              .read(chatProvider.notifier)
+                              .retryLastMessage(isKeyboardOpen: isKbOpen);
+                        },
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Thử lại',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.error,
+                    ),
+                  ),
+                ),
+            ],
           ),
-          if (isSessionExpired)
-            TextButton(
-              key: const Key('ai_chat_relogin_button'),
-              onPressed: () {
-                GoRouter.maybeOf(context)?.go('/login');
-              },
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          if (reqId != null && reqId.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            InkWell(
+              key: const Key('ai_chat_error_support_toggle'),
+              onTap: () => setState(
+                () => _showErrorSupportDetail = !_showErrorSupportDetail,
               ),
-              child: const Text(
-                'Đăng nhập lại',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.error,
-                ),
-              ),
-            )
-          else if (chatState.lastFailedMessage != null &&
-              chatState.lastFailedMessage!.isNotEmpty)
-            TextButton(
-              key: const Key('ai_chat_retry_button'),
-              onPressed: chatState.isLoading
-                  ? null
-                  : () {
-                      final isKbOpen =
-                          MediaQuery.viewInsetsOf(context).bottom > 0;
-                      ref
-                          .read(chatProvider.notifier)
-                          .retryLastMessage(isKeyboardOpen: isKbOpen);
-                    },
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: const Text(
-                'Thử lại',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.error,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(
+                  _showErrorSupportDetail
+                      ? 'Ẩn chi tiết hỗ trợ ▲'
+                      : 'Chi tiết hỗ trợ ▼',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                  ),
                 ),
               ),
             ),
+            if (_showErrorSupportDetail)
+              SelectableText(
+                'Mã hỗ trợ: $reqId',
+                key: const Key('ai_chat_error_request_id'),
+                style: AppTypography.caption.copyWith(
+                  fontFamily: 'monospace',
+                  color: AppColors.error,
+                  fontSize: 11,
+                ),
+              ),
+          ],
         ],
       ),
     );

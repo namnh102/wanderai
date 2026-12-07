@@ -8,11 +8,13 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_chip.dart';
 import '../../../../core/widgets/app_empty_state.dart';
 import '../../../../core/widgets/app_error_state.dart';
 import '../../../../core/widgets/app_loading.dart';
 import '../../../../core/widgets/app_search_bar.dart';
 import '../../../../core/widgets/responsive_wrapper.dart';
+import '../../../location/domain/geo_distance.dart';
 import '../../../location/providers/user_location_provider.dart';
 import '../../../map/data/destination_model.dart';
 import '../../../map/data/place_model.dart';
@@ -58,9 +60,19 @@ class _DestinationPlacesSheetState
   bool _hasMore = false;
   bool _loadingMore = false;
   String _activeSearch = '';
+  String? _selectedCategory;
   bool _loading = true;
   String? _error;
   List<PlaceModel> _places = const [];
+
+  static const List<(String?, String)> _sheetCategories = [
+    (null, 'Tất cả'),
+    ('restaurant', 'Nhà hàng'),
+    ('cafe', 'Cà phê'),
+    ('attraction', 'Tham quan'),
+    ('culture', 'Văn hóa'),
+    ('beach', 'Biển'),
+  ];
 
   @override
   void initState() {
@@ -119,13 +131,15 @@ class _DestinationPlacesSheetState
       final items = await repo.getPlaces(
         page: 1,
         destinationId: widget.destination.id,
+        category: _selectedCategory,
         search: query.isEmpty ? null : query,
         verifiedOnly: true,
         limit: _pageSize,
       );
       if (!mounted || seq != _loadSeq) return;
+      final sorted = _sortLocalPlacesIfNearby(items);
       setState(() {
-        _places = items;
+        _places = sorted;
         _hasMore = items.length >= _pageSize;
         _loading = false;
       });
@@ -149,6 +163,7 @@ class _DestinationPlacesSheetState
       final items = await repo.getPlaces(
         page: nextPage,
         destinationId: widget.destination.id,
+        category: _selectedCategory,
         search: _activeSearch.isEmpty ? null : _activeSearch,
         verifiedOnly: true,
         limit: _pageSize,
@@ -159,7 +174,7 @@ class _DestinationPlacesSheetState
           items.where((p) => !existingIds.contains(p.id)).toList();
       setState(() {
         _page = nextPage;
-        _places = [..._places, ...appended];
+        _places = _sortLocalPlacesIfNearby([..._places, ...appended]);
         _hasMore = items.length >= _pageSize && appended.isNotEmpty;
         _loadingMore = false;
       });
@@ -169,6 +184,26 @@ class _DestinationPlacesSheetState
     }
   }
 
+  List<PlaceModel> _sortLocalPlacesIfNearby(List<PlaceModel> input) {
+    final userPos = ref.read(userLocationProvider).position;
+    if (userPos == null || input.length < 2) return input;
+    final hasAnyLocal = input.any((p) {
+      final d = distanceFromUserKm(userPos, p.latitude, p.longitude);
+      return d != null && d <= 35.0;
+    });
+    if (!hasAnyLocal) return input;
+    final sorted = List<PlaceModel>.from(input);
+    sorted.sort((a, b) {
+      final da = distanceFromUserKm(userPos, a.latitude, a.longitude) ??
+          double.infinity;
+      final db = distanceFromUserKm(userPos, b.latitude, b.longitude) ??
+          double.infinity;
+      final cmp = da.compareTo(db);
+      return cmp != 0 ? cmp : a.id.compareTo(b.id);
+    });
+    return sorted;
+  }
+
   void _openOnMap(BuildContext context) {
     final notifier = ref.read(mapProvider.notifier);
     final isMapSupported = supportedDestinations.any(
@@ -176,9 +211,20 @@ class _DestinationPlacesSheetState
     );
     Navigator.of(context).pop();
     if (isMapSupported) {
-      notifier.selectDestination(widget.destination.slug);
+      notifier.syncFromExploreDestination(
+        slug: widget.destination.slug,
+        category: _selectedCategory,
+        searchQuery: _activeSearch,
+        preloadedPlaces: _places,
+      );
     } else {
-      notifier.searchPlaces(widget.destination.name);
+      notifier.syncFromExploreSearch(
+        query: _activeSearch.isNotEmpty
+            ? _activeSearch
+            : widget.destination.name,
+        category: _selectedCategory,
+        preloadedPlaces: _places,
+      );
     }
     context.go('/map');
   }
@@ -379,6 +425,37 @@ class _DestinationPlacesSheetState
                   },
                 ),
               ),
+              if (!isKeyboardOpen && !useScrollFallback)
+                SizedBox(
+                  height: 38,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      0,
+                      AppSpacing.md,
+                      AppSpacing.xs,
+                    ),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _sheetCategories.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(width: AppSpacing.xs),
+                    itemBuilder: (_, idx) {
+                      final (catKey, label) = _sheetCategories[idx];
+                      return AppChip(
+                        key: Key(
+                          'dest_sheet_category_${catKey ?? "all"}',
+                        ),
+                        label: label,
+                        isSelected: _selectedCategory == catKey,
+                        onTap: () {
+                          if (_selectedCategory == catKey) return;
+                          setState(() => _selectedCategory = catKey);
+                          _load(search: _activeSearch);
+                        },
+                      );
+                    },
+                  ),
+                ),
               const Divider(height: 1),
               if (useScrollFallback) bodyWidget else Expanded(child: bodyWidget),
               if (!isKeyboardOpen)

@@ -985,16 +985,33 @@ class WandyPlanningContext {
       partySize = sum;
       partyDesc = parts.join(' + ');
     } else {
+      final hasSoloStudent = RegExp(
+        r'\b(sinh\s*viên|sinh\s*vien)\b',
+        caseSensitive: false,
+      ).hasMatch(lower);
+      final hasSoloCue = RegExp(
+        r'\b(một\s*mình|mot\s*minh|1\s*người|1\s*nguoi|một\s*người|mot\s*nguoi|mình\s*là\s*sinh\s*viên|em\s*là\s*sinh\s*viên)\b',
+        caseSensitive: false,
+      ).hasMatch(lower);
       final mGeneric = RegExp(
         r'\b(\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s*(người|khách|bạn)\b',
         caseSensitive: false,
       ).firstMatch(lower);
-      if (mGeneric != null) {
+      if (hasSoloStudent && (hasSoloCue || mGeneric == null)) {
+        partySize = 1;
+        partyDesc = '1 sinh viên';
+      } else if (mGeneric != null) {
         final qStr = mGeneric.group(1)!.toLowerCase();
         partySize = int.tryParse(qStr) ?? wordNums[qStr];
         if (partySize != null) {
-          partyDesc = '$partySize người';
+          partyDesc = hasSoloStudent && partySize == 1
+              ? '1 sinh viên'
+              : '$partySize người';
         }
+      } else if (RegExp(r'\b(một\s*mình|mot\s*minh)\b', caseSensitive: false)
+          .hasMatch(lower)) {
+        partySize = 1;
+        partyDesc = '1 người';
       }
     }
 

@@ -208,7 +208,7 @@ void main() {
       expect(find.text('Đã xác minh'), findsOneWidget);
       expect(find.text('Chưa có đánh giá'), findsWidgets);
       expect(find.text('46 Thanh Niên, Tây Hồ, Hà Nội'), findsOneWidget);
-      expect(find.text('Mo-Su 08:00-17:00'), findsOneWidget);
+      expect(find.text('Hằng ngày: 08:00–17:00'), findsOneWidget);
       expect(find.text('Chưa có thông tin giờ mở cửa.'), findsNothing);
       expect(find.text('https://example.org/tran-quoc'), findsOneWidget);
       expect(find.text('+84 24 1234 5678'), findsOneWidget);

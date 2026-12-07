@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/osm_opening_hours_vi.dart';
 import '../../../core/utils/vietnamese_labels.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_button.dart';
@@ -26,6 +27,7 @@ import '../../auth/providers/auth_provider.dart';
 import '../../location/providers/user_location_provider.dart';
 import '../../notifications/presentation/widgets/notification_bell_button.dart';
 import '../../map/data/place_model.dart';
+import '../../map/providers/map_provider.dart';
 import '../../places/presentation/place_detail_screen.dart';
 import '../data/home_models.dart';
 import '../providers/home_provider.dart';
@@ -102,10 +104,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         isGuest && authStatus != AuthStatus.authenticated;
 
     ref.listen<UserLocationState>(userLocationProvider, (prev, next) {
-      if (next.position != null &&
-          (prev?.position != next.position ||
-              prev?.fix?.timestamp != next.fix?.timestamp ||
-              prev?.fix?.source != next.fix?.source)) {
+      if (next.position == null) {
+        if (prev?.position != null) {
+          ref.read(homeProvider.notifier).clearNearbyForUnavailableLocation();
+        }
+        return;
+      }
+      if (prev?.position != next.position ||
+          prev?.fix?.timestamp != next.fix?.timestamp ||
+          prev?.fix?.source != next.fix?.source) {
         ref.read(homeProvider.notifier).loadNearby(next.position!);
       }
     });
@@ -163,24 +170,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ]
             : [
                 const NotificationBellButton(),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 136),
+                MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.15,
                   child: TextButton.icon(
-                    key: const Key('home_preferences_button'),
-                    onPressed: () => context.push('/profile/preferences'),
+                    key: const Key('home_profile_button'),
+                    onPressed: () => context.push('/profile'),
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.primary,
                       visualDensity: VisualDensity.compact,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                     ),
-                    icon: const Icon(Icons.tune_outlined, size: 17),
+                    icon: const Icon(Icons.person_outline_rounded, size: 18),
                     label: const Text(
-                      'Sở thích du lịch',
+                      'Hồ sơ',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -304,7 +311,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       AppSearchBar(
                         key: const Key('home_search_bar'),
                         readOnly: true,
-                        hintText: 'Tìm địa điểm, món ăn, bảo tàng, cà phê...',
+                        hintText: 'Tìm địa điểm, quán ăn gần đây, bảo tàng...',
                         onTap: () => showHomeSearchSheet(context),
                       ),
                       const SizedBox(height: AppSpacing.md),
@@ -320,6 +327,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       _RecommendationEntryCard(
                         interests: homeState.userInterests,
                         onTap: () => context.push('/recommendations'),
+                        onEatNearby: () => showHomeSearchSheet(
+                          context,
+                          initialQuery: 'Tôi muốn ăn gần đây',
+                        ),
                         onOpenPreferences: showGuestAuthAction
                             ? null
                             : () => context.push('/profile/preferences'),
@@ -477,6 +488,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               final hasRating =
                                   p.rating != null && p.reviewCount > 0;
                               final hasHoursConflict = p.hasDualHoursConflict;
+                              final shortHours = conciseOpeningHoursCardLabelVi(
+                                openingHours: p.openingHours,
+                                provenanceSummary: p.operationalProvenance
+                                    ?.openingHoursSummary,
+                                hasConflict: hasHoursConflict,
+                              );
                               final selectionCue = hasHoursConflict
                                   ? 'Lưu ý 2 mốc giờ'
                                   : (hasRating
@@ -484,22 +501,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           p.rating,
                                           p.reviewCount,
                                         )
-                                      : (!hasPhoto && !p.hasVerifiedPrice
-                                          ? 'Đã xác minh vị trí · Thiếu ảnh & giá'
-                                          : (p.hasVerifiedPrice
-                                              ? 'Đã xác minh vị trí & giá'
-                                              : (p.isVerified
-                                                  ? 'Đã xác minh vị trí'
+                                      : (shortHours ??
+                                          (p.hasVerifiedPrice
+                                              ? 'Có bảng giá chính thức'
+                                              : (hasPhoto
+                                                  ? 'Có ảnh xác minh'
                                                   : 'Xem chi tiết'))));
                               final IconData? cueIcon = hasHoursConflict
                                   ? Icons.schedule_rounded
                                   : (hasRating
                                       ? Icons.star_rounded
-                                      : (p.isVerified
-                                          ? (p.hasVerifiedPrice
+                                      : (shortHours != null
+                                          ? Icons.schedule_rounded
+                                          : (p.hasVerifiedPrice
                                               ? Icons.verified_rounded
-                                              : Icons.where_to_vote_outlined)
-                                          : null));
+                                              : null)));
                               final Color cueIconColor = hasHoursConflict
                                   ? AppColors.warning
                                   : (hasRating
@@ -719,6 +735,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  void _openSyncedDiscoveryOnMap(
+    BuildContext context,
+    HomeState homeState,
+    UserLocationState locationState,
+    List<PlaceModel> currentPlaces,
+  ) {
+    final notifier = ref.read(mapProvider.notifier);
+    final pos = locationState.position;
+    if (pos != null) {
+      notifier.syncFromExploreNearby(
+        center: pos,
+        radiusKm: kHomeNearbyRadiusKm,
+        category: homeState.selectedExploreCategory,
+        preloadedPlaces: currentPlaces,
+      );
+    } else {
+      final fallbackSlug =
+          homeState.fallbackExploreDestination?.slug ?? 'da-nang';
+      notifier.syncFromExploreDestination(
+        slug: fallbackSlug,
+        category: homeState.selectedExploreCategory,
+        preloadedPlaces: currentPlaces,
+      );
+    }
+    context.go('/map');
+  }
+
   List<Widget> _buildPlacesDiscoverySlivers(
     BuildContext context,
     HomeState homeState,
@@ -727,21 +770,36 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   ) {
     final bool hasGps = locationState.position != null;
     final bool isStaleGps = hasGps && locationState.isLastKnownPosition;
-    final List<PlaceModel> placesToShow =
-        hasGps ? homeState.nearbyPlaces : homeState.featuredPlaces;
+    final fallbackDest = homeState.fallbackExploreDestination;
+    final fallbackTitle = 'Khám phá ${fallbackDest?.name ?? "Đà Nẵng"}';
+    final List<PlaceModel> placesToShow = hasGps
+        ? homeState.verifiedNearbyFor(locationState.position)
+        : homeState.filteredFallbackPlaces();
     final visiblePlaces = placesToShow.take(isWide ? 6 : 5).toList();
-    final outOfRegionSuggestions = hasGps && visiblePlaces.length < 3
+    final outOfRegionSuggestions = hasGps &&
+            homeState.selectedExploreCategory == null &&
+            visiblePlaces.length < 3
         ? homeState.outOfRegionSuggestedPlaces.take(isWide ? 4 : 3).toList()
         : const <PlaceModel>[];
 
     final String sectionSubtitle;
     if (!hasGps) {
-      sectionSubtitle = 'Nguồn OpenStreetMap đã qua kiểm chứng';
+      sectionSubtitle = locationState.status == UserLocationStatus.denied
+          ? 'Chưa cấp quyền vị trí · Đang hiển thị điểm xác minh tại ${fallbackDest?.name ?? "Đà Nẵng"}'
+          : 'Địa điểm xác minh thực tế · Bật vị trí để xem khoảng cách quanh bạn';
     } else if (isStaleGps) {
       sectionSubtitle = 'Theo vị trí lần cuối';
     } else {
       sectionSubtitle = 'Trong bán kính 10 km quanh vị trí hiện tại';
     }
+
+    const exploreCategories = <(String?, String)>[
+      (null, 'Tất cả'),
+      ('restaurant', 'Nhà hàng'),
+      ('cafe', 'Cà phê'),
+      ('attraction', 'Tham quan'),
+      ('culture', 'Văn hóa'),
+    ];
 
     return [
       SliverToBoxAdapter(
@@ -756,10 +814,36 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AppSectionHeader(
-                title: hasGps ? 'Địa điểm gần bạn' : 'Địa điểm đã xác minh',
+                key: Key(
+                  hasGps
+                      ? 'home_nearby_discovery_header'
+                      : 'home_fallback_discovery_header',
+                ),
+                title: hasGps ? 'Địa điểm gần bạn' : fallbackTitle,
                 subtitle: sectionSubtitle,
                 actionLabel: 'Mở Bản đồ →',
-                onAction: () => context.go('/map'),
+                onAction: () => _openSyncedDiscoveryOnMap(
+                  context,
+                  homeState,
+                  locationState,
+                  placesToShow,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  for (final (catKey, label) in exploreCategories)
+                    AppChip(
+                      key: Key('home_explore_cat_${catKey ?? "all"}'),
+                      label: label,
+                      isSelected: homeState.selectedExploreCategory == catKey,
+                      onTap: () => ref
+                          .read(homeProvider.notifier)
+                          .setExploreCategory(catKey),
+                    ),
+                ],
               ),
               const SizedBox(height: AppSpacing.sm),
               if (!hasGps) ...[
@@ -884,10 +968,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               else if (placesToShow.isEmpty)
                 AppStateBanner(
                   message: hasGps
-                      ? 'Chưa tìm thấy địa điểm xác minh nào trong bán kính 10 km quanh bạn.'
-                      : 'Chưa tải được danh sách địa điểm xác minh.',
+                      ? (homeState.selectedExploreCategory != null
+                          ? 'Chưa có địa điểm thuộc bộ lọc này trong bán kính 10 km quanh bạn.'
+                          : 'Chưa tìm thấy địa điểm xác minh nào trong bán kính 10 km quanh bạn.')
+                      : (homeState.selectedExploreCategory != null
+                          ? 'Chưa có địa điểm thuộc bộ lọc này. Hãy chọn “Tất cả” hoặc mở Bản đồ.'
+                          : 'Chưa tải được danh sách địa điểm xác minh.'),
                   actionLabel: 'Xem bản đồ',
-                  onAction: () => context.go('/map'),
+                  onAction: () => _openSyncedDiscoveryOnMap(
+                    context,
+                    homeState,
+                    locationState,
+                    placesToShow,
+                  ),
                 )
               else if (isWide)
                 Wrap(
@@ -1183,11 +1276,13 @@ class _HeroPromptChip extends StatelessWidget {
 class _RecommendationEntryCard extends StatelessWidget {
   final List<String> interests;
   final VoidCallback onTap;
+  final VoidCallback? onEatNearby;
   final VoidCallback? onOpenPreferences;
 
   const _RecommendationEntryCard({
     required this.interests,
     required this.onTap,
+    this.onEatNearby,
     this.onOpenPreferences,
   });
 
@@ -1252,47 +1347,89 @@ class _RecommendationEntryCard extends StatelessWidget {
               ),
             ],
           ),
-          if (onOpenPreferences != null) ...[
+          if (onOpenPreferences != null || onEatNearby != null) ...[
             const SizedBox(height: AppSpacing.sm),
             const Divider(height: 1, color: AppColors.softBorder),
             const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                key: const Key('home_recommendation_preferences_entry'),
-                onPressed: onOpenPreferences,
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  side: BorderSide(
-                    color: AppColors.primary.withValues(alpha: 0.4),
-                  ),
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: AppRadius.pillRadius,
-                  ),
-                ),
-                icon: const Icon(
-                  Icons.tune_rounded,
-                  size: 15,
-                  color: AppColors.primary,
-                ),
-                label: Text(
-                  interests.isEmpty
-                      ? 'Thiết lập Sở thích du lịch'
-                      : 'Sở thích du lịch',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary,
-                  ),
-                ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  if (onEatNearby != null)
+                    OutlinedButton.icon(
+                      key: const Key('home_quick_eat_nearby_chip'),
+                      onPressed: onEatNearby,
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        minimumSize: const Size(0, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        side: BorderSide(
+                          color: AppColors.primary.withValues(alpha: 0.4),
+                        ),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: AppRadius.pillRadius,
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.restaurant_outlined,
+                        size: 15,
+                        color: AppColors.primary,
+                      ),
+                      label: const Text(
+                        'Ăn uống gần đây',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                  if (onEatNearby != null && onOpenPreferences != null)
+                    const SizedBox(width: 8),
+                  if (onOpenPreferences != null)
+                    OutlinedButton.icon(
+                      key: const Key('home_recommendation_preferences_entry'),
+                      onPressed: onOpenPreferences,
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        minimumSize: const Size(0, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        side: BorderSide(
+                          color: AppColors.primary.withValues(alpha: 0.4),
+                        ),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: AppRadius.pillRadius,
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.tune_rounded,
+                        size: 15,
+                        color: AppColors.primary,
+                      ),
+                      label: Text(
+                        interests.isEmpty
+                            ? 'Thiết lập Sở thích'
+                            : 'Sở thích du lịch',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ],

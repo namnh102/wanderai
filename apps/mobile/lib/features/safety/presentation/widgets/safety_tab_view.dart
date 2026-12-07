@@ -1093,19 +1093,19 @@ class _IncomingTrustedSectionState
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'eventId: ${alert.eventId}',
-                      key: Key('safety_incoming_alert_event_id_${alert.eventId}'),
-                      style: AppTypography.caption.copyWith(
-                        fontFamily: 'monospace',
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
                       '${alert.message ?? "Cần hỗ trợ khẩn cấp"} · Tọa độ: ${alert.latitude.toStringAsFixed(5)}, ${alert.longitude.toStringAsFixed(5)}',
                       style: AppTypography.bodyS,
                     ),
+                    if (alert.isUnacknowledged) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Hãy liên hệ người gửi hoặc bấm “Xác nhận đã xem” bên dưới.',
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                     if (alert.resendCount > 0)
                       Text(
                         'Đã gửi lại: ${alert.resendCount} lần',
@@ -1113,6 +1113,7 @@ class _IncomingTrustedSectionState
                           color: AppColors.textSecondary,
                         ),
                       ),
+                    _IncomingAlertSupportDetail(eventId: alert.eventId),
                     if (alert.isUnacknowledged) ...[
                       const SizedBox(height: 8),
                       Align(
@@ -1901,6 +1902,56 @@ class _AddNoteDialogState extends State<_AddNoteDialog> {
           )),
           child: const Text('Lưu ghi chú'),
         ),
+      ],
+    );
+  }
+}
+
+class _IncomingAlertSupportDetail extends StatefulWidget {
+  final String eventId;
+
+  const _IncomingAlertSupportDetail({required this.eventId});
+
+  @override
+  State<_IncomingAlertSupportDetail> createState() =>
+      _IncomingAlertSupportDetailState();
+}
+
+class _IncomingAlertSupportDetailState
+    extends State<_IncomingAlertSupportDetail> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 2),
+        InkWell(
+          key: Key('safety_support_detail_toggle_${widget.eventId}'),
+          onTap: () => setState(() => _expanded = !_expanded),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Text(
+              _expanded ? 'Ẩn chi tiết hỗ trợ ▲' : 'Chi tiết hỗ trợ ▼',
+              style: AppTypography.caption.copyWith(
+                color: AppColors.textTertiary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+        if (_expanded)
+          SelectableText(
+            'Mã sự kiện: ${widget.eventId}',
+            key: Key('safety_incoming_alert_event_id_${widget.eventId}'),
+            style: AppTypography.caption.copyWith(
+              fontFamily: 'monospace',
+              color: AppColors.textSecondary,
+              fontSize: 11,
+            ),
+          ),
       ],
     );
   }
