@@ -416,6 +416,24 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     }
   }
 
+  bool _doesPlanTimeShiftFromChat(
+    AiPlanPreviewModel plan,
+    String initialChatReply,
+  ) {
+    final normalizedChat = initialChatReply.toLowerCase();
+    if (normalizedChat.trim().isEmpty) return false;
+    if (!RegExp(r'\b\d{1,2}:\d{2}\b').hasMatch(normalizedChat)) return false;
+    final items = plan.days.expand((d) => d.items).toList();
+    for (final item in items) {
+      final st = item.startTime?.trim() ?? '';
+      if (RegExp(r'^\d{1,2}:\d{2}$').hasMatch(st) &&
+          !normalizedChat.contains(st.toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool _doesPlanDifferFromInitialAdvice(
     AiPlanPreviewModel plan,
     String initialChatReply,
@@ -424,6 +442,9 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     if (normalizedChat.trim().isEmpty) return false;
     final items = plan.days.expand((d) => d.items).toList();
     if (items.isEmpty) return false;
+    if (_doesPlanTimeShiftFromChat(plan, initialChatReply)) {
+      return true;
+    }
     for (final item in items) {
       final candidate = (item.placeName ?? item.activity).trim().toLowerCase();
       if (candidate.isNotEmpty && !normalizedChat.contains(candidate)) {
@@ -474,6 +495,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             .expand((d) => d.items.expand((item) => item.violations))
             .toList();
 
+    final timeShiftedFromChat = wandyHandoff != null &&
+        _doesPlanTimeShiftFromChat(plan, wandyHandoff.initialChatReply);
     final differsFromChat = wandyHandoff != null &&
         _doesPlanDifferFromInitialAdvice(plan, wandyHandoff.initialChatReply);
     final wandyCtx = wandyHandoff?.planningContext;
@@ -529,7 +552,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             (plan.dayCountNoticeVi ?? '')
                 .toLowerCase()
                 .contains('giờ đề xuất') ||
-            (effectiveTimeStart == null && effectiveSessionLabel != null);
+            (effectiveTimeStart == null &&
+                (effectiveSessionLabel != null || timeShiftedFromChat));
     final effectiveBudget = serverPreserved?.totalBudget ??
         wandyCtx?.totalBudget ??
         fallbackPromptCtx?.totalBudget;
@@ -601,9 +625,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               ),
               const SizedBox(height: 3),
               Text(
-                differsFromChat
-                    ? 'Lịch trình bên dưới đã được sắp xếp lại theo khung giờ và dữ liệu thực tế để bạn duyệt. Chỉ khi bấm Áp dụng thì lịch mới lưu vào chuyến đi.'
-                    : 'Xem chặng đầu, thời gian và chi phí bên dưới; lịch chỉ lưu vào chuyến đi khi bạn bấm Áp dụng.',
+                timeShiftedFromChat
+                    ? 'Khung giờ bên dưới là bản chốt để lưu (đã sắp xếp lại trong giờ mở cửa so với gợi ý ban đầu ở Chat). Chỉ khi bấm Áp dụng thì lịch mới lưu vào chuyến đi.'
+                    : (differsFromChat
+                        ? 'Lịch trình bên dưới đã được sắp xếp lại theo khung giờ và dữ liệu thực tế để bạn duyệt. Chỉ khi bấm Áp dụng thì lịch mới lưu vào chuyến đi.'
+                        : 'Xem chặng đầu, thời gian và chi phí bên dưới; lịch chỉ lưu vào chuyến đi khi bạn bấm Áp dụng.'),
                 key: const Key('ai_plan_final_proposal_notice'),
                 style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
               ),

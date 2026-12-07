@@ -550,5 +550,172 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      '5. Chat proposes 08:30 while Preview shifts to 08:00 (Bảo tàng Đà Nẵng + Chợ Cồn): labels Chat hour as initial suggestion, clarifies final Preview hours, and saves 08:00 matching Preview on Áp dụng',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        const studentPrompt =
+            'Mình là một sinh viên có thẻ sinh viên, hôm nay muốn ghé Bảo tàng Đà Nẵng và Chợ Cồn.';
+
+        final chatRepo = _RecordingChatRepo(
+          (_) => ChatResponse.fromJson({
+            'reply':
+                '1. **08:30–10:00** · **Bảo tàng Đà Nẵng** · Vé: **20.000đ**\n'
+                '2. **10:30–12:00** · **Chợ Cồn** · Chi phí: **Chưa biết giá**',
+            'session_id': 'sess_cho_con_0812',
+            'retrieval_status': 'ok',
+            'sources': ['https://baotangdanang.vn', 'https://danangfantasticity.com'],
+            'can_plan_trip': true,
+            'planning_context': {
+              'raw_prompt': studentPrompt,
+              'party_size': 1,
+              'party_description': '1 sinh viên',
+              'is_party_complete': true,
+              'destination': 'Đà Nẵng',
+              'city': 'Đà Nẵng',
+              'days': 1,
+              'recommended_place_ids': [
+                'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+                'a302989c-08f1-5ca2-8022-a84c1a424018',
+              ],
+              'can_plan_trip': true,
+            },
+          }),
+        );
+
+        final tripRepo = _S09BTripRepo(
+          previewPlan: AiPlanPreviewModel.fromJson({
+            'destination': 'Đà Nẵng',
+            'totalDays': 1,
+            'summary': 'Lịch trình 1 sinh viên ghé Bảo tàng Đà Nẵng và Chợ Cồn.',
+            'preservedContext': {
+              'partySize': 1,
+              'partyDescription': '1 sinh viên',
+            },
+            'budgetAnalysis': {
+              'estimatedCost': 20000,
+              'knownCostTotal': 20000,
+              'unknownCostItemCount': 1,
+              'costStatus': 'PARTIAL_UNKNOWN',
+              'hasSufficientBudgetBasis': false,
+              'currency': 'VND',
+              'isOverBudget': false,
+              'summaryText': 'Đã xác minh 20.000đ · 1 khoản chưa biết giá',
+            },
+            'days': [
+              {
+                'dayNumber': 1,
+                'date': '2026-12-08',
+                'title': 'Bảo tàng Đà Nẵng & Chợ Cồn',
+                'dayCost': 20000,
+                'unknownCostCount': 1,
+                'items': [
+                  {
+                    'orderIndex': 1,
+                    'startTime': '08:00',
+                    'endTime': '09:30',
+                    'activity': 'Tham quan Bảo tàng Đà Nẵng',
+                    'placeId': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+                    'placeName': 'Bảo tàng Đà Nẵng',
+                    'estimatedCost': 20000,
+                    'costStatus': 'VERIFIED',
+                    'notes': '[Nguồn giá đã xác minh: 1 sinh viên × 20.000đ/lượt]',
+                  },
+                  {
+                    'orderIndex': 2,
+                    'startTime': '09:45',
+                    'endTime': '11:15',
+                    'activity': 'Dạo Chợ Cồn và ăn trưa',
+                    'placeId': 'a302989c-08f1-5ca2-8022-a84c1a424018',
+                    'placeName': 'Chợ Cồn',
+                    'estimatedCost': null,
+                    'costStatus': 'UNKNOWN',
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+
+        final router = GoRouter(
+          initialLocation: '/ai',
+          routes: [
+            GoRoute(path: '/ai', builder: (_, __) => const AiChatScreen()),
+            GoRoute(
+              path: '/trips/:id',
+              builder: (_, state) =>
+                  TripDetailScreen(tripId: state.pathParameters['id']!),
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            chatRepositoryProvider.overrideWithValue(chatRepo),
+            tripRepositoryProvider.overrideWithValue(tripRepo),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              theme: AppTheme.lightTheme,
+              routerConfig: router,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), studentPrompt);
+        await tester.tap(find.byIcon(Icons.send_rounded));
+        await tester.pumpAndSettle();
+
+        // 1. Chat explicitly labels 08:30 as initial suggestion before Preview
+        expect(
+          find.text(
+            'Giờ trong Chat là gợi ý ban đầu · Xem trước để kiểm tra và chốt giờ lưu',
+          ),
+          findsOneWidget,
+        );
+
+        // 2. Open Preview -> notice explicitly clarifies hours shifted from Chat suggestion (08:30 -> 08:00) and badges items as Giờ đề xuất
+        await tester.tap(find.text('Lập lịch cho chuyến đi'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Buổi chiều Đà Nẵng'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Khung giờ bên dưới là bản chốt để lưu (đã sắp xếp lại trong giờ mở cửa so với gợi ý ban đầu ở Chat). Chỉ khi bấm Áp dụng thì lịch mới lưu vào chuyến đi.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Giờ đề xuất'), findsNWidgets(2));
+        expect(find.text('08:00 - 09:30 • 20.000đ · Đã xác minh'), findsOneWidget);
+        expect(find.text('09:45 - 11:15 • Chưa biết giá'), findsOneWidget);
+
+        // 3. Tap Áp dụng -> saved hours match Preview (08:00 - 09:30 & 09:45 - 11:15), NOT Chat's 08:30
+        await tester.tap(find.byKey(const Key('ai_plan_apply_button')));
+        await tester.pumpAndSettle();
+
+        expect(tripRepo.bulkSaveCalls, 1);
+        final savedItems = tripRepo.currentTrip.itineraries.first.items;
+        expect(savedItems[0].startTime, '08:00');
+        expect(savedItems[0].endTime, '09:30');
+        expect(savedItems[1].startTime, '09:45');
+        expect(savedItems[1].endTime, '11:15');
+        expect(find.text('Thời gian: 08:00 - 09:30'), findsOneWidget);
+        expect(find.text('Thời gian: 09:45 - 11:15'), findsOneWidget);
+      },
+    );
   });
 }
