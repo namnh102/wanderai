@@ -156,10 +156,10 @@ void main() {
 
       // 1. Verify POI Detail Screen (màn POI)
       expect(find.text('Bảo tàng Quảng Ninh'), findsOneWidget);
-      expect(find.text('Chưa có đánh giá'), findsOneWidget);
+      expect(find.text('Chưa có đánh giá'), findsWidgets);
       expect(
         find.byKey(const Key('place_detail_no_reviews_notice')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const Key('place_detail_pricing_section')),

@@ -457,6 +457,8 @@ class PlaceReviewModel {
   final String content;
   final String authorName;
   final DateTime? createdAt;
+  final bool trusted;
+  final String? userId;
 
   const PlaceReviewModel({
     required this.id,
@@ -464,7 +466,12 @@ class PlaceReviewModel {
     required this.content,
     required this.authorName,
     this.createdAt,
+    this.trusted = true,
+    this.userId,
   });
+
+  /// True when the review has passed trust/publication checks.
+  bool get isPublished => trusted;
 
   factory PlaceReviewModel.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>?;
@@ -479,6 +486,8 @@ class PlaceReviewModel {
       createdAt: json['createdAt'] is String
           ? DateTime.tryParse(json['createdAt'] as String)
           : null,
+      trusted: json['trusted'] as bool? ?? true,
+      userId: (json['userId'] as String?) ?? (user?['id'] as String?),
     );
   }
 
@@ -486,7 +495,10 @@ class PlaceReviewModel {
         'id': id,
         'rating': rating,
         'content': content,
+        'trusted': trusted,
+        if (userId != null) 'userId': userId,
         'user': {
+          if (userId != null) 'id': userId,
           'profile': {
             'displayName': authorName,
           },

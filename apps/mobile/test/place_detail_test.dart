@@ -206,14 +206,18 @@ void main() {
       expect(find.text('Văn hóa'), findsOneWidget);
       expect(find.text('Hà Nội'), findsOneWidget);
       expect(find.text('Đã xác minh'), findsOneWidget);
-      expect(find.text('Chưa có đánh giá'), findsOneWidget);
+      expect(find.text('Chưa có đánh giá'), findsWidgets);
       expect(find.text('46 Thanh Niên, Tây Hồ, Hà Nội'), findsOneWidget);
       expect(find.text('Mo-Su 08:00-17:00'), findsOneWidget);
       expect(find.text('Chưa có thông tin giờ mở cửa.'), findsNothing);
       expect(find.text('https://example.org/tran-quoc'), findsOneWidget);
       expect(find.text('+84 24 1234 5678'), findsOneWidget);
       expect(find.text('Nguồn: OpenStreetMap'), findsOneWidget);
-      expect(find.text('https://www.openstreetmap.org/way/123'), findsOneWidget);
+      expect(find.text('Xem địa điểm trên OpenStreetMap'), findsOneWidget);
+      expect(
+        find.text('© OpenStreetMap contributors · Giấy phép ODbL 1.0'),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('place_detail_coordinates')), findsOneWidget);
       expect(find.text('Chỉ đường'), findsOneWidget);
     });
@@ -226,7 +230,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Đã xác minh'), findsNothing);
-      expect(find.text('Chưa có đánh giá'), findsOneWidget);
+      expect(find.text('Chưa có đánh giá'), findsWidgets);
       expect(find.text('Chưa có thông tin giờ mở cửa.'), findsOneWidget);
       expect(find.text('Chưa có thông tin địa chỉ.'), findsOneWidget);
       expect(find.text('Địa điểm này chưa được xác minh nguồn dữ liệu.'), findsOneWidget);
@@ -242,7 +246,7 @@ void main() {
         ..['reviewCount'] = 7;
       await tester.pumpWidget(_screenApp((_) async => PlaceModel.fromJson(json), 'p1'));
       await tester.pumpAndSettle();
-      expect(find.text('4.2'), findsOneWidget);
+      expect(find.text('4,2 (7)'), findsWidgets);
       expect(find.text('Chưa có đánh giá'), findsNothing);
     });
 
@@ -576,7 +580,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Cafe Ngắn Trống Review'), findsOneWidget);
-        expect(find.text('Chưa có đánh giá'), findsOneWidget);
+        expect(find.text('Chưa có đánh giá'), findsWidgets);
 
         // Pull down while refresh hangs in-flight -> warm content MUST remain visible!
         refreshCompleter = Completer<PlaceModel>();
@@ -625,7 +629,7 @@ void main() {
           findsNothing,
         );
         expect(find.text('Review mới sau khi kéo làm mới'), findsOneWidget);
-        expect(find.text('(1)'), findsOneWidget);
+        expect(find.text('5,0 (1)'), findsWidgets);
       },
     );
 
@@ -711,7 +715,7 @@ void main() {
         await tester.tap(find.text('OPEN_POI'));
         await tester.pumpAndSettle();
         expect(calls, 1);
-        expect(find.text('Chưa có đánh giá'), findsOneWidget);
+        expect(find.text('Chưa có đánh giá'), findsWidgets);
 
         // Hold first poll in-flight across 12s (> 2x 5s interval) -> zero overlapping calls!
         slowPollCompleter = Completer<PlaceModel>();
@@ -744,7 +748,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
 
         expect(find.text('Review tự hiện qua poll'), findsOneWidget);
-        expect(find.text('(1)'), findsOneWidget);
+        expect(find.text('4,0 (1)'), findsWidgets);
 
         // Push another route on top -> polling skips HTTP calls while covered
         router.push('/other');

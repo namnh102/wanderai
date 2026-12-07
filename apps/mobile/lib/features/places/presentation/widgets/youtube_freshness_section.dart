@@ -61,9 +61,52 @@ class _YoutubeFreshnessSectionState
   Widget build(BuildContext context) {
     final updatesAsync = ref.watch(placeYoutubeUpdatesProvider(widget.place.id));
     final envelope = updatesAsync.valueOrNull;
-    final governanceRole =
-        envelope?.governanceRole ?? YoutubeUpdatesEnvelope.defaultGovernanceRole;
     final showSeparationNote = envelope?.notPrimaryFactualCorpus ?? true;
+
+    final isNotFoundError = updatesAsync.hasError &&
+        updatesAsync.error is DioException &&
+        (updatesAsync.error as DioException).response?.statusCode == 404;
+    final isEmptyData = updatesAsync.hasValue &&
+        envelope != null &&
+        envelope.items.isEmpty &&
+        envelope.cityFallbackItems.isEmpty;
+
+    if (isNotFoundError || isEmptyData) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.mdSmall),
+        child: AppCard(
+          key: const Key('place_youtube_freshness_section'),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.mdSmall,
+            vertical: 10,
+          ),
+          borderRadius: AppRadius.smRadius,
+          border: const BorderSide(color: AppColors.softBorder),
+          child: Row(
+            key: const Key('youtube_updates_collapsed_empty'),
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const Icon(
+                Icons.ondemand_video_rounded,
+                size: 17,
+                color: AppColors.textTertiary,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Video cộng đồng YouTube · Chưa có video xác minh cho địa điểm này.',
+                  key: const Key('youtube_updates_empty'),
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.mdSmall),
@@ -108,7 +151,7 @@ class _YoutubeFreshnessSectionState
             if (showSeparationNote) ...[
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Tầng $governanceRole — Nguồn cộng đồng tham khảo, tách biệt khỏi dữ liệu xác minh OSM/Wikipedia.',
+                'Nguồn video trải nghiệm từ cộng đồng để tham khảo thêm, tách biệt khỏi dữ liệu xác minh OSM/Wikipedia.',
                 key: const Key('youtube_governance_note'),
                 style: AppTypography.bodyS.copyWith(
                   color: AppColors.textSecondary,
@@ -123,17 +166,6 @@ class _YoutubeFreshnessSectionState
                 message: 'Đang tải cập nhật cộng đồng từ YouTube...',
               ),
               error: (err, _) {
-                final statusCode =
-                    err is DioException ? err.response?.statusCode : null;
-                if (statusCode == 404) {
-                  return Text(
-                    'Chưa có cập nhật YouTube nào được xác minh cho địa điểm này.',
-                    key: const Key('youtube_updates_empty'),
-                    style: AppTypography.bodyS.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  );
-                }
                 return AppStateBanner(
                   key: const Key('youtube_updates_error_banner'),
                   tone: AppStateBannerTone.warning,
@@ -149,15 +181,6 @@ class _YoutubeFreshnessSectionState
               },
               data: (data) {
                 final renderedAt = _resolveRenderedAt(data);
-                if (data.items.isEmpty && data.cityFallbackItems.isEmpty) {
-                  return Text(
-                    'Chưa có cập nhật YouTube nào được xác minh cho địa điểm này.',
-                    key: const Key('youtube_updates_empty'),
-                    style: AppTypography.bodyS.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  );
-                }
 
                 final cityName = _resolveCityName(data);
                 final cityFallbackLabel = 'Cập nhật cấp thành phố: $cityName';

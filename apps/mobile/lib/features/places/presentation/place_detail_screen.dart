@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/network/network_reachability_probe.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
@@ -22,6 +23,7 @@ import '../../../core/widgets/responsive_wrapper.dart';
 import '../../../core/widgets/verified_place_photo_box.dart';
 import '../../ai_chat/providers/chat_provider.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../home/providers/home_provider.dart';
 import '../../location/domain/geo_distance.dart';
 import '../../location/providers/user_location_provider.dart';
 import '../../map/data/place_model.dart';
@@ -29,6 +31,8 @@ import '../../map/providers/map_provider.dart';
 import '../data/navigation_service.dart';
 import '../data/review_repository.dart';
 import '../providers/place_detail_provider.dart';
+import '../providers/review_draft_provider.dart';
+import 'place_reviews_screen.dart';
 import 'widgets/directions_action_sheet.dart';
 import 'widgets/place_mini_map.dart';
 import 'widgets/save_place_to_trip_sheet.dart';
@@ -458,15 +462,23 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
         }
       },
       onWriteReview: () {
-        final authStatus = ref.read(authProvider).status;
-        if (authStatus != AuthStatus.authenticated) {
-          final targetPath = '/places/${place.id}';
-          ref.read(postLoginRedirectProvider.notifier).state = targetPath;
-          context.go('/login?redirect=${Uri.encodeComponent(targetPath)}');
-          return;
-        }
-        _openReviewSheet(context, place);
+        unawaited(
+          openPlaceReviewFlow(
+            context,
+            ref,
+            place,
+            onSubmitted: () {
+              if (ref.exists(homeProvider)) {
+                ref.invalidate(homeProvider);
+              }
+              if (mounted && widget.placeId == place.id) {
+                unawaited(_refreshCurrentPlace(isManual: true));
+              }
+            },
+          ),
+        );
       },
+      onViewAllReviews: () => _openAllReviews(context, place),
       onSaveToTrip: () => _handleSaveToTrip(context, place),
       youtubeFreshnessSection: YoutubeFreshnessSection(
         place: place,
@@ -542,39 +554,92 @@ class _PlaceDetailScreenState extends ConsumerState<PlaceDetailScreen>
     );
   }
 
-  Future<void> _openReviewSheet(
-    BuildContext context,
-    PlaceModel place,
-  ) async {
+  Future<void> _openAllReviews(BuildContext context, PlaceModel place) async {
     _cancelPollTimer();
-    final submitted = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => _ReviewSheet(
-        place: place,
-        onSubmitted: () {
-          if (mounted && widget.placeId == place.id) {
-            unawaited(_refreshCurrentPlace(isManual: true));
-          }
-        },
-      ),
-    );
+    final beforeEpoch = ref.read(reviewMutationEpochProvider);
+    final router = GoRouter.maybeOf(context);
+    if (router != null &&
+        _routerHasPath(router.configuration.routes, '/places/:id/reviews')) {
+      await context.push('/places/${place.id}/reviews', extra: place);
+    } else {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => PlaceReviewsScreen(
+            placeId: place.id,
+            initialPlace: place,
+          ),
+        ),
+      );
+    }
+    if (!mounted) return;
+    final afterEpoch = ref.read(reviewMutationEpochProvider);
+    if (afterEpoch != beforeEpoch && widget.placeId == place.id) {
+      await _refreshCurrentPlace(isManual: true);
+    }
     if (!mounted) return;
     if (_pollTimer == null && _inFlightRefresh == null) {
       _scheduleNextPollIfEligible();
     }
-    if (submitted == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Đã ghi nhận đánh giá thực tế của bạn!'),
+  }
+}
+
+class ReviewSubmitOutcome {
+  final PlaceReviewModel review;
+  final bool wasReconciled;
+
+  const ReviewSubmitOutcome({
+    required this.review,
+    this.wasReconciled = false,
+  });
+}
+
+/// Shared review entry point used by [PlaceDetailScreen] and [PlaceReviewsScreen].
+/// Redirects unauthenticated guests to `/login?redirect=%2Fplaces%2F<id>` and
+/// opens the account-isolated, single-flight [_ReviewSheet] for signed-in users.
+Future<ReviewSubmitOutcome?> openPlaceReviewFlow(
+  BuildContext context,
+  WidgetRef ref,
+  PlaceModel place, {
+  VoidCallback? onSubmitted,
+}) async {
+  final authStatus = ref.read(authProvider).status;
+  if (authStatus != AuthStatus.authenticated) {
+    final targetPath = '/places/${place.id}';
+    ref.read(postLoginRedirectProvider.notifier).state = targetPath;
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      context.go('/login?redirect=${Uri.encodeComponent(targetPath)}');
+    }
+    return null;
+  }
+
+  final outcome = await showModalBottomSheet<ReviewSubmitOutcome>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: AppColors.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (_) => _ReviewSheet(
+      place: place,
+      onSubmitted: onSubmitted,
+    ),
+  );
+  if (outcome != null && context.mounted) {
+    final msg = outcome.review.isPublished
+        ? 'Đã gửi và công bố đánh giá của bạn!'
+        : 'Đã gửi đánh giá — bài viết đang chờ duyệt trước khi hiển thị công khai.';
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const Key('review_submit_status_snackbar'),
+          content: Text(msg),
         ),
       );
-    }
   }
+  return outcome;
 }
 
 class _ReviewSheet extends ConsumerStatefulWidget {
@@ -591,107 +656,399 @@ class _ReviewSheet extends ConsumerStatefulWidget {
 }
 
 class _ReviewSheetState extends ConsumerState<_ReviewSheet> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller;
   double _selectedRating = 5.0;
   bool _isSubmitting = false;
+  bool _submitLock = false;
+  bool _restoredFromDraft = false;
   String? _submitError;
+  AppStateBannerTone _errorTone = AppStateBannerTone.error;
+  String? _boundUserScope;
+
+  @override
+  void initState() {
+    super.initState();
+    final scope = resolveReviewDraftUserScope(ref.read(authProvider));
+    _boundUserScope = scope;
+    final existing = ref.read(reviewDraftStoreProvider.notifier).readDraft(
+          userScope: scope,
+          placeId: widget.place.id,
+        );
+    if (existing != null) {
+      _selectedRating = existing.rating;
+      _controller = TextEditingController(text: existing.content);
+      _restoredFromDraft = existing.hasMeaningfulInput;
+    } else {
+      _controller = TextEditingController();
+    }
+    _controller.addListener(_persistDraftFromInput);
+  }
 
   @override
   void dispose() {
+    _controller.removeListener(_persistDraftFromInput);
     _controller.dispose();
     super.dispose();
   }
 
+  void _persistDraftFromInput() {
+    if (!mounted) return;
+    final currentScope = resolveReviewDraftUserScope(ref.read(authProvider));
+    if (currentScope == null || currentScope != _boundUserScope) return;
+    ref.read(reviewDraftStoreProvider.notifier).saveDraft(
+          userScope: currentScope,
+          placeId: widget.place.id,
+          rating: _selectedRating,
+          content: _controller.text,
+        );
+  }
+
+  void _updateSelectedRating(double star) {
+    if (_isSubmitting || _submitLock) return;
+    setState(() {
+      _selectedRating = star;
+    });
+    _persistDraftFromInput();
+  }
+
+  Future<(String, AppStateBannerTone)> _classifySubmitError(
+    Object error,
+  ) async {
+    if (error is DioException) {
+      final status = error.response?.statusCode;
+      if (status == 401) {
+        return (
+          'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để gửi đánh giá.',
+          AppStateBannerTone.error,
+        );
+      }
+      if (status == 400 || status == 422) {
+        final data = error.response?.data;
+        if (data is Map && data['message'] is String) {
+          final serverMsg = (data['message'] as String).trim();
+          if (serverMsg.isNotEmpty) {
+            return (serverMsg, AppStateBannerTone.error);
+          }
+        }
+        return (
+          'Thông tin đánh giá chưa hợp lệ. Vui lòng kiểm tra lại.',
+          AppStateBannerTone.error,
+        );
+      }
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        return (
+          'Phản hồi quá thời gian chờ. Nội dung đã được giữ lại — vui lòng bấm Gửi lại.',
+          AppStateBannerTone.warning,
+        );
+      }
+      final raw = '${error.error ?? ''} ${error.message ?? ''}'.toLowerCase();
+      if (raw.contains('failed host lookup') ||
+          raw.contains('no address associated with hostname')) {
+        final hasInternet = await ref
+            .read(networkReachabilityProbeProvider)
+            .hasInternetAccess();
+        if (hasInternet) {
+          return (
+            'Không thể kết nối tới máy chủ. Nội dung đánh giá đã được giữ lại — vui lòng thử lại sau.',
+            AppStateBannerTone.warning,
+          );
+        }
+        return (
+          'Không có kết nối mạng. Nội dung đánh giá đã được giữ lại — vui lòng kiểm tra kết nối và bấm Gửi lại.',
+          AppStateBannerTone.warning,
+        );
+      }
+      if (error.response == null) {
+        final hasInternet = await ref
+            .read(networkReachabilityProbeProvider)
+            .hasInternetAccess();
+        if (hasInternet) {
+          return (
+            'Không thể kết nối tới máy chủ. Nội dung đánh giá đã được giữ lại — vui lòng thử lại sau.',
+            AppStateBannerTone.warning,
+          );
+        }
+        return (
+          'Không có kết nối mạng. Nội dung đánh giá đã được giữ lại — vui lòng kiểm tra kết nối và bấm Gửi lại.',
+          AppStateBannerTone.warning,
+        );
+      }
+    }
+    return (
+      'Không thể gửi đánh giá lúc này. Nội dung đã được giữ lại — vui lòng thử lại.',
+      AppStateBannerTone.error,
+    );
+  }
+
   Future<void> _handleSubmit() async {
-    if (_controller.text.trim().length < 4) {
-      setState(() => _submitError = 'Vui lòng nhập nhận xét tối thiểu 4 ký tự.');
+    if (_submitLock || _isSubmitting) return;
+    final trimmed = _controller.text.trim();
+    if (trimmed.length < 4) {
+      setState(() {
+        _submitError = 'Vui lòng nhập nhận xét tối thiểu 4 ký tự.';
+        _errorTone = AppStateBannerTone.error;
+      });
       return;
     }
+
+    final activeScope = resolveReviewDraftUserScope(ref.read(authProvider));
+    if (activeScope == null) {
+      setState(() {
+        _submitError =
+            'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để gửi đánh giá.';
+        _errorTone = AppStateBannerTone.error;
+      });
+      return;
+    }
+
+    _submitLock = true;
     setState(() {
       _isSubmitting = true;
       _submitError = null;
     });
+
+    final draftNotifier = ref.read(reviewDraftStoreProvider.notifier);
+    final existingDraft = draftNotifier.readDraft(
+      userScope: activeScope,
+      placeId: widget.place.id,
+    );
+    final priorAttemptUtc = (existingDraft != null &&
+            existingDraft.pendingAttemptStartedAtUtc != null &&
+            (existingDraft.rating - _selectedRating).abs() < 0.01 &&
+            existingDraft.content.trim() == trimmed)
+        ? existingDraft.pendingAttemptStartedAtUtc!
+        : null;
+    final attemptStartUtc = priorAttemptUtc ?? DateTime.now().toUtc();
+
+    draftNotifier.markAttemptStarted(
+      userScope: activeScope,
+      placeId: widget.place.id,
+      rating: _selectedRating,
+      content: _controller.text,
+      startedAtUtc: attemptStartUtc,
+    );
+
     final repo = ref.read(reviewRepositoryProvider);
     try {
-      await repo.createReview(
+      PlaceReviewModel? reconciled;
+      if (priorAttemptUtc != null) {
+        try {
+          reconciled = await repo.findRecentMatchingMyReview(
+            placeId: widget.place.id,
+            rating: _selectedRating,
+            content: trimmed,
+            sinceUtc: priorAttemptUtc,
+          );
+        } catch (_) {
+          // If `/reviews/my` check fails due to offline/network, fall through to normal handling.
+        }
+      }
+
+      final created = reconciled ??
+          await repo.createReview(
+            placeId: widget.place.id,
+            rating: _selectedRating,
+            content: trimmed,
+          );
+
+      draftNotifier.clearDraft(
+        userScope: activeScope,
         placeId: widget.place.id,
-        rating: _selectedRating,
-        content: _controller.text,
       );
+      ref.read(reviewMutationEpochProvider.notifier).state++;
       widget.onSubmitted?.call();
       if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } on DioException catch (e) {
-      if (!mounted) return;
+      Navigator.of(context).pop(
+        ReviewSubmitOutcome(
+          review: created,
+          wasReconciled: reconciled != null,
+        ),
+      );
+    } catch (e) {
+      final (msg, tone) = await _classifySubmitError(e);
+      if (!mounted) {
+        _submitLock = false;
+        return;
+      }
       setState(() {
+        _submitLock = false;
         _isSubmitting = false;
-        _submitError = e.response?.statusCode == 401
-            ? 'Vui lòng đăng nhập lại để gửi đánh giá.'
-            : 'Không thể gửi đánh giá lúc này.';
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isSubmitting = false;
-        _submitError = 'Không thể gửi đánh giá lúc này.';
+        _submitError = msg;
+        _errorTone = tone;
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.screenHorizontal,
-        AppSpacing.md,
-        AppSpacing.screenHorizontal,
-        MediaQuery.of(context).viewInsets.bottom + AppSpacing.md,
-      ),
-      child: SingleChildScrollView(
+    final activeScope =
+        ref.watch(authProvider.select(resolveReviewDraftUserScope));
+    if (_boundUserScope != activeScope) {
+      // Account changed while sheet was open: immediately drop previous account's input.
+      _boundUserScope = activeScope;
+      final nextDraft = ref.read(reviewDraftStoreProvider.notifier).readDraft(
+            userScope: activeScope,
+            placeId: widget.place.id,
+          );
+      _selectedRating = nextDraft?.rating ?? 5.0;
+      final nextText = nextDraft?.content ?? '';
+      if (_controller.text != nextText) {
+        _controller.value = TextEditingValue(
+          text: nextText,
+          selection: TextSelection.collapsed(offset: nextText.length),
+        );
+      }
+      _restoredFromDraft = nextDraft?.hasMeaningfulInput ?? false;
+      _submitError = null;
+    }
+
+    final mediaQuery = MediaQuery.of(context);
+    final keyboardInset = mediaQuery.viewInsets.bottom;
+    final availableHeight =
+        (mediaQuery.size.height - keyboardInset - mediaQuery.padding.top - 16)
+            .clamp(220.0, mediaQuery.size.height * 0.92);
+    final hasRetryState = _submitError != null;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: availableHeight),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: keyboardInset),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Đánh giá ${widget.place.name}', style: AppTypography.h3),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: List.generate(5, (i) {
-                final star = i + 1.0;
-                return IconButton(
-                  key: Key('review_star_${i + 1}'),
-                  icon: Icon(
-                    star <= _selectedRating ? Icons.star : Icons.star_border,
-                    color: AppColors.warning,
-                    size: 30,
-                  ),
-                  onPressed: _isSubmitting
-                      ? null
-                      : () => setState(() => _selectedRating = star),
-                );
-              }),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            AppTextField(
-              key: const Key('review_content_input'),
-              controller: _controller,
-              maxLines: 3,
-              enabled: !_isSubmitting,
-              hintText: 'Chia sẻ trải nghiệm thực tế của bạn...',
-            ),
-            if (_submitError != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              AppStateBanner(
-                message: _submitError!,
-                tone: AppStateBannerTone.error,
+            Flexible(
+              child: SingleChildScrollView(
+                key: const Key('review_sheet_scroll_view'),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.mdSmall,
+                  AppSpacing.screenHorizontal,
+                  AppSpacing.sm,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Đánh giá ${widget.place.name}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.h3,
+                          ),
+                        ),
+                        IconButton(
+                          key: const Key('review_sheet_close_button'),
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'Đóng',
+                          icon: const Icon(Icons.close, size: 20),
+                          onPressed: _isSubmitting
+                              ? null
+                              : () => Navigator.of(context).maybePop(),
+                        ),
+                      ],
+                    ),
+                    if (_restoredFromDraft && _submitError == null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Đã khôi phục bản nháp chưa gửi của bạn.',
+                        key: const Key('review_restored_draft_notice'),
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 2,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ...List.generate(5, (i) {
+                          final star = i + 1.0;
+                          return IconButton(
+                            key: Key('review_star_${i + 1}'),
+                            constraints: const BoxConstraints(
+                              minWidth: 38,
+                              minHeight: 38,
+                            ),
+                            padding: const EdgeInsets.all(3),
+                            tooltip: '${i + 1} sao',
+                            icon: Icon(
+                              star <= _selectedRating
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
+                              color: AppColors.warning,
+                              size: 28,
+                            ),
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => _updateSelectedRating(star),
+                          );
+                        }),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: Text(
+                            'Đã chọn: ${_selectedRating.toInt()}/5 sao',
+                            key: const Key('review_selected_stars_label'),
+                            style: AppTypography.caption.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    AppTextField(
+                      key: const Key('review_content_input'),
+                      controller: _controller,
+                      minLines: 2,
+                      maxLines: 4,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
+                      enabled: !_isSubmitting,
+                      hintText: 'Chia sẻ trải nghiệm thực tế của bạn...',
+                    ),
+                    if (_submitError != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      AppStateBanner(
+                        key: const Key('review_submit_error_banner'),
+                        message: _submitError!,
+                        tone: _errorTone,
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            SizedBox(
-              width: double.infinity,
-              child: AppButton(
-                key: const Key('review_submit_button'),
-                text: _isSubmitting ? 'Đang gửi...' : 'Gửi đánh giá',
-                onPressed: _isSubmitting ? null : _handleSubmit,
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screenHorizontal,
+                AppSpacing.xs,
+                AppSpacing.screenHorizontal,
+                AppSpacing.mdSmall,
+              ),
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(top: BorderSide(color: AppColors.softBorder)),
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: AppButton(
+                  key: const Key('review_submit_button'),
+                  text: _isSubmitting
+                      ? 'Đang gửi...'
+                      : (hasRetryState ? 'Gửi lại đánh giá' : 'Gửi đánh giá'),
+                  onPressed: _isSubmitting ? null : _handleSubmit,
+                ),
               ),
             ),
           ],
@@ -719,6 +1076,7 @@ class PlaceDetailView extends StatelessWidget {
   final VoidCallback? onOpenLocationSettings;
   final VoidCallback? onAskWandy;
   final VoidCallback? onWriteReview;
+  final VoidCallback? onViewAllReviews;
   final VoidCallback? onSaveToTrip;
   final Widget? youtubeFreshnessSection;
 
@@ -737,6 +1095,7 @@ class PlaceDetailView extends StatelessWidget {
     this.onOpenLocationSettings,
     this.onAskWandy,
     this.onWriteReview,
+    this.onViewAllReviews,
     this.onSaveToTrip,
     this.youtubeFreshnessSection,
   });
@@ -755,7 +1114,30 @@ class PlaceDetailView extends StatelessWidget {
             normalizeHoursDash(place.openingHours!);
     final isHoursConflict = place.hasDualHoursConflict;
     final hasContact = place.website != null || place.phone != null;
-    final uniqueReviews = _deduplicateReviews(place.reviews);
+    final uniqueReviews = _deduplicateReviews(
+      place.reviews.where((r) => r.isPublished).toList(),
+    );
+    final hasPublishedRating = place.rating != null && place.rating! > 0;
+    final effectivePublishedCount = (!hasPublishedRating && uniqueReviews.isEmpty)
+        ? 0
+        : (place.reviewCount > uniqueReviews.length
+            ? place.reviewCount
+            : uniqueReviews.length);
+    final effectiveRating = effectivePublishedCount > 0 ? place.rating : null;
+    void openAllReviewsHandler() {
+      if (onViewAllReviews != null) {
+        onViewAllReviews!();
+        return;
+      }
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => PlaceReviewsScreen(
+            placeId: place.id,
+            initialPlace: place,
+          ),
+        ),
+      );
+    }
     final isWideDetail = MediaQuery.sizeOf(context).width >= 680;
     final galleryUrls = <String>{
       if (place.coverImage != null) place.coverImage!,
@@ -874,7 +1256,7 @@ class PlaceDetailView extends StatelessWidget {
                         color: AppColors.textSecondary,
                       ),
                       const SizedBox(width: AppSpacing.xs),
-                      Flexible(
+                       Flexible(
                         child: Text(
                           place.destinationName!,
                           style: AppTypography.caption.copyWith(
@@ -885,6 +1267,62 @@ class PlaceDetailView extends StatelessWidget {
                     ],
                   ),
                 ],
+                const SizedBox(height: AppSpacing.sm),
+                InkWell(
+                  key: const Key('place_detail_hero_rating_summary'),
+                  borderRadius: AppRadius.pillRadius,
+                  onTap: effectivePublishedCount >= 6
+                      ? openAllReviewsHandler
+                      : null,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface.withValues(alpha: 0.88),
+                      borderRadius: AppRadius.pillRadius,
+                      border: Border.all(color: AppColors.softBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          (effectiveRating != null &&
+                                  effectiveRating > 0 &&
+                                  effectivePublishedCount > 0)
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          size: 16,
+                          color: (effectiveRating != null &&
+                                  effectiveRating > 0 &&
+                                  effectivePublishedCount > 0)
+                              ? Colors.amber
+                              : AppColors.textTertiary,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            formatVietnameseRatingSummary(
+                              effectiveRating,
+                              effectivePublishedCount,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.caption.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: (effectiveRating != null &&
+                                      effectiveRating > 0 &&
+                                      effectivePublishedCount > 0)
+                                  ? AppColors.textPrimary
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1126,8 +1564,9 @@ class PlaceDetailView extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     RatingView(
-                      rating: place.rating,
-                      reviewCount: place.reviewCount,
+                      key: const Key('place_detail_section_rating'),
+                      rating: effectiveRating,
+                      reviewCount: effectivePublishedCount,
                       iconSize: 18,
                     ),
                     if (onWriteReview != null)
@@ -1139,16 +1578,6 @@ class PlaceDetailView extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (uniqueReviews.isEmpty && place.reviewCount == 0) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'Hiện chưa có đánh giá của khách trong dữ liệu.',
-                    key: const Key('place_detail_no_reviews_notice'),
-                    style: AppTypography.bodyS.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
                 if (uniqueReviews.isNotEmpty) ...[
                   const Divider(height: AppSpacing.md),
                   for (final rev in uniqueReviews.take(5))
@@ -1174,7 +1603,7 @@ class PlaceDetailView extends StatelessWidget {
                               ),
                               const SizedBox(width: 2),
                               Text(
-                                rev.rating.toStringAsFixed(1),
+                                formatVietnameseRatingNumber(rev.rating),
                                 style: AppTypography.caption,
                               ),
                             ],
@@ -1184,6 +1613,20 @@ class PlaceDetailView extends StatelessWidget {
                         ],
                       ),
                     ),
+                ],
+                if (effectivePublishedCount >= 6) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const Key('place_detail_view_all_reviews_button'),
+                      onPressed: openAllReviewsHandler,
+                      icon: const Icon(Icons.forum_outlined, size: 17),
+                      label: Text(
+                        'Xem tất cả $effectivePublishedCount đánh giá',
+                      ),
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -1652,6 +2095,15 @@ class PlaceDetailView extends StatelessWidget {
                     backgroundColor: AppColors.primaryContainer,
                   ),
                   const SizedBox(height: 6),
+                ] else if (prov.ticketPriceStatus == 'route_shared') ...[
+                  const AppBadge(
+                    key: Key('place_detail_route_shared_badge'),
+                    label: 'Vé dùng chung theo tuyến',
+                    icon: Icons.route_rounded,
+                    color: AppColors.primary,
+                    backgroundColor: AppColors.primaryContainer,
+                  ),
+                  const SizedBox(height: 6),
                 ],
                 Text(
                   prov.ticketPriceSummary!,
@@ -1742,7 +2194,14 @@ class PlaceDetailView extends StatelessWidget {
                 _LinkRow(
                   key: const Key('place_detail_source_url'),
                   icon: Icons.open_in_new,
-                  text: place.source!.canonicalUrl,
+                  text: (place.source!.name
+                              .toLowerCase()
+                              .contains('openstreetmap') ||
+                          place.source!.canonicalUrl
+                              .toLowerCase()
+                              .contains('openstreetmap.org'))
+                      ? 'Xem địa điểm trên OpenStreetMap'
+                      : place.source!.canonicalUrl,
                   onTap: () => onOpenUrl(place.source!.canonicalUrl),
                 ),
                 if (place.source!.license != null ||

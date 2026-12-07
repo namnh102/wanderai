@@ -168,14 +168,16 @@ void main() {
         var writeReviewTapped = false;
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.lightTheme,
-            home: Scaffold(
-              body: PlaceDetailView(
-                place: place,
-                onOpenUrl: openedUrls.add,
-                onDirections: () {},
-                onWriteReview: () => writeReviewTapped = true,
+          ProviderScope(
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: Scaffold(
+                body: PlaceDetailView(
+                  place: place,
+                  onOpenUrl: openedUrls.add,
+                  onDirections: () {},
+                  onWriteReview: () => writeReviewTapped = true,
+                ),
               ),
             ),
           ),
