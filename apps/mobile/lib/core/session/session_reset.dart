@@ -71,7 +71,7 @@ void resetSessionScopedState(Ref ref, {required bool isAuthenticated}) {
       ref.read(profileProvider.notifier).resetForLogout();
     }
     if (ref.exists(recommendationProvider)) {
-      ref.invalidate(recommendationProvider);
+      ref.read(recommendationProvider.notifier).resetForLogout();
     }
     if (ref.exists(chatProvider)) {
       ref.read(chatProvider.notifier).resetForAuthTransition();
