@@ -32,6 +32,38 @@ class RecommendationRepository {
     int topK = defaultTopK,
     String model = defaultModel,
   }) async {
+    return _fetchInternal(
+      destination: destination,
+      topK: topK,
+      model: model,
+    );
+  }
+
+  /// Session- and revision-cancellable fetch used by [RecommendationNotifier].
+  /// Custom test subclasses that override [fetch] continue to work seamlessly.
+  Future<RecommendationResult> fetchCancellable({
+    required String destination,
+    int topK = defaultTopK,
+    String model = defaultModel,
+    CancelToken? cancelToken,
+  }) async {
+    if (runtimeType != RecommendationRepository) {
+      return fetch(destination: destination, topK: topK, model: model);
+    }
+    return _fetchInternal(
+      destination: destination,
+      topK: topK,
+      model: model,
+      cancelToken: cancelToken,
+    );
+  }
+
+  Future<RecommendationResult> _fetchInternal({
+    required String destination,
+    int topK = defaultTopK,
+    String model = defaultModel,
+    CancelToken? cancelToken,
+  }) async {
     try {
       final response = await _dio.get(
         '/places/recommendations',
@@ -40,6 +72,7 @@ class RecommendationRepository {
           'topK': topK,
           'model': model,
         },
+        cancelToken: cancelToken,
       );
       final data = response.data['data'] as Map<String, dynamic>;
       return RecommendationResult.fromJson(data);
