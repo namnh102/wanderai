@@ -1,5 +1,6 @@
 package com.example.wanderai_mobile
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 
 class TripReminderReceiver : BroadcastReceiver() {
@@ -26,6 +28,168 @@ class TripReminderReceiver : BroadcastReceiver() {
         const val EXTRA_STOP_TITLE = "gomate_reminder_stop_title"
         const val EXTRA_TIME_LABEL = "gomate_reminder_time_label"
         const val EXTRA_NOTE = "gomate_reminder_note"
+        const val EXTRA_IS_TRIP_REMINDER = "gomate_is_trip_reminder"
+
+        private const val PREFS_NAME = "gomate_trip_reminders_native"
+        private const val KEY_ACTIVE_USER_ID = "active_user_id"
+        private const val KEY_OWNER_IDS_PREFIX = "owner_notif_ids_"
+
+        private fun prefs(context: Context) =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        private fun ownerKey(ownerUserId: String): String =
+            "$KEY_OWNER_IDS_PREFIX${ownerUserId.trim().ifEmpty { "_anon_" }}"
+
+        fun syncActiveOwner(context: Context, ownerUserId: String?) {
+            val clean = ownerUserId?.trim() ?: ""
+            prefs(context).edit().putString(KEY_ACTIVE_USER_ID, clean).apply()
+            Log.i(
+                "GoMateReminder",
+                "[GoMate][NativeReminder] synced activeOwner=${clean.ifEmpty { "<none>" }}"
+            )
+        }
+
+        fun registerScheduledNotification(
+            context: Context,
+            ownerUserId: String,
+            notificationId: Int
+        ) {
+            if (notificationId == 0) return
+            val p = prefs(context)
+            val key = ownerKey(ownerUserId)
+            val updated = (p.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
+            updated.add(notificationId.toString())
+            val editor = p.edit().putStringSet(key, updated)
+            val cleanOwner = ownerUserId.trim()
+            if (cleanOwner.isNotEmpty()) {
+                editor.putString(KEY_ACTIVE_USER_ID, cleanOwner)
+            }
+            editor.apply()
+        }
+
+        fun unregisterNotification(context: Context, notificationId: Int) {
+            if (notificationId == 0) return
+            val idStr = notificationId.toString()
+            val p = prefs(context)
+            val all = p.all
+            val editor = p.edit()
+            var changed = false
+            for ((k, v) in all) {
+                if (k.startsWith(KEY_OWNER_IDS_PREFIX) && v is Set<*>) {
+                    if (v.contains(idStr)) {
+                        val copy = v.filterIsInstance<String>().toMutableSet()
+                        copy.remove(idStr)
+                        editor.putStringSet(k, copy)
+                        changed = true
+                    }
+                }
+            }
+            if (changed) {
+                editor.apply()
+            }
+        }
+
+        private fun cancelSingleAlarmAndNotification(
+            context: Context,
+            alarmManager: AlarmManager,
+            notifManager: NotificationManager,
+            notificationId: Int
+        ) {
+            if (notificationId == 0) return
+            val broadcastIntent = Intent(context, TripReminderReceiver::class.java).apply {
+                action = ACTION_FIRE_REMINDER
+            }
+            val piFlags = PendingIntent.FLAG_NO_CREATE or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            val existingPi = PendingIntent.getBroadcast(
+                context,
+                notificationId,
+                broadcastIntent,
+                piFlags
+            )
+            if (existingPi != null) {
+                alarmManager.cancel(existingPi)
+                existingPi.cancel()
+            }
+            notifManager.cancel(notificationId)
+        }
+
+        /**
+         * Cancels all pending AlarmManager reminder alarms AND removes all already-posted
+         * reminder notifications in the Android status bar belonging to [ownerUserId].
+         */
+        fun clearRemindersForOwner(
+            context: Context,
+            ownerUserId: String,
+            extraIds: List<Int> = emptyList()
+        ): Int {
+            val cleanOwner = ownerUserId.trim()
+            val p = prefs(context)
+            val key = ownerKey(cleanOwner)
+            val idsToCancel = mutableSetOf<Int>()
+
+            (p.getStringSet(key, emptySet()) ?: emptySet()).forEach { raw ->
+                raw.toIntOrNull()?.let { if (it != 0) idsToCancel.add(it) }
+            }
+            if (cleanOwner.isEmpty()) {
+                for ((k, v) in p.all) {
+                    if (k.startsWith(KEY_OWNER_IDS_PREFIX) && v is Set<*>) {
+                        v.filterIsInstance<String>().forEach { raw ->
+                            raw.toIntOrNull()?.let { if (it != 0) idsToCancel.add(it) }
+                        }
+                    }
+                }
+            }
+            extraIds.forEach { if (it != 0) idsToCancel.add(it) }
+
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val notifManager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            for (notifId in idsToCancel) {
+                cancelSingleAlarmAndNotification(context, alarmManager, notifManager, notifId)
+            }
+
+            var trayCleared = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                try {
+                    for (sbn in notifManager.activeNotifications) {
+                        if (sbn.packageName != context.packageName) continue
+                        val n = sbn.notification
+                        val isReminderChannel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            n.channelId == CHANNEL_ID
+                        } else {
+                            false
+                        }
+                        val isReminderFlag = n.extras?.getBoolean(EXTRA_IS_TRIP_REMINDER, false) == true
+                        if (!isReminderChannel && !isReminderFlag) continue
+
+                        val notifOwner = n.extras?.getString(EXTRA_OWNER_USER_ID)?.trim() ?: ""
+                        if (cleanOwner.isEmpty() || notifOwner.isEmpty() || notifOwner == cleanOwner) {
+                            notifManager.cancel(sbn.tag, sbn.id)
+                            cancelSingleAlarmAndNotification(context, alarmManager, notifManager, sbn.id)
+                            idsToCancel.add(sbn.id)
+                            trayCleared++
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w("GoMateReminder", "[GoMate][NativeReminder] activeNotifications scan warning: ${e.message}")
+                }
+            }
+
+            val editor = p.edit().remove(key)
+            val currentActive = p.getString(KEY_ACTIVE_USER_ID, null)
+            if (cleanOwner.isEmpty() || currentActive == cleanOwner) {
+                editor.putString(KEY_ACTIVE_USER_ID, "")
+            }
+            editor.apply()
+
+            Log.i(
+                "GoMateReminder",
+                "[GoMate][NativeReminder] cleared owner=${cleanOwner.ifEmpty { "<all>" }} ids=${idsToCancel.size} trayCleared=$trayCleared"
+            )
+            return idsToCancel.size
+        }
 
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -61,6 +225,23 @@ class TripReminderReceiver : BroadcastReceiver() {
         val note = intent.getStringExtra(EXTRA_NOTE) ?: ""
 
         if (tripId.isEmpty() || itemId.isEmpty()) {
+            return
+        }
+
+        // Privacy defense-in-depth: never display Account A's reminder or personal stop note
+        // after Account A has logged out or while Account B is actively using the device.
+        val cleanOwner = ownerUserId.trim()
+        val activeUserId = prefs(context).getString(KEY_ACTIVE_USER_ID, null)
+        if (cleanOwner.isNotEmpty() &&
+            cleanOwner != "local_session" &&
+            activeUserId != null &&
+            activeUserId != cleanOwner
+        ) {
+            unregisterNotification(context, notificationId)
+            Log.i(
+                "GoMateReminder",
+                "[GoMate][NativeReminder] suppressed firing for logged-out owner=$cleanOwner active=${activeUserId.ifEmpty { "<none>" }} notifId=$notificationId"
+            )
             return
         }
 
@@ -110,12 +291,18 @@ class TripReminderReceiver : BroadcastReceiver() {
             Notification.Builder(context)
         }
 
+        val metaExtras = Bundle().apply {
+            putBoolean(EXTRA_IS_TRIP_REMINDER, true)
+            putString(EXTRA_OWNER_USER_ID, cleanOwner)
+        }
+
         builder
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(titleText)
             .setContentText(summaryLine)
             .setStyle(Notification.BigTextStyle().bigText(bodyText))
             .setContentIntent(contentPendingIntent)
+            .addExtras(metaExtras)
             .setAutoCancel(true)
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)

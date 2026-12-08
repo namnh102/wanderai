@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,11 +28,15 @@ import 'stop_directions_map_screen.dart';
 class OnTripScreen extends ConsumerStatefulWidget {
   final String tripId;
   final String? initialItemId;
+  /// Optional override used by widget tests to verify release-mode hiding of
+  /// the debug-only 5-second test reminder button (`null` defaults to [kDebugMode]).
+  final bool? debugShowTest5sButtonOverride;
 
   const OnTripScreen({
     super.key,
     required this.tripId,
     this.initialItemId,
+    this.debugShowTest5sButtonOverride,
   });
 
   @override
@@ -1387,43 +1392,45 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                               icon: const Icon(Icons.snooze_rounded, size: 17),
                               label: const Text('Hoãn 10 phút'),
                             ),
-                            OutlinedButton.icon(
-                              key: const Key('on_trip_fire_5s_reminder_button'),
-                              onPressed: () async {
-                                await ref
-                                    .read(onTripCompanionProvider.notifier)
-                                    .scheduleOrUpdateReminder(
-                                      trip: trip,
-                                      day: activeDay,
-                                      item: activeItem,
-                                      leadMinutes: _selectedLeadMinutes,
-                                      fireAfterDurationOverride:
-                                          const Duration(seconds: 5),
+                            if (widget.debugShowTest5sButtonOverride ??
+                                kDebugMode)
+                              OutlinedButton.icon(
+                                key: const Key('on_trip_fire_5s_reminder_button'),
+                                onPressed: () async {
+                                  await ref
+                                      .read(onTripCompanionProvider.notifier)
+                                      .scheduleOrUpdateReminder(
+                                        trip: trip,
+                                        day: activeDay,
+                                        item: activeItem,
+                                        leadMinutes: _selectedLeadMinutes,
+                                        fireAfterDurationOverride:
+                                            const Duration(seconds: 5),
+                                      );
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context)
+                                    ..removeCurrentSnackBar()
+                                    ..showSnackBar(
+                                      const SnackBar(
+                                        key: Key(
+                                          'on_trip_reminder_test5s_snackbar',
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                        content: Text(
+                                          'Đã hẹn thông báo kiểm thử sau 5 giây',
+                                        ),
+                                      ),
                                     );
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context)
-                                  ..removeCurrentSnackBar()
-                                  ..showSnackBar(
-                                    const SnackBar(
-                                      key: Key(
-                                        'on_trip_reminder_test5s_snackbar',
-                                      ),
-                                      behavior: SnackBarBehavior.floating,
-                                      content: Text(
-                                        'Đã hẹn thông báo kiểm thử sau 5 giây',
-                                      ),
-                                    ),
-                                  );
-                              },
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 42),
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 42),
+                                ),
+                                icon: const Icon(
+                                  Icons.timer_outlined,
+                                  size: 17,
+                                ),
+                                label: const Text('Thử thông báo (5s)'),
                               ),
-                              icon: const Icon(
-                                Icons.timer_outlined,
-                                size: 17,
-                              ),
-                              label: const Text('Thử thông báo (5s)'),
-                            ),
                             TextButton.icon(
                               key: const Key('on_trip_cancel_reminder_button'),
                               onPressed: () async {

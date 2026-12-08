@@ -187,7 +187,19 @@ class _WanderAppState extends ConsumerState<WanderApp> {
   @override
   Widget build(BuildContext context) {
     ref.listen<AuthState>(authProvider, (prev, next) {
+      if (prev?.status == AuthStatus.authenticated &&
+          next.status != AuthStatus.authenticated) {
+        _deferredReminderTap = null;
+      }
       if (prev?.status != next.status && next.status != AuthStatus.unknown) {
+        if (next.status == AuthStatus.authenticated &&
+            (next.userId ?? '').trim().isNotEmpty) {
+          unawaited(
+            ref
+                .read(tripReminderPlatformServiceProvider)
+                .syncActiveOwner(next.userId!.trim()),
+          );
+        }
         _consumeInitialReminderIfAuthReady();
       }
     });
