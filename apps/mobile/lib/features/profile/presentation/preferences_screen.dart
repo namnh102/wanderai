@@ -12,7 +12,6 @@ import '../../../core/widgets/app_chip.dart';
 import '../../../core/widgets/app_loading.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
 import '../../home/providers/home_provider.dart';
-import '../../recommendations/providers/recommendation_provider.dart';
 import '../data/profile_models.dart';
 import '../providers/profile_provider.dart';
 
@@ -357,9 +356,6 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> {
                     : () async {
                         final saved = await notifier.savePreferences();
                         if (!mounted || !saved) return;
-                        if (ref.exists(recommendationProvider)) {
-                          ref.invalidate(recommendationProvider);
-                        }
                         if (ref.exists(homeProvider)) {
                           ref.invalidate(homeProvider);
                         }
