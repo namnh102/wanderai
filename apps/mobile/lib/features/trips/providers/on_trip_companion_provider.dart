@@ -76,13 +76,80 @@ class OnTripCompanionNotifier extends StateNotifier<OnTripCompanionState> {
         _ownerUserId = ownerUserId,
         super(OnTripCompanionState(ownerUserId: ownerUserId)) {
     if (_ownerUserId.isNotEmpty) {
+      unawaited(_reminderService.syncActiveOwner(_ownerUserId));
       _loadFuture = _hydrateFromPrefs();
     } else {
       state = state.copyWith(loadedFromDisk: true);
     }
   }
 
-  String get _prefsStorageKey => 'gomate_on_trip_companion_v1_$_ownerUserId';
+  static String prefsKeyForOwner(String ownerUserId) =>
+      'gomate_on_trip_companion_v1_$ownerUserId';
+
+  String get _prefsStorageKey => prefsKeyForOwner(_ownerUserId);
+
+  /// Cancels every pending OS alarm AND removes every already-posted reminder
+  /// notification in the Android notification shade for [ownerUserId] on logout,
+  /// even if `OnTripScreen` was not opened in the current app launch.
+  static Future<void> purgeOwnerRemindersOnLogout({
+    required String ownerUserId,
+    required TripReminderPlatformService reminderService,
+    Iterable<int> additionalNotificationIds = const [],
+  }) async {
+    final cleanOwner = ownerUserId.trim();
+    final collectedIds = <int>{
+      for (final id in additionalNotificationIds)
+        if (id != 0) id,
+    };
+
+    if (cleanOwner.isNotEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final storageKey = prefsKeyForOwner(cleanOwner);
+        final raw = prefs.getString(storageKey);
+        if (raw != null && raw.trim().isNotEmpty) {
+          final decoded = jsonDecode(raw) as Map<String, dynamic>;
+          final rawStops = decoded['stops'];
+          if (rawStops is Map<String, dynamic>) {
+            var mutated = false;
+            final updatedStops = <String, dynamic>{};
+            rawStops.forEach((k, v) {
+              if (v is Map<String, dynamic>) {
+                final st = OnTripStopState.fromJson(v);
+                if (st.notificationId != 0) {
+                  collectedIds.add(st.notificationId);
+                }
+                if (st.hasActiveReminder) {
+                  mutated = true;
+                  updatedStops[k] = st
+                      .copyWith(
+                        reminderStatus: StopReminderStatus.cancelled,
+                        clearReminderHm: true,
+                        clearTriggerAt: true,
+                        clearSnoozed: true,
+                      )
+                      .toJson();
+                } else {
+                  updatedStops[k] = v;
+                }
+              }
+            });
+            if (mutated) {
+              decoded['stops'] = updatedStops;
+              await prefs.setString(storageKey, jsonEncode(decoded));
+            }
+          }
+        }
+      } catch (_) {
+        // Safe fallback in isolated tests without SharedPreferences mock.
+      }
+    }
+
+    await reminderService.clearRemindersForOwner(
+      cleanOwner,
+      knownNotificationIds: collectedIds.toList(),
+    );
+  }
 
   Future<void> ensureHydrated() async {
     if (_loadFuture != null) {
@@ -183,6 +250,19 @@ class OnTripCompanionNotifier extends StateNotifier<OnTripCompanionState> {
   }
 
   void resetForSessionSwitch() {
+    final ids = state.stopsByKey.values
+        .map((e) => e.notificationId)
+        .where((id) => id != 0)
+        .toList();
+    if (_ownerUserId.isNotEmpty || ids.isNotEmpty) {
+      unawaited(
+        purgeOwnerRemindersOnLogout(
+          ownerUserId: _ownerUserId,
+          reminderService: _reminderService,
+          additionalNotificationIds: ids,
+        ),
+      );
+    }
     state = const OnTripCompanionState(loadedFromDisk: true);
   }
 

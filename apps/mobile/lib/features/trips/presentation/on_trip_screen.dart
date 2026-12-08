@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,23 +16,119 @@ import '../../../core/widgets/app_state_banner.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
 import '../../location/providers/user_location_provider.dart';
+import '../../ai_chat/providers/chat_provider.dart';
 import '../../map/data/place_model.dart';
 import '../../map/providers/map_provider.dart';
 import '../../places/data/navigation_service.dart';
 import '../data/on_trip_companion_models.dart';
 import '../data/trip_models.dart';
+import '../data/wandy_ontrip_action_models.dart';
 import '../providers/on_trip_companion_provider.dart';
 import '../providers/trip_provider.dart';
 import 'stop_directions_map_screen.dart';
 
+/// Shared map-pin & directions launcher reused by BOTH `OnTripScreen` and
+/// Wandy's On-Trip Directions Card so opening directions for a stop always
+/// targets the exact verified `placeId` and coordinates.
+Future<void> openOnTripStopDirectionsMap(
+  BuildContext context,
+  WidgetRef ref, {
+  required TripModel trip,
+  required ItineraryItemModel item,
+  OnTripStopState? stopState,
+  PlaceModel? resolvedPlace,
+}) async {
+  final companionNotifier = ref.read(onTripCompanionProvider.notifier);
+  await companionNotifier.selectActiveStop(trip.id, item.id);
+
+  final stopName = resolveStopDisplayName(item);
+  final effectiveStopState =
+      stopState ?? ref.read(onTripCompanionProvider).stopState(trip.id, item.id);
+  var place =
+      resolvedPlace ?? companionNotifier.getCachedPlace(item.placeId);
+  var lat = item.placeLatitude ?? place?.latitude;
+  var lng = item.placeLongitude ?? place?.longitude;
+  final pid = item.placeId?.trim() ?? '';
+
+  if (!hasValidGeoCoordinates(lat, lng) && pid.isNotEmpty) {
+    try {
+      final fetched =
+          await ref.read(placeRepositoryProvider).getPlaceById(pid);
+      await companionNotifier.cacheResolvedPlace(fetched);
+      place = fetched;
+      lat = fetched.latitude;
+      lng = fetched.longitude;
+    } catch (_) {}
+  }
+
+  if (!context.mounted) return;
+  final verifiedAddr = (item.placeAddress?.trim().isNotEmpty == true)
+      ? item.placeAddress!.trim()
+      : ((place != null && place.hasAddress) ? place.address!.trim() : null);
+
+  if (!hasValidGeoCoordinates(lat, lng)) {
+    await companionNotifier.recordStopDataIssue(
+      tripId: trip.id,
+      itemId: item.id,
+      placeId: pid.isEmpty ? null : pid,
+      stopName: stopName,
+      issueCode: pid.isEmpty
+          ? 'MISSING_PLACE_ID'
+          : 'AMBIGUOUS_OR_MISSING_COORDINATES',
+      verifiedAddress: verifiedAddr,
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const Key('on_trip_missing_coords_snackbar'),
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            verifiedAddr != null
+                ? 'Chưa thể chỉ đường vì chặng "$stopName" chưa có tọa độ bản đồ xác minh (mã ${item.id}). Bạn có thể sao chép địa chỉ trên thẻ.'
+                : 'Chưa thể chỉ đường vì chặng "$stopName" chưa gắn địa điểm hoặc thiếu tọa độ bản đồ xác minh (mã ${item.id}) — đã ghi mã chặng báo Ô giữa.',
+          ),
+        ),
+      );
+    return;
+  }
+
+  final effectiveStart = effectiveStopState?.overrideStartTime ?? item.startTime;
+  final effectiveEnd = effectiveStopState?.overrideEndTime ?? item.endTime;
+  final approvedHours = formatItineraryTimeRange(effectiveStart, effectiveEnd);
+
+  await context.push(
+    '/trips/${trip.id}/on-trip/map?itemId=${Uri.encodeComponent(item.id)}',
+    extra: StopDirectionsMapArgs(
+      tripId: trip.id,
+      tripTitle: trip.title,
+      itemId: item.id,
+      orderIndex: item.orderIndex,
+      stopName: stopName,
+      approvedHours: approvedHours,
+      verifiedAddress: verifiedAddr,
+      placeId: pid.isEmpty ? null : pid,
+      latitude: lat!,
+      longitude: lng!,
+      transportMode: item.transportMode,
+      resolvedPlace: place,
+    ),
+  );
+}
+
 class OnTripScreen extends ConsumerStatefulWidget {
   final String tripId;
   final String? initialItemId;
+  /// Optional override used by widget tests to verify release-mode hiding of
+  /// the debug-only 5-second test reminder button (`null` defaults to [kDebugMode]).
+  final bool? debugShowTest5sButtonOverride;
 
   const OnTripScreen({
     super.key,
     required this.tripId,
     this.initialItemId,
+    this.debugShowTest5sButtonOverride,
   });
 
   @override
@@ -243,79 +340,34 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
     required OnTripStopState? stopState,
     required PlaceModel? resolvedPlace,
   }) async {
-    final companionNotifier = ref.read(onTripCompanionProvider.notifier);
-    await companionNotifier.selectActiveStop(trip.id, item.id);
+    await openOnTripStopDirectionsMap(
+      context,
+      ref,
+      trip: trip,
+      item: item,
+      stopState: stopState,
+      resolvedPlace: resolvedPlace,
+    );
+  }
 
+  void _openWandyForStop({
+    required TripModel trip,
+    required ItineraryItemModel item,
+  }) {
     final stopName = resolveStopDisplayName(item);
-    var lat = item.placeLatitude ?? resolvedPlace?.latitude;
-    var lng = item.placeLongitude ?? resolvedPlace?.longitude;
-    var place = resolvedPlace;
-    final pid = item.placeId?.trim() ?? '';
-
-    if (!hasValidGeoCoordinates(lat, lng) && pid.isNotEmpty) {
-      try {
-        final fetched =
-            await ref.read(placeRepositoryProvider).getPlaceById(pid);
-        await companionNotifier.cacheResolvedPlace(fetched);
-        place = fetched;
-        lat = fetched.latitude;
-        lng = fetched.longitude;
-      } catch (_) {}
-    }
-
-    if (!mounted) return;
-    final verifiedAddr = (item.placeAddress?.trim().isNotEmpty == true)
-        ? item.placeAddress!.trim()
-        : ((place != null && place.hasAddress) ? place.address!.trim() : null);
-
-    if (!hasValidGeoCoordinates(lat, lng)) {
-      await companionNotifier.recordStopDataIssue(
-        tripId: trip.id,
-        itemId: item.id,
-        placeId: pid.isEmpty ? null : pid,
-        stopName: stopName,
-        issueCode: pid.isEmpty
-            ? 'MISSING_PLACE_ID'
-            : 'AMBIGUOUS_OR_MISSING_COORDINATES',
-        verifiedAddress: verifiedAddr,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..removeCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            key: const Key('on_trip_missing_coords_snackbar'),
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              verifiedAddr != null
-                  ? 'Chưa thể chỉ đường vì chặng "$stopName" chưa có tọa độ bản đồ xác minh (mã ${item.id}). Bạn có thể sao chép địa chỉ trên thẻ.'
-                  : 'Chưa thể chỉ đường vì chặng "$stopName" chưa gắn địa điểm hoặc thiếu tọa độ bản đồ xác minh (mã ${item.id}) — đã ghi mã chặng báo Ô giữa.',
-            ),
-          ),
-        );
-      return;
-    }
-
-    final effectiveStart = stopState?.overrideStartTime ?? item.startTime;
-    final effectiveEnd = stopState?.overrideEndTime ?? item.endTime;
-    final approvedHours = formatItineraryTimeRange(effectiveStart, effectiveEnd);
-
-    await context.push(
-      '/trips/${trip.id}/on-trip/map?itemId=${Uri.encodeComponent(item.id)}',
-      extra: StopDirectionsMapArgs(
-        tripId: trip.id,
-        tripTitle: trip.title,
-        itemId: item.id,
-        orderIndex: item.orderIndex,
-        stopName: stopName,
-        approvedHours: approvedHours,
-        verifiedAddress: verifiedAddr,
-        placeId: pid.isEmpty ? null : pid,
-        latitude: lat!,
-        longitude: lng!,
-        transportMode: item.transportMode,
-        resolvedPlace: place,
-      ),
+    final handoff = WandyOnTripHandoffContext(
+      tripId: trip.id,
+      itemId: item.id,
+      tripTitle: trip.title,
+      stopName: stopName,
+      placeId: item.placeId,
+    );
+    ref.read(pendingOnTripWandyHandoffProvider.notifier).state = handoff;
+    ref.read(chatProvider.notifier).bindOnTripContext(handoff);
+    ref.read(wandyReturnLocationProvider.notifier).state =
+        '/trips/${trip.id}/on-trip?itemId=${Uri.encodeComponent(item.id)}';
+    context.push(
+      '/wandy-chat?tripId=${Uri.encodeComponent(trip.id)}&itemId=${Uri.encodeComponent(item.id)}',
     );
   }
 
@@ -580,6 +632,25 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
             ),
           ],
         ),
+        actions: [
+          Semantics(
+            button: true,
+            excludeSemantics: true,
+            label: 'Hỏi Wandy về chặng ${resolveStopDisplayName(activeItem)}',
+            child: IconButton(
+              key: const Key('on_trip_appbar_wandy_button'),
+              icon: const Icon(
+                Icons.auto_awesome_outlined,
+                color: AppColors.primary,
+              ),
+              tooltip: 'Hỏi Wandy',
+              onPressed: () => _openWandyForStop(
+                trip: trip,
+                item: activeItem,
+              ),
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
         top: false,
@@ -1164,6 +1235,49 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: AppSpacing.sm),
+                      SizedBox(
+                        width: double.infinity,
+                        child: Semantics(
+                          button: true,
+                          excludeSemantics: true,
+                          label: 'Hỏi Wandy về chặng $stopName',
+                          child: FilledButton.tonalIcon(
+                            key: const Key('on_trip_ask_wandy_button'),
+                            onPressed: () => _openWandyForStop(
+                              trip: trip,
+                              item: activeItem,
+                            ),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 44),
+                              backgroundColor: AppColors.primaryContainer
+                                  .withValues(alpha: 0.7),
+                              foregroundColor: AppColors.primary,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(
+                                  color:
+                                      AppColors.primary.withValues(alpha: 0.35),
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              'Hỏi Wandy (nhắc lịch · ghi chú · chỉ đường)',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1391,43 +1505,45 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                               icon: const Icon(Icons.snooze_rounded, size: 17),
                               label: const Text('Hoãn 10 phút'),
                             ),
-                            OutlinedButton.icon(
-                              key: const Key('on_trip_fire_5s_reminder_button'),
-                              onPressed: () async {
-                                await ref
-                                    .read(onTripCompanionProvider.notifier)
-                                    .scheduleOrUpdateReminder(
-                                      trip: trip,
-                                      day: activeDay,
-                                      item: activeItem,
-                                      leadMinutes: _selectedLeadMinutes,
-                                      fireAfterDurationOverride:
-                                          const Duration(seconds: 5),
+                            if (widget.debugShowTest5sButtonOverride ??
+                                kDebugMode)
+                              OutlinedButton.icon(
+                                key: const Key('on_trip_fire_5s_reminder_button'),
+                                onPressed: () async {
+                                  await ref
+                                      .read(onTripCompanionProvider.notifier)
+                                      .scheduleOrUpdateReminder(
+                                        trip: trip,
+                                        day: activeDay,
+                                        item: activeItem,
+                                        leadMinutes: _selectedLeadMinutes,
+                                        fireAfterDurationOverride:
+                                            const Duration(seconds: 5),
+                                      );
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context)
+                                    ..removeCurrentSnackBar()
+                                    ..showSnackBar(
+                                      const SnackBar(
+                                        key: Key(
+                                          'on_trip_reminder_test5s_snackbar',
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                        content: Text(
+                                          'Đã hẹn thông báo kiểm thử sau 5 giây',
+                                        ),
+                                      ),
                                     );
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context)
-                                  ..removeCurrentSnackBar()
-                                  ..showSnackBar(
-                                    const SnackBar(
-                                      key: Key(
-                                        'on_trip_reminder_test5s_snackbar',
-                                      ),
-                                      behavior: SnackBarBehavior.floating,
-                                      content: Text(
-                                        'Đã hẹn thông báo kiểm thử sau 5 giây',
-                                      ),
-                                    ),
-                                  );
-                              },
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 42),
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 42),
+                                ),
+                                icon: const Icon(
+                                  Icons.timer_outlined,
+                                  size: 17,
+                                ),
+                                label: const Text('Thử thông báo (5s)'),
                               ),
-                              icon: const Icon(
-                                Icons.timer_outlined,
-                                size: 17,
-                              ),
-                              label: const Text('Thử thông báo (5s)'),
-                            ),
                             TextButton.icon(
                               key: const Key('on_trip_cancel_reminder_button'),
                               onPressed: () async {

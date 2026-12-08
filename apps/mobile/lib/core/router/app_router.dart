@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,8 @@ import '../../features/ai_chat/providers/chat_provider.dart';
 import '../../features/trips/presentation/trip_list_screen.dart';
 import '../../features/trips/presentation/trip_form_screen.dart';
 import '../../features/trips/presentation/trip_detail_screen.dart';
+import '../../features/trips/data/trip_reminder_platform_service.dart';
+import '../../features/trips/providers/on_trip_companion_provider.dart';
 import '../../features/trips/presentation/on_trip_screen.dart';
 import '../../features/trips/presentation/stop_directions_map_screen.dart';
 import '../../features/groups/presentation/group_list_screen.dart';
@@ -82,8 +85,31 @@ class RouterNotifier extends ChangeNotifier {
                         next.userId != null &&
                         previous?.userId != next.userId));
         if (statusChanged || switchedAuthenticatedSession) {
+          final departingOwnerId =
+              previous?.status == AuthStatus.authenticated
+                  ? (previous?.userId ?? '').trim()
+                  : '';
+          if (previous?.status == AuthStatus.authenticated &&
+              (next.status != AuthStatus.authenticated ||
+                  switchedAuthenticatedSession)) {
+            unawaited(
+              OnTripCompanionNotifier.purgeOwnerRemindersOnLogout(
+                ownerUserId: departingOwnerId,
+                reminderService:
+                    _ref.read(tripReminderPlatformServiceProvider),
+              ),
+            );
+          }
           if (next.status == AuthStatus.authenticated) {
             _ref.read(guestBrowseModeProvider.notifier).state = false;
+            final nextUserId = (next.userId ?? '').trim();
+            if (nextUserId.isNotEmpty) {
+              unawaited(
+                _ref
+                    .read(tripReminderPlatformServiceProvider)
+                    .syncActiveOwner(nextUserId),
+              );
+            }
           } else {
             _ref.read(guestBrowseModeProvider.notifier).state = false;
             _ref.read(postLoginRedirectProvider.notifier).state = null;
@@ -284,7 +310,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/wandy-chat',
-        builder: (context, state) => const AiChatScreen(),
+        builder: (context, state) => AiChatScreen(
+          initialTripId: state.uri.queryParameters['tripId'],
+          initialItemId: state.uri.queryParameters['itemId'],
+        ),
       ),
       GoRoute(
         path: '/profile',

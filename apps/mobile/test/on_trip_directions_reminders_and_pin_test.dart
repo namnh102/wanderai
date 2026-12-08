@@ -745,5 +745,144 @@ void main() {
         expect(find.text('Vé bảo tàng: 20.000đ'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Mục 1 Privacy Fix: A logout cancels pending alarms & clears A posted shade notifications while keeping cross-account tap guard and hiding 5s button in release',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final trip = _buildStudentTwoStopPlusAmbiguousTrip();
+        final reminderSvc = InMemoryTripReminderPlatformService();
+
+        // 1. Account A schedules a reminder and also has an already-posted notification in the shade
+        final notifierA = OnTripCompanionNotifier(
+          reminderService: reminderSvc,
+          ownerUserId: 'user-a',
+        );
+        await notifierA.ensureHydrated();
+        await notifierA.saveStopNote(
+          trip: trip,
+          day: trip.itineraries.first,
+          item: trip.itineraries.first.items.first,
+          note: 'Ghi chú riêng tư của A không được lộ sang B',
+        );
+        final scheduledA = await notifierA.scheduleOrUpdateReminder(
+          trip: trip,
+          day: trip.itineraries.first,
+          item: trip.itineraries.first.items.first,
+          leadMinutes: 15,
+        );
+        expect(scheduledA, isNotNull);
+        final notifIdA = scheduledA!.notificationId;
+        const postedOldNotifIdA = 777001;
+        reminderSvc.simulatePostedShadeNotification(
+          notificationId: postedOldNotifIdA,
+          ownerUserId: 'user-a',
+        );
+        // Unrelated notification belonging to Account B should NOT be touched when A logs out
+        reminderSvc.simulatePostedShadeNotification(
+          notificationId: 888002,
+          ownerUserId: 'user-b',
+        );
+
+        expect(reminderSvc.scheduledByNotificationId.containsKey(notifIdA), isTrue);
+        expect(
+          reminderSvc.postedShadeNotificationsById.containsKey(postedOldNotifIdA),
+          isTrue,
+        );
+        expect(reminderSvc.activeOwnerUserId, 'user-a');
+
+        // 2. Account A logs out (even if OnTripScreen is closed -> purgeOwnerRemindersOnLogout runs)
+        await OnTripCompanionNotifier.purgeOwnerRemindersOnLogout(
+          ownerUserId: 'user-a',
+          reminderService: reminderSvc,
+        );
+
+        expect(reminderSvc.scheduledByNotificationId.containsKey(notifIdA), isFalse);
+        expect(
+          reminderSvc.postedShadeNotificationsById.containsKey(postedOldNotifIdA),
+          isFalse,
+        );
+        expect(reminderSvc.cancelledNotificationIds, contains(notifIdA));
+        expect(reminderSvc.cancelledNotificationIds, contains(postedOldNotifIdA));
+        expect(reminderSvc.clearedOwners, contains('user-a'));
+        expect(reminderSvc.activeOwnerUserId, isEmpty);
+        // Account B's notification remains untouched
+        expect(reminderSvc.postedShadeNotificationsById.containsKey(888002), isTrue);
+
+        // Verify persisted disk state for user-a also marked reminder as cancelled
+        final rehydratedA = OnTripCompanionNotifier(
+          reminderService: reminderSvc,
+          ownerUserId: 'user-a',
+        );
+        await rehydratedA.ensureHydrated();
+        final stopAfterLogout = rehydratedA.state.stopState(
+          trip.id,
+          trip.itineraries.first.items.first.id,
+        );
+        expect(stopAfterLogout?.hasActiveReminder, isFalse);
+
+        // 3. Verify "Thử thông báo (5s)" button is shown in debug mode and hidden in release mode
+        final tripRepo = _FakeTripRepo(trip);
+        final container = ProviderContainer(
+          overrides: [
+            currentTripViewerIdProvider.overrideWithValue('user-a'),
+            tripRepositoryProvider.overrideWithValue(tripRepo),
+            tripReminderPlatformServiceProvider.overrideWithValue(reminderSvc),
+          ],
+        );
+        addTearDown(() {
+          container.dispose();
+          reminderSvc.dispose();
+        });
+
+        // Schedule reminder again so active reminder controls render
+        await container
+            .read(onTripCompanionProvider.notifier)
+            .scheduleOrUpdateReminder(
+              trip: trip,
+              day: trip.itineraries.first,
+              item: trip.itineraries.first.items.first,
+              leadMinutes: 15,
+            );
+
+        // Debug mode (default in flutter test): 5s button exists
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: OnTripScreen(
+                tripId: trip.id,
+                debugShowTest5sButtonOverride: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('on_trip_fire_5s_reminder_button')),
+          findsOneWidget,
+        );
+
+        // Release mode (`debugShowTest5sButtonOverride: false`, matching `kDebugMode == false` in --release APK): 5s button is hidden!
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: OnTripScreen(
+                tripId: trip.id,
+                debugShowTest5sButtonOverride: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('on_trip_fire_5s_reminder_button')),
+          findsNothing,
+        );
+      },
+    );
   });
 }

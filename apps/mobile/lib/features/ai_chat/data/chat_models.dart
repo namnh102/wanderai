@@ -1,5 +1,6 @@
 /// Strongly typed AI Chat models matching NestJS and FastAPI contracts.
 import '../../map/data/place_model.dart';
+import '../../trips/data/wandy_ontrip_action_models.dart';
 
 const String kEmptyVerifiedPoiPhotosText =
     'GoMate chưa có ảnh đã xác minh cho địa điểm này';
@@ -2422,6 +2423,7 @@ class ChatMessage {
   final WandyServerTiming? serverTiming;
   final Map<String, String> sourceCityByUrl;
   final List<WandyPlaceCandidate> comparisonPlaces;
+  final WandyOnTripActionProposal? onTripProposal;
 
   const ChatMessage({
     required this.id,
@@ -2452,6 +2454,7 @@ class ChatMessage {
     this.serverTiming,
     this.sourceCityByUrl = const {},
     this.comparisonPlaces = const [],
+    this.onTripProposal,
   });
 
   bool get isUser => role == MessageRole.user;
@@ -2486,6 +2489,7 @@ class ChatMessage {
     WandyServerTiming? serverTiming,
     Map<String, String>? sourceCityByUrl,
     List<WandyPlaceCandidate>? comparisonPlaces,
+    WandyOnTripActionProposal? onTripProposal,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -2516,6 +2520,7 @@ class ChatMessage {
       serverTiming: serverTiming ?? this.serverTiming,
       sourceCityByUrl: sourceCityByUrl ?? this.sourceCityByUrl,
       comparisonPlaces: comparisonPlaces ?? this.comparisonPlaces,
+      onTripProposal: onTripProposal ?? this.onTripProposal,
     );
   }
 }
@@ -2525,12 +2530,16 @@ class ChatRequest {
   final String? sessionId;
   final String? placeId;
   final String? placeName;
+  final String? tripId;
+  final String? itemId;
 
   const ChatRequest({
     required this.message,
     this.sessionId,
     this.placeId,
     this.placeName,
+    this.tripId,
+    this.itemId,
   });
 
   Map<String, dynamic> toJson() => {
@@ -2538,6 +2547,8 @@ class ChatRequest {
         if (sessionId != null) 'session_id': sessionId,
         if (placeId != null) 'place_id': placeId,
         if (placeName != null) 'place_name': placeName,
+        if (tripId != null) 'trip_id': tripId,
+        if (itemId != null) 'item_id': itemId,
       };
 }
 
@@ -2560,6 +2571,8 @@ class ChatResponse {
   final List<WandyPlaceCandidate> placeCandidates;
   final String? answerMode;
   final WandyServerTiming? timingMs;
+  final Map<String, dynamic>? stopReminderProposal;
+  final Map<String, dynamic>? stopContext;
 
   const ChatResponse({
     required this.reply,
@@ -2579,6 +2592,8 @@ class ChatResponse {
     this.placeCandidates = const [],
     this.answerMode,
     this.timingMs,
+    this.stopReminderProposal,
+    this.stopContext,
   });
 
   factory ChatResponse.fromJson(Map<String, dynamic> json) {
@@ -2629,6 +2644,9 @@ class ChatResponse {
       }
     }
     final rawTiming = json['timing_ms'] ?? json['timingMs'];
+    final rawStopProposal =
+        json['stop_reminder_proposal'] ?? json['stopReminderProposal'];
+    final rawStopContext = json['stop_context'] ?? json['stopContext'];
 
     return ChatResponse(
       reply: json['reply'] as String? ?? '',
@@ -2665,6 +2683,12 @@ class ChatResponse {
           ?.trim(),
       timingMs: rawTiming is Map<String, dynamic>
           ? WandyServerTiming.fromJson(rawTiming)
+          : null,
+      stopReminderProposal: rawStopProposal is Map<String, dynamic>
+          ? Map<String, dynamic>.from(rawStopProposal)
+          : null,
+      stopContext: rawStopContext is Map<String, dynamic>
+          ? Map<String, dynamic>.from(rawStopContext)
           : null,
     );
   }

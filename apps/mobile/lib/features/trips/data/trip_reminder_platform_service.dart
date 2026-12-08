@@ -38,6 +38,17 @@ abstract class TripReminderPlatformService {
 
   Future<void> cancelReminder(int notificationId);
 
+  /// Updates the native active signed-in user so background alarms belonging to
+  /// a logged-out account are suppressed before posting private notes.
+  Future<void> syncActiveOwner(String? ownerUserId);
+
+  /// Cancels every pending OS alarm AND clears every already-posted reminder
+  /// notification in the Android notification shade belonging to [ownerUserId].
+  Future<void> clearRemindersForOwner(
+    String ownerUserId, {
+    List<int> knownNotificationIds = const [],
+  });
+
   Future<ReminderTapPayload?> consumeInitialLaunchPayload();
 }
 
@@ -115,6 +126,32 @@ class MethodChannelTripReminderService implements TripReminderPlatformService {
   }
 
   @override
+  Future<void> syncActiveOwner(String? ownerUserId) async {
+    try {
+      await _channel.invokeMethod('syncActiveOwner', {
+        'ownerUserId': ownerUserId?.trim() ?? '',
+      });
+    } on MissingPluginException {
+      // Safe no-op in non-Android / isolated widget test environments.
+    }
+  }
+
+  @override
+  Future<void> clearRemindersForOwner(
+    String ownerUserId, {
+    List<int> knownNotificationIds = const [],
+  }) async {
+    try {
+      await _channel.invokeMethod('clearRemindersForOwner', {
+        'ownerUserId': ownerUserId.trim(),
+        'notificationIds': knownNotificationIds,
+      });
+    } on MissingPluginException {
+      // Safe no-op in non-Android / isolated widget test environments.
+    }
+  }
+
+  @override
   Future<ReminderTapPayload?> consumeInitialLaunchPayload() async {
     try {
       final raw = await _channel
@@ -137,7 +174,13 @@ class InMemoryTripReminderPlatformService
     implements TripReminderPlatformService {
   final Map<int, ScheduledPlatformReminderRecord> scheduledByNotificationId =
       {};
+  /// Simulates notifications already posted in the Android status-bar shade,
+  /// keyed by `notificationId` -> `ownerUserId`.
+  final Map<int, String> postedShadeNotificationsById = {};
   final List<int> cancelledNotificationIds = [];
+  final List<String> clearedOwners = [];
+  int scheduleCallCount = 0;
+  String activeOwnerUserId = '';
   ReminderTapPayload? pendingInitialPayload;
   bool permissionGranted = true;
 
@@ -151,18 +194,66 @@ class InMemoryTripReminderPlatformService
     _tapController.add(payload);
   }
 
+  void simulatePostedShadeNotification({
+    required int notificationId,
+    required String ownerUserId,
+  }) {
+    postedShadeNotificationsById[notificationId] = ownerUserId.trim();
+  }
+
   @override
   Future<bool> requestPermission() async => permissionGranted;
 
   @override
   Future<void> scheduleReminder(ScheduledPlatformReminderRecord record) async {
+    scheduleCallCount++;
     scheduledByNotificationId[record.notificationId] = record;
+    if (record.ownerUserId.trim().isNotEmpty) {
+      activeOwnerUserId = record.ownerUserId.trim();
+    }
   }
 
   @override
   Future<void> cancelReminder(int notificationId) async {
     scheduledByNotificationId.remove(notificationId);
+    postedShadeNotificationsById.remove(notificationId);
     cancelledNotificationIds.add(notificationId);
+  }
+
+  @override
+  Future<void> syncActiveOwner(String? ownerUserId) async {
+    activeOwnerUserId = ownerUserId?.trim() ?? '';
+  }
+
+  @override
+  Future<void> clearRemindersForOwner(
+    String ownerUserId, {
+    List<int> knownNotificationIds = const [],
+  }) async {
+    final cleanOwner = ownerUserId.trim();
+    clearedOwners.add(cleanOwner);
+    final idsToRemove = <int>{...knownNotificationIds};
+
+    scheduledByNotificationId.forEach((id, rec) {
+      if (cleanOwner.isEmpty || rec.ownerUserId.trim() == cleanOwner) {
+        idsToRemove.add(id);
+      }
+    });
+    postedShadeNotificationsById.forEach((id, owner) {
+      if (cleanOwner.isEmpty || owner.isEmpty || owner == cleanOwner) {
+        idsToRemove.add(id);
+      }
+    });
+
+    for (final id in idsToRemove) {
+      if (id == 0) continue;
+      scheduledByNotificationId.remove(id);
+      postedShadeNotificationsById.remove(id);
+      cancelledNotificationIds.add(id);
+    }
+    if (cleanOwner.isEmpty || activeOwnerUserId == cleanOwner) {
+      activeOwnerUserId = '';
+    }
   }
 
   @override

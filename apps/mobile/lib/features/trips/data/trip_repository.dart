@@ -93,6 +93,38 @@ class TripRepository {
     await _dio.delete('/trips/$tripId/itinerary/$itemId');
   }
 
+  /// PATCH /trips/:id/itinerary/:itemId — Update time / notes / activity of a stop
+  Future<ItineraryItemModel> updateItineraryItem(
+    String tripId,
+    String itemId, {
+    String? activity,
+    String? startTime,
+    String? endTime,
+    String? notes,
+  }) async {
+    final payload = <String, dynamic>{
+      if (activity != null) 'activity': activity,
+      if (startTime != null) 'startTime': startTime,
+      if (endTime != null) 'endTime': endTime,
+      if (notes != null) 'notes': notes,
+    };
+    final response = await _dio.patch(
+      '/trips/$tripId/itinerary/$itemId',
+      data: payload,
+    );
+    final data = response.data;
+    if (data is Map<String, dynamic> && data['data'] is Map<String, dynamic>) {
+      return ItineraryItemModel.fromJson(
+        data['data'] as Map<String, dynamic>,
+      );
+    }
+    throw DioException(
+      requestOptions: response.requestOptions,
+      response: response,
+      error: 'Failed to update itinerary item',
+    );
+  }
+
   /// PUT /trips/:id/itinerary/reorder — Persist reordered itinerary sequence (WP-TRIP-01)
   Future<TripModel> reorderItineraryItems(
     String tripId,
