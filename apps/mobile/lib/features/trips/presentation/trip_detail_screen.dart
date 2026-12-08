@@ -416,18 +416,52 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     }
   }
 
+  List<WandySuggestedStopSlot> _resolveBaselineStopsForPreview(
+    AiPlanPreviewModel plan,
+    PendingWandyPlanHandoff? wandyHandoff,
+  ) {
+    if (wandyHandoff == null) return const [];
+    final serverPreserved = plan.preservedContext;
+    return extractReliableSuggestedStopsFromChat(
+      initialChatReply: wandyHandoff.initialChatReply,
+      rawPrompt: wandyHandoff.rawPrompt,
+      planningContext: wandyHandoff.planningContext,
+      preservedPlaceId: serverPreserved?.contextPlaceId,
+      preservedPlaceName: serverPreserved?.contextPlaceName,
+      preservedTimeStart: serverPreserved?.timeWindowStart,
+      preservedTimeEnd: serverPreserved?.timeWindowEnd,
+    );
+  }
+
+  String? _describeStopTimeShift(
+    AiPlanItemModel item,
+    List<WandySuggestedStopSlot> baselineStops, {
+    required int totalPlanItems,
+  }) {
+    return describePreviewStopScheduleShift(
+      itemPlaceId: item.placeId,
+      itemPlaceName: item.placeName,
+      itemActivity: item.activity,
+      itemStartTime: item.startTime,
+      itemEndTime: item.endTime,
+      baselineStops: baselineStops,
+      totalPlanItems: totalPlanItems,
+    );
+  }
+
   bool _doesPlanTimeShiftFromChat(
     AiPlanPreviewModel plan,
-    String initialChatReply,
+    List<WandySuggestedStopSlot> baselineStops,
   ) {
-    final normalizedChat = initialChatReply.toLowerCase();
-    if (normalizedChat.trim().isEmpty) return false;
-    if (!RegExp(r'\b\d{1,2}:\d{2}\b').hasMatch(normalizedChat)) return false;
+    if (baselineStops.isEmpty) return false;
     final items = plan.days.expand((d) => d.items).toList();
     for (final item in items) {
-      final st = item.startTime?.trim() ?? '';
-      if (RegExp(r'^\d{1,2}:\d{2}$').hasMatch(st) &&
-          !normalizedChat.contains(st.toLowerCase())) {
+      if (_describeStopTimeShift(
+            item,
+            baselineStops,
+            totalPlanItems: items.length,
+          ) !=
+          null) {
         return true;
       }
     }
@@ -437,12 +471,13 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
   bool _doesPlanDifferFromInitialAdvice(
     AiPlanPreviewModel plan,
     String initialChatReply,
+    List<WandySuggestedStopSlot> baselineStops,
   ) {
     final normalizedChat = initialChatReply.toLowerCase();
     if (normalizedChat.trim().isEmpty) return false;
     final items = plan.days.expand((d) => d.items).toList();
     if (items.isEmpty) return false;
-    if (_doesPlanTimeShiftFromChat(plan, initialChatReply)) {
+    if (_doesPlanTimeShiftFromChat(plan, baselineStops)) {
       return true;
     }
     for (final item in items) {
@@ -495,10 +530,15 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             .expand((d) => d.items.expand((item) => item.violations))
             .toList();
 
+    final baselineStops = _resolveBaselineStopsForPreview(plan, wandyHandoff);
     final timeShiftedFromChat = wandyHandoff != null &&
-        _doesPlanTimeShiftFromChat(plan, wandyHandoff.initialChatReply);
+        _doesPlanTimeShiftFromChat(plan, baselineStops);
     final differsFromChat = wandyHandoff != null &&
-        _doesPlanDifferFromInitialAdvice(plan, wandyHandoff.initialChatReply);
+        _doesPlanDifferFromInitialAdvice(
+          plan,
+          wandyHandoff.initialChatReply,
+          baselineStops,
+        );
     final wandyCtx = wandyHandoff?.planningContext;
     final serverPreserved = plan.preservedContext;
     final fallbackPromptCtx = (serverPreserved == null && wandyCtx == null)
@@ -1065,6 +1105,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         cs,
                         previewCurrency,
                         hasSystemProposedHours: hasSystemProposedHours,
+                        baselineStops: baselineStops,
+                        totalPlanItems: totalPlanItems,
                       );
                     },
                   ),
@@ -1235,6 +1277,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     ColorScheme cs,
     String currency, {
     bool hasSystemProposedHours = false,
+    List<WandySuggestedStopSlot> baselineStops = const [],
+    int totalPlanItems = 0,
   }) {
     final dayUnknownCount = day.effectiveUnknownCostCount;
     final allDayItemsUnknown = day.items.isNotEmpty &&
@@ -1438,6 +1482,29 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                             ),
                           ],
                         ),
+                        if (_describeStopTimeShift(
+                              item,
+                              baselineStops,
+                              totalPlanItems: totalPlanItems,
+                            ) !=
+                            null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            _describeStopTimeShift(
+                              item,
+                              baselineStops,
+                              totalPlanItems: totalPlanItems,
+                            )!,
+                            key: Key(
+                              'ai_preview_item_time_change_${day.dayNumber}_${item.orderIndex}',
+                            ),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.amber.shade900,
+                            ),
+                          ),
+                        ],
                         if (verifiedPriceBasis != null &&
                             verifiedPriceBasis.isNotEmpty) ...[
                           const SizedBox(height: 2),

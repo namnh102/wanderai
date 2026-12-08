@@ -1323,7 +1323,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               ),
             ),
           ),
-          if (RegExp(r'\b\d{1,2}:\d{2}\b').hasMatch(message.content))
+          if (hasReliableSuggestedScheduleInChat(message))
             Padding(
               padding: const EdgeInsets.only(top: 5),
               child: Text(
