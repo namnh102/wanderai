@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'on_trip_companion_models.dart';
@@ -64,8 +65,10 @@ class MethodChannelTripReminderService implements TripReminderPlatformService {
     _ensureMethodCallHandler();
   }
 
+  bool get _hasPlatformMessenger => BindingBase.debugBindingType() != null;
+
   void _ensureMethodCallHandler() {
-    if (_initializedHandler) return;
+    if (_initializedHandler || !_hasPlatformMessenger) return;
     _initializedHandler = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'onReminderTapped' && call.arguments is Map) {
@@ -80,10 +83,14 @@ class MethodChannelTripReminderService implements TripReminderPlatformService {
   }
 
   @override
-  Stream<ReminderTapPayload> get onReminderTapped => _tapController.stream;
+  Stream<ReminderTapPayload> get onReminderTapped {
+    _ensureMethodCallHandler();
+    return _tapController.stream;
+  }
 
   @override
   Future<bool> requestPermission() async {
+    if (!_hasPlatformMessenger) return true;
     try {
       final granted = await _channel.invokeMethod<bool>('requestPermission');
       return granted ?? true;
@@ -96,6 +103,7 @@ class MethodChannelTripReminderService implements TripReminderPlatformService {
 
   @override
   Future<void> scheduleReminder(ScheduledPlatformReminderRecord record) async {
+    if (!_hasPlatformMessenger) return;
     try {
       await _channel.invokeMethod('scheduleReminder', {
         'notificationId': record.notificationId,
@@ -116,6 +124,7 @@ class MethodChannelTripReminderService implements TripReminderPlatformService {
 
   @override
   Future<void> cancelReminder(int notificationId) async {
+    if (!_hasPlatformMessenger) return;
     try {
       await _channel.invokeMethod('cancelReminder', {
         'notificationId': notificationId,
@@ -127,6 +136,7 @@ class MethodChannelTripReminderService implements TripReminderPlatformService {
 
   @override
   Future<void> syncActiveOwner(String? ownerUserId) async {
+    if (!_hasPlatformMessenger) return;
     try {
       await _channel.invokeMethod('syncActiveOwner', {
         'ownerUserId': ownerUserId?.trim() ?? '',
@@ -141,6 +151,7 @@ class MethodChannelTripReminderService implements TripReminderPlatformService {
     String ownerUserId, {
     List<int> knownNotificationIds = const [],
   }) async {
+    if (!_hasPlatformMessenger) return;
     try {
       await _channel.invokeMethod('clearRemindersForOwner', {
         'ownerUserId': ownerUserId.trim(),
@@ -153,6 +164,8 @@ class MethodChannelTripReminderService implements TripReminderPlatformService {
 
   @override
   Future<ReminderTapPayload?> consumeInitialLaunchPayload() async {
+    if (!_hasPlatformMessenger) return null;
+    _ensureMethodCallHandler();
     try {
       final raw = await _channel
           .invokeMethod<Map<dynamic, dynamic>>('consumeInitialLaunchPayload');
