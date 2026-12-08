@@ -138,9 +138,9 @@ class RecommendationNotifier extends StateNotifier<RecommendationState> {
       ownerSessionKey: boundSessionKey,
     );
     try {
-      final result = await _repo.fetchCancellable(
+      bindNextRecommendationCancelToken(_repo, cancelToken);
+      final result = await _repo.fetch(
         destination: destination.slug,
-        cancelToken: cancelToken,
       );
       final currentLiveKey =
           _resolveCurrentSessionKey?.call() ?? _activeSessionKey;

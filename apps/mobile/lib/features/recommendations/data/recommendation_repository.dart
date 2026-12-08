@@ -15,6 +15,29 @@ class RecommendationException implements Exception {
   String toString() => message;
 }
 
+final Expando<CancelToken> _pendingRecommendationCancelToken =
+    Expando<CancelToken>('pendingRecommendationCancelToken');
+
+/// Binds a single-use [CancelToken] to [repository] for its next [fetch] call
+/// without adding extra methods to [RecommendationRepository]'s public
+/// interface (preserving compatibility with test doubles using `implements`).
+void bindNextRecommendationCancelToken(
+  RecommendationRepository repository,
+  CancelToken cancelToken,
+) {
+  _pendingRecommendationCancelToken[repository] = cancelToken;
+}
+
+/// Consumes and clears any [CancelToken] bound via
+/// [bindNextRecommendationCancelToken].
+CancelToken? consumeBoundRecommendationCancelToken(
+  RecommendationRepository repository,
+) {
+  final token = _pendingRecommendationCancelToken[repository];
+  _pendingRecommendationCancelToken[repository] = null;
+  return token;
+}
+
 /// Authenticated access to the NestJS REC-A endpoint.
 ///
 /// Architecture: Flutter -> NestJS (JWT) -> PostgreSQL preferences -> FastAPI -> REC-A.
@@ -32,24 +55,7 @@ class RecommendationRepository {
     int topK = defaultTopK,
     String model = defaultModel,
   }) async {
-    return _fetchInternal(
-      destination: destination,
-      topK: topK,
-      model: model,
-    );
-  }
-
-  /// Session- and revision-cancellable fetch used by [RecommendationNotifier].
-  /// Custom test subclasses that override [fetch] continue to work seamlessly.
-  Future<RecommendationResult> fetchCancellable({
-    required String destination,
-    int topK = defaultTopK,
-    String model = defaultModel,
-    CancelToken? cancelToken,
-  }) async {
-    if (runtimeType != RecommendationRepository) {
-      return fetch(destination: destination, topK: topK, model: model);
-    }
+    final cancelToken = consumeBoundRecommendationCancelToken(this);
     return _fetchInternal(
       destination: destination,
       topK: topK,
