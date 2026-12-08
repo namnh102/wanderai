@@ -140,6 +140,7 @@ class _FakeSafetyNetworkClient implements SafetyNetworkClient {
     String? message,
     required bool isSandbox,
     required bool isAuthenticated,
+    String? clientRequestId,
   }) async {
     emergencyEventCalls++;
     if (pendingEmergencyCompleter != null) {

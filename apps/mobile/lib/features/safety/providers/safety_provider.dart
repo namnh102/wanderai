@@ -222,20 +222,45 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
       for (final ev in server)
         if (ev.serverId != null && ev.serverId!.isNotEmpty) ev.serverId!: ev,
     };
+    final serverByClientReqId = {
+      for (final ev in server)
+        if (ev.clientRequestId != null && ev.clientRequestId!.isNotEmpty)
+          ev.clientRequestId!: ev,
+    };
     final seenServerIds = <String>{};
     final updatedLocal = <SafetyEventLogEntry>[];
 
     for (final loc in local) {
       final sid = loc.serverId;
+      SafetyEventLogEntry? matchedSrv;
       if (sid != null && serverById.containsKey(sid)) {
-        seenServerIds.add(sid);
-        final srv = serverById[sid]!;
+        matchedSrv = serverById[sid];
+      } else if (loc.clientRequestId != null &&
+          serverByClientReqId.containsKey(loc.clientRequestId)) {
+        matchedSrv = serverByClientReqId[loc.clientRequestId!];
+      }
+
+      if (matchedSrv != null && matchedSrv.serverId != null) {
+        seenServerIds.add(matchedSrv.serverId!);
+        final nextCancelled = matchedSrv.isCancelledOrResolved;
         updatedLocal.add(
           loc.copyWith(
-            milestones: srv.milestones,
-            recipients: srv.recipients,
-            resendCount: srv.resendCount,
-            lastResentAt: srv.lastResentAt,
+            serverId: matchedSrv.serverId,
+            sendStatus: matchedSrv.sendStatus,
+            statusMessage: nextCancelled
+                ? (matchedSrv.serverCancelSummaryVi ?? matchedSrv.statusMessage)
+                : loc.statusMessage,
+            milestones: matchedSrv.milestones,
+            recipients: matchedSrv.recipients,
+            resendCount: matchedSrv.resendCount,
+            lastResentAt: matchedSrv.lastResentAt,
+            eventStatus: matchedSrv.eventStatus,
+            locationSharingActive: matchedSrv.locationSharingActive,
+            resolvedAt: matchedSrv.resolvedAt,
+            cancelPendingConfirmation:
+                nextCancelled ? false : loc.cancelPendingConfirmation,
+            serverCancelSummaryVi:
+                matchedSrv.serverCancelSummaryVi ?? loc.serverCancelSummaryVi,
           ),
         );
       } else {
@@ -677,6 +702,137 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
     }
   }
 
+  /// Retries an offline-saved SOS event (`notSentOffline` without `serverId`)
+  /// using the EXACT SAME `clientRequestId` for backend idempotency.
+  Future<bool> retryUnsentEmergencyEvent(String localEventId) async {
+    final epoch = _sessionEpoch;
+    if (_inFlightLock || state.isSavingData) return false;
+    final idx = state.events.indexWhere((e) => e.id == localEventId);
+    if (idx < 0) return false;
+    final target = state.events[idx];
+    if (target.serverId != null && target.serverId!.trim().isNotEmpty) {
+      return resendEmergencyEvent(target.serverId!);
+    }
+
+    state = state.copyWith(isSavingData: true, clearError: true);
+    try {
+      final scopeKey = await _ensureActiveScope();
+      if (!mounted || epoch != _sessionEpoch) return false;
+
+      final stableClientReqId =
+          (target.clientRequestId != null && target.clientRequestId!.isNotEmpty)
+              ? target.clientRequestId!
+              : 'sos_retry_${target.id}';
+
+      if (target.clientRequestId != stableClientReqId) {
+        final preUpdated = List<SafetyEventLogEntry>.from(state.events);
+        preUpdated[idx] = target.copyWith(clientRequestId: stableClientReqId);
+        state = state.copyWith(events: preUpdated);
+        await _repo.saveUserStore(
+          scopeKey,
+          _currentSnapshot().copyWith(events: preUpdated),
+        );
+      }
+
+      final networkResult = await _networkClient.createEmergencyEvent(
+        latitude: target.latitude ?? 0.0,
+        longitude: target.longitude ?? 0.0,
+        message: target.isSandbox
+            ? 'Sandbox SOS: ${target.targetLabel}'
+            : 'SOS: ${target.targetLabel}',
+        isSandbox: target.isSandbox,
+        isAuthenticated: _isAuthenticated,
+        clientRequestId: stableClientReqId,
+      );
+      if (!mounted || epoch != _sessionEpoch) return false;
+
+      if (networkResult.status == SafetyNetworkSendStatus.sentOnline) {
+        EmergencyEventMilestones? parsedMilestones;
+        List<EmergencyRecipientProgress> parsedRecipients = const [];
+        String evStatus = 'ACTIVE';
+        bool? locSharing = !target.isSandbox;
+        final raw = networkResult.rawData;
+        if (raw != null) {
+          if (raw['milestones'] is Map) {
+            parsedMilestones = EmergencyEventMilestones.fromJson(
+              Map<String, dynamic>.from(raw['milestones'] as Map),
+            );
+          }
+          if (raw['recipients'] is List) {
+            parsedRecipients = (raw['recipients'] as List)
+                .whereType<Map>()
+                .map(
+                  (r) => EmergencyRecipientProgress.fromJson(
+                    Map<String, dynamic>.from(r),
+                  ),
+                )
+                .toList();
+          }
+          if (raw['status'] is String && (raw['status'] as String).isNotEmpty) {
+            evStatus = (raw['status'] as String).trim().toUpperCase();
+          }
+          if (raw['locationSharingActive'] is bool) {
+            locSharing = raw['locationSharingActive'] as bool;
+          }
+        }
+
+        final nextSendStatus = target.isSandbox
+            ? SafetyNetworkSendStatus.sandboxSimulated
+            : SafetyNetworkSendStatus.sentOnline;
+        final nextMsg = target.isSandbox
+            ? 'Chế độ kiểm thử (Sandbox): Đã gửi lại thành công lên máy chủ (mã yêu cầu $stableClientReqId).'
+            : 'Đã gửi thành công tín hiệu SOS lên máy chủ (mã yêu cầu $stableClientReqId).';
+
+        final curIdx = state.events.indexWhere((e) => e.id == localEventId);
+        final updatedEvents = List<SafetyEventLogEntry>.from(state.events);
+        if (curIdx >= 0) {
+          updatedEvents[curIdx] = updatedEvents[curIdx].copyWith(
+            serverId: networkResult.serverId,
+            sendStatus: nextSendStatus,
+            statusMessage: nextMsg,
+            milestones: parsedMilestones,
+            recipients: parsedRecipients,
+            clientRequestId: stableClientReqId,
+            eventStatus: evStatus,
+            locationSharingActive: locSharing,
+          );
+        }
+        await _repo.saveUserStore(
+          scopeKey,
+          _currentSnapshot().copyWith(events: updatedEvents),
+        );
+        if (!mounted || epoch != _sessionEpoch) return false;
+        state = state.copyWith(
+          isSavingData: false,
+          isOffline: false,
+          events: updatedEvents,
+          lastActionStatus: nextSendStatus,
+          lastActionBannerMessage: nextMsg,
+        );
+        if (_isAuthenticated && _trustedAlertClient.isEnabled) {
+          await syncLiveSafetyState(silent: true);
+        }
+        return true;
+      }
+
+      // Still offline or failed
+      final failMsg = networkResult.isOfflineError
+          ? 'Chưa gửi lại được do vẫn mất mạng — giữ nguyên bản ghi "Chưa gửi · Thử gửi lại" (mã yêu cầu $stableClientReqId).'
+          : networkResult.message;
+      state = state.copyWith(
+        isSavingData: false,
+        isOffline: networkResult.isOfflineError ? true : state.isOffline,
+        lastActionStatus: networkResult.status,
+        lastActionBannerMessage: failMsg,
+      );
+      return false;
+    } finally {
+      if (mounted && epoch == _sessionEpoch) {
+        state = state.copyWith(isSavingData: false);
+      }
+    }
+  }
+
   Future<bool> resendEmergencyEvent(String eventId) async {
     final epoch = _sessionEpoch;
     if (!_isAuthenticated || !_trustedAlertClient.isEnabled) return false;
@@ -684,6 +840,25 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
     try {
       final updatedEvent =
           await _trustedAlertClient.resendEmergencyEvent(eventId);
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final scopeKey = await _ensureActiveScope();
+      final updatedEvents = state.events.map((ev) {
+        if (ev.serverId == eventId) {
+          return ev.copyWith(
+            resendCount: updatedEvent.resendCount,
+            lastResentAt: updatedEvent.lastResentAt ?? DateTime.now(),
+            milestones: updatedEvent.milestones ?? ev.milestones,
+            recipients: updatedEvent.recipients.isNotEmpty
+                ? updatedEvent.recipients
+                : ev.recipients,
+          );
+        }
+        return ev;
+      }).toList();
+      await _repo.saveUserStore(
+        scopeKey,
+        _currentSnapshot().copyWith(events: updatedEvents),
+      );
       await syncLiveSafetyState(silent: true);
       if (!mounted || epoch != _sessionEpoch) return false;
       // ignore: avoid_print
@@ -699,9 +874,137 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
       return true;
     } on DioException catch (e) {
       if (!mounted || epoch != _sessionEpoch) return false;
-      final msg = ApiErrorDetails.fromDioException(e).message ??
-          'Không thể gửi lại sự kiện khẩn cấp.';
+      final details = ApiErrorDetails.fromDioException(e);
+      final msg = details.isOfflineOrTransient
+          ? 'Không thể gửi lại cảnh báo SOS do mất kết nối mạng. Vui lòng thử lại khi có mạng.'
+          : (details.message ?? 'Không thể gửi lại sự kiện khẩn cấp.');
+      state = state.copyWith(
+        isSavingData: false,
+        isOffline: details.isOfflineOrTransient ? true : state.isOffline,
+        errorMessage: msg,
+      );
+      return false;
+    } finally {
+      if (mounted && epoch == _sessionEpoch) {
+        state = state.copyWith(isSavingData: false);
+      }
+    }
+  }
+
+  /// Cancels an emitted SOS event on the server (`POST /safety/emergency-events/:id/cancel`),
+  /// displaying the exact server confirmation result. If network drops right during
+  /// cancellation, marks `cancelPendingConfirmation = true` and explicitly warns
+  /// the user that cancellation has NOT been confirmed yet.
+  Future<bool> cancelEmergencyEvent(
+    String eventId, {
+    String resolution = 'FALSE_ALARM',
+    String? reason,
+  }) async {
+    final epoch = _sessionEpoch;
+    if (!_isAuthenticated || !_trustedAlertClient.isEnabled) {
+      state = state.copyWith(
+        errorMessage: 'Cần đăng nhập để gửi yêu cầu hủy cảnh báo lên máy chủ.',
+      );
+      return false;
+    }
+
+    final idx = state.events.indexWhere(
+      (e) => e.serverId == eventId || e.id == eventId,
+    );
+    final srvId = idx >= 0 ? (state.events[idx].serverId ?? eventId) : eventId;
+    if (srvId.trim().isEmpty) return false;
+
+    state = state.copyWith(isSavingData: true, clearError: true);
+    try {
+      final cancelledSrv = await _trustedAlertClient.cancelEmergencyEvent(
+        srvId,
+        resolution: resolution,
+        reason: reason,
+      );
+      if (!mounted || epoch != _sessionEpoch) return false;
+
+      final scopeKey = await _ensureActiveScope();
+      final locClosedText = cancelledSrv.locationSharingActive == false
+          ? 'Đã đóng chia sẻ vị trí khẩn cấp'
+          : 'Đã cập nhật quyền vị trí';
+      final serverSummary =
+          'Máy chủ xác nhận đã hủy cảnh báo SOS (trạng thái máy chủ: ${cancelledSrv.eventStatus} · $locClosedText).';
+
+      final updatedEvents = state.events.map((ev) {
+        if (ev.serverId == srvId || ev.id == eventId) {
+          return ev.copyWith(
+            eventStatus: cancelledSrv.eventStatus,
+            locationSharingActive: cancelledSrv.locationSharingActive ?? false,
+            resolvedAt: cancelledSrv.resolvedAt ?? DateTime.now(),
+            milestones: cancelledSrv.milestones ?? ev.milestones,
+            recipients: cancelledSrv.recipients.isNotEmpty
+                ? cancelledSrv.recipients
+                : ev.recipients,
+            cancelPendingConfirmation: false,
+            serverCancelSummaryVi: serverSummary,
+            statusMessage: serverSummary,
+          );
+        }
+        return ev;
+      }).toList();
+
+      await _repo.saveUserStore(
+        scopeKey,
+        _currentSnapshot().copyWith(events: updatedEvents),
+      );
+      await syncLiveSafetyState(silent: true);
+      if (!mounted || epoch != _sessionEpoch) return false;
+
+      // ignore: avoid_print
+      print(
+        '[GoMate][SOS] cancelled eventId=$srvId status=${cancelledSrv.eventStatus} locationSharingActive=${cancelledSrv.locationSharingActive}',
+      );
+      state = state.copyWith(
+        isSavingData: false,
+        isOffline: false,
+        events: updatedEvents,
+        lastActionStatus: SafetyNetworkSendStatus.sentOnline,
+        lastActionBannerMessage: serverSummary,
+      );
+      return true;
+    } on DioException catch (e) {
+      if (!mounted || epoch != _sessionEpoch) return false;
+      final details = ApiErrorDetails.fromDioException(e);
+      if (details.isOfflineOrTransient) {
+        final scopeKey = await _ensureActiveScope();
+        const unconfirmedMsg =
+            'Mất mạng ngay lúc hủy: Yêu cầu hủy cảnh báo CHƯA ĐƯỢC XÁC NHẬN bởi máy chủ. Tín hiệu SOS vẫn chưa xác nhận dừng — vui lòng bấm "Hủy cảnh báo" lại ngay khi có mạng.';
+        final updatedEvents = state.events.map((ev) {
+          if (ev.serverId == srvId || ev.id == eventId) {
+            return ev.copyWith(cancelPendingConfirmation: true);
+          }
+          return ev;
+        }).toList();
+        await _repo.saveUserStore(
+          scopeKey,
+          _currentSnapshot().copyWith(events: updatedEvents),
+        );
+        if (!mounted || epoch != _sessionEpoch) return false;
+        state = state.copyWith(
+          isSavingData: false,
+          isOffline: true,
+          events: updatedEvents,
+          lastActionStatus: SafetyNetworkSendStatus.notSentOffline,
+          lastActionBannerMessage: unconfirmedMsg,
+          errorMessage: unconfirmedMsg,
+        );
+        return false;
+      }
+
+      final msg = details.message ?? 'Không thể hủy cảnh báo SOS lúc này.';
       state = state.copyWith(isSavingData: false, errorMessage: msg);
+      return false;
+    } catch (_) {
+      if (!mounted || epoch != _sessionEpoch) return false;
+      state = state.copyWith(
+        isSavingData: false,
+        errorMessage: 'Không thể hủy cảnh báo SOS lúc này.',
+      );
       return false;
     } finally {
       if (mounted && epoch == _sessionEpoch) {
@@ -970,12 +1273,16 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
       if (!mounted || epoch != _sessionEpoch) return null;
 
       final isSandbox = state.isSandboxMode;
+      final String? clientRequestId =
+          actionType == 'sos' ? _nextId('sos_req') : null;
 
       late final SafetyNetworkSendStatus sendStatus;
       late final String statusMessage;
       String? serverId;
       EmergencyEventMilestones? parsedMilestones;
       List<EmergencyRecipientProgress> parsedRecipients = const [];
+      String eventStatus = 'ACTIVE';
+      bool? locationSharingActive;
       bool offlineObserved = false;
 
       if (isSandbox) {
@@ -986,11 +1293,13 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
             message: 'Sandbox SOS: $targetLabel',
             isSandbox: true,
             isAuthenticated: _isAuthenticated,
+            clientRequestId: clientRequestId,
           );
           if (!mounted || epoch != _sessionEpoch) return null;
 
           serverId = networkResult.serverId;
           offlineObserved = networkResult.isOfflineError;
+          locationSharingActive = false;
           if (networkResult.rawData != null &&
               networkResult.rawData!['milestones'] is Map) {
             parsedMilestones = EmergencyEventMilestones.fromJson(
@@ -1046,6 +1355,7 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
           message: 'SOS: $targetLabel',
           isSandbox: false,
           isAuthenticated: _isAuthenticated,
+          clientRequestId: clientRequestId,
         );
         if (!mounted || epoch != _sessionEpoch) return null;
 
@@ -1053,9 +1363,19 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
         statusMessage = networkResult.message;
         serverId = networkResult.serverId;
         offlineObserved = networkResult.isOfflineError;
+        locationSharingActive =
+            networkResult.status == SafetyNetworkSendStatus.sentOnline
+                ? true
+                : null;
 
         final raw = networkResult.rawData;
         if (raw != null) {
+          if (raw['status'] is String && (raw['status'] as String).isNotEmpty) {
+            eventStatus = (raw['status'] as String).trim().toUpperCase();
+          }
+          if (raw['locationSharingActive'] is bool) {
+            locationSharingActive = raw['locationSharingActive'] as bool;
+          }
           if (raw['milestones'] is Map) {
             parsedMilestones = EmergencyEventMilestones.fromJson(
               Map<String, dynamic>.from(raw['milestones'] as Map),
@@ -1088,6 +1408,9 @@ class SafetyNotifier extends StateNotifier<SafetyState> {
         createdAt: DateTime.now(),
         milestones: parsedMilestones,
         recipients: parsedRecipients,
+        clientRequestId: clientRequestId,
+        eventStatus: eventStatus,
+        locationSharingActive: locationSharingActive,
       );
 
       final updatedEvents = [entry, ...state.events];

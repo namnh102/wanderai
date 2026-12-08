@@ -288,8 +288,8 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
             behavior: SnackBarBehavior.floating,
             content: Text(
               verifiedAddr != null
-                  ? 'Chặng "$stopName" (mã ${item.id}) chưa có tọa độ xác minh. Bạn có thể sao chép địa chỉ ngay trên thẻ.'
-                  : 'Chặng "$stopName" (mã ${item.id}) thiếu tọa độ và địa chỉ xác minh — đã ghi mã chặng báo Ô giữa.',
+                  ? 'Chưa thể chỉ đường vì chặng "$stopName" chưa có tọa độ bản đồ xác minh (mã ${item.id}). Bạn có thể sao chép địa chỉ trên thẻ.'
+                  : 'Chưa thể chỉ đường vì chặng "$stopName" chưa gắn địa điểm hoặc thiếu tọa độ bản đồ xác minh (mã ${item.id}) — đã ghi mã chặng báo Ô giữa.',
             ),
           ),
         );
@@ -624,15 +624,19 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                                       color: AppColors.primary,
                                     )
                                   : null,
-                              label: Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: isSelected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
+                              label: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 195),
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
                                 ),
                               ),
                               onSelected: (_) => _selectStop(trip, pair),
@@ -960,8 +964,8 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                             children: [
                               Text(
                                 pid.isEmpty
-                                    ? 'Thiếu mã địa điểm (placeId) cho chặng này · Mã chặng: ${activeItem.id}'
-                                    : 'Tọa độ địa điểm còn thiếu hoặc mơ hồ · Mã chặng: ${activeItem.id}',
+                                    ? 'Chưa thể chỉ đường: chặng này chưa gắn mã địa điểm (placeId) nên chưa có tọa độ bản đồ · Mã chặng: ${activeItem.id}'
+                                    : 'Chưa thể chỉ đường: địa điểm này còn thiếu tọa độ bản đồ đã xác minh · Mã chặng: ${activeItem.id}',
                                 key: const Key(
                                   'on_trip_missing_stop_data_message',
                                 ),
@@ -974,8 +978,8 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 verifiedAddr != null
-                                    ? 'Đã ghi mã chặng báo Ô giữa kiểm tra. Bạn có thể sao chép địa chỉ đã xác minh để tra cứu ngay.'
-                                    : 'Đã ghi mã chặng báo Ô giữa bổ sung placeId, tọa độ và địa chỉ xác minh.',
+                                    ? 'Ứng dụng cần tọa độ xác minh để đặt ghim chỉ đường chính xác. Bạn vẫn có thể sao chép địa chỉ bên dưới để tra đường ngay (đã ghi mã chặng báo Ô giữa).'
+                                    : 'Ứng dụng cần tọa độ xác minh để mở bản đồ chỉ đường — đã ghi mã chặng báo Ô giữa bổ sung placeId, tọa độ và địa chỉ.',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: Colors.amber.shade900,
