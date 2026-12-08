@@ -1226,12 +1226,14 @@ class WandySuggestedStopSlot {
   final String? placeName;
   final String? startTime;
   final String? endTime;
+  final bool isSingleStopWindowFallback;
 
   const WandySuggestedStopSlot({
     this.placeId,
     this.placeName,
     this.startTime,
     this.endTime,
+    this.isSingleStopWindowFallback = false,
   });
 
   factory WandySuggestedStopSlot.fromJson(Map<String, dynamic> json) {
@@ -1418,6 +1420,7 @@ List<WandySuggestedStopSlot> extractReliableSuggestedStopsFromChat({
           placeName: singlePname,
           startTime: st,
           endTime: et,
+          isSingleStopWindowFallback: true,
         ),
       ];
     }
@@ -1516,6 +1519,9 @@ String? describePreviewStopScheduleShift({
   }
 
   if (matched == null) return null;
+  if (matched.isSingleStopWindowFallback && totalPlanItems != 1) {
+    return null;
+  }
 
   final oldStart = matched.startTime;
   final oldEnd = matched.endTime;
