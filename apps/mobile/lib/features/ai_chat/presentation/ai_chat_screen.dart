@@ -13,10 +13,13 @@ import '../../map/data/place_model.dart';
 import '../../map/providers/map_provider.dart';
 import '../../places/data/navigation_service.dart';
 import '../../places/presentation/widgets/directions_action_sheet.dart';
+import '../../trips/data/on_trip_companion_models.dart';
 import '../../trips/data/trip_models.dart';
+import '../../trips/data/wandy_ontrip_action_models.dart';
 import '../../trips/providers/trip_provider.dart';
 import '../data/chat_models.dart';
 import '../providers/chat_provider.dart';
+import 'widgets/wandy_ontrip_action_card.dart';
 
 /// Parses lightweight Markdown (`**bold**`, `[label](url)`, `### headings`,
 /// and leading `* `/` - ` bullets) into a styled [TextSpan] tree without
@@ -262,7 +265,14 @@ final wandyPhotoImageProviderBuilder =
 );
 
 class AiChatScreen extends ConsumerStatefulWidget {
-  const AiChatScreen({super.key});
+  final String? initialTripId;
+  final String? initialItemId;
+
+  const AiChatScreen({
+    super.key,
+    this.initialTripId,
+    this.initialItemId,
+  });
 
   @override
   ConsumerState<AiChatScreen> createState() => _AiChatScreenState();
@@ -306,13 +316,65 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _bindInitialOnTripContextIfProvided();
+      _applyPendingPrompt();
+    });
     final initialDraft = ref.read(chatProvider).currentDraft;
     if (initialDraft.isNotEmpty) {
       _syncControllerText(initialDraft);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _applyPendingPrompt();
-    });
+  }
+
+  Future<void> _bindInitialOnTripContextIfProvided() async {
+    if (!mounted) return;
+    final pendingHandoff = ref.read(pendingOnTripWandyHandoffProvider);
+    final routeTripId = widget.initialTripId?.trim() ?? '';
+    final routeItemId = widget.initialItemId?.trim() ?? '';
+
+    WandyOnTripHandoffContext? effective;
+    if (routeTripId.isNotEmpty && routeItemId.isNotEmpty) {
+      if (pendingHandoff != null &&
+          pendingHandoff.tripId == routeTripId &&
+          pendingHandoff.itemId == routeItemId) {
+        effective = pendingHandoff;
+      } else {
+        effective = WandyOnTripHandoffContext(
+          tripId: routeTripId,
+          itemId: routeItemId,
+        );
+      }
+    } else if (pendingHandoff != null) {
+      effective = pendingHandoff;
+    }
+
+    if (effective == null) return;
+    ref.read(pendingOnTripWandyHandoffProvider.notifier).state = null;
+    ref.read(chatProvider.notifier).bindOnTripContext(effective);
+
+    // Hydrate stop name & trip title if opened strictly from deep-link query params
+    if (effective.stopName == null || effective.tripTitle == null) {
+      final trip = await ref
+          .read(chatProvider.notifier)
+          .resolveTripForOnTripContext(effective.tripId);
+      if (!mounted || trip == null) return;
+      for (final d in trip.itineraries) {
+        for (final it in d.items) {
+          if (it.id == effective.itemId) {
+            ref.read(chatProvider.notifier).bindOnTripContext(
+                  WandyOnTripHandoffContext(
+                    tripId: trip.id,
+                    itemId: it.id,
+                    tripTitle: trip.title,
+                    stopName: resolveStopDisplayName(it),
+                    placeId: it.placeId,
+                  ),
+                );
+            return;
+          }
+        }
+      }
+    }
   }
 
   void _syncControllerText(String nextText) {
@@ -626,7 +688,132 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             maxWidth: 720.0,
             child: Column(
               children: [
-                if (hasActivePlace || hasActiveArea)
+                if (chatState.activeOnTripContext != null)
+                  Container(
+                    key: const Key('wandy_ontrip_context_banner'),
+                    width: double.infinity,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: isKeyboardOpen ? 4 : AppSpacing.xs + 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryContainer.withValues(alpha: 0.55),
+                      border: const Border(
+                        bottom: BorderSide(color: AppColors.border),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.navigation_outlined,
+                              size: 15,
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Đang đi · ${chatState.activeOnTripContext!.stopName ?? chatState.activeOnTripContext!.itemId}'
+                                '${chatState.activeOnTripContext!.tripTitle != null ? ' (${chatState.activeOnTripContext!.tripTitle})' : ''}',
+                                key: const Key('wandy_ontrip_context_label'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.bodyS.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (!isKeyboardOpen) ...[
+                          const SizedBox(height: 6),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                ActionChip(
+                                  key: const Key('wandy_ontrip_quick_reminder_chip'),
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: const Icon(
+                                    Icons.notifications_active_outlined,
+                                    size: 14,
+                                    color: AppColors.primary,
+                                  ),
+                                  label: const Text(
+                                    'Nhắc trước 15 phút',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  onPressed: chatState.isLoading
+                                      ? null
+                                      : () => ref
+                                          .read(chatProvider.notifier)
+                                          .sendMessage(
+                                            'Nhắc mình trước 15 phút cho chặng này',
+                                          ),
+                                ),
+                                const SizedBox(width: 6),
+                                ActionChip(
+                                  key: const Key('wandy_ontrip_quick_note_chip'),
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: const Icon(
+                                    Icons.edit_note_rounded,
+                                    size: 15,
+                                    color: AppColors.primary,
+                                  ),
+                                  label: const Text(
+                                    'Thêm ghi chú',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  onPressed: chatState.isLoading
+                                      ? null
+                                      : () => ref
+                                          .read(chatProvider.notifier)
+                                          .sendMessage(
+                                            'Ghi chú cho chặng này: Mang thẻ sinh viên bản cứng',
+                                          ),
+                                ),
+                                const SizedBox(width: 6),
+                                ActionChip(
+                                  key: const Key('wandy_ontrip_quick_directions_chip'),
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: const Icon(
+                                    Icons.directions_outlined,
+                                    size: 14,
+                                    color: AppColors.primary,
+                                  ),
+                                  label: const Text(
+                                    'Chỉ đường chặng này',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  onPressed: chatState.isLoading
+                                      ? null
+                                      : () => ref
+                                          .read(chatProvider.notifier)
+                                          .sendMessage(
+                                            'Chỉ đường tới chặng này',
+                                          ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  )
+                else if (hasActivePlace || hasActiveArea)
                   Container(
                     key: const Key('ai_chat_active_place_banner'),
                     width: double.infinity,
@@ -1200,6 +1387,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       },
                     ),
                   ],
+                  if (!isUser &&
+                      !message.isError &&
+                      message.onTripProposal != null)
+                    WandyOnTripActionCard(
+                      messageId: message.id,
+                      proposal: message.onTripProposal!,
+                    ),
                   if (!isUser && !message.isError && message.canPlanTrip)
                     _buildPlanForTripAction(message, chatState, cs),
                   if (!isUser &&
@@ -1235,6 +1429,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     _buildUngroundedNotice(),
                   if (!isUser &&
                       !message.isError &&
+                      message.onTripProposal == null &&
                       message.photos.isEmpty &&
                       message.answerMode != 'place_disambiguation' &&
                       message.placeCandidates.isEmpty)

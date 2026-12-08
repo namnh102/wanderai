@@ -773,7 +773,7 @@ void main() {
         );
         expect(scheduledA, isNotNull);
         final notifIdA = scheduledA!.notificationId;
-        final postedOldNotifIdA = 777001;
+        const postedOldNotifIdA = 777001;
         reminderSvc.simulatePostedShadeNotification(
           notificationId: postedOldNotifIdA,
           ownerUserId: 'user-a',

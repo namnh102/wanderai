@@ -310,7 +310,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/wandy-chat',
-        builder: (context, state) => const AiChatScreen(),
+        builder: (context, state) => AiChatScreen(
+          initialTripId: state.uri.queryParameters['tripId'],
+          initialItemId: state.uri.queryParameters['itemId'],
+        ),
       ),
       GoRoute(
         path: '/profile',

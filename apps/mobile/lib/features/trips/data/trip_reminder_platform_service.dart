@@ -179,6 +179,7 @@ class InMemoryTripReminderPlatformService
   final Map<int, String> postedShadeNotificationsById = {};
   final List<int> cancelledNotificationIds = [];
   final List<String> clearedOwners = [];
+  int scheduleCallCount = 0;
   String activeOwnerUserId = '';
   ReminderTapPayload? pendingInitialPayload;
   bool permissionGranted = true;
@@ -205,6 +206,7 @@ class InMemoryTripReminderPlatformService
 
   @override
   Future<void> scheduleReminder(ScheduledPlatformReminderRecord record) async {
+    scheduleCallCount++;
     scheduledByNotificationId[record.notificationId] = record;
     if (record.ownerUserId.trim().isNotEmpty) {
       activeOwnerUserId = record.ownerUserId.trim();

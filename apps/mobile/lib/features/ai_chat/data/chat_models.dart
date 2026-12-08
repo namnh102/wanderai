@@ -1,5 +1,6 @@
 /// Strongly typed AI Chat models matching NestJS and FastAPI contracts.
 import '../../map/data/place_model.dart';
+import '../../trips/data/wandy_ontrip_action_models.dart';
 
 const String kEmptyVerifiedPoiPhotosText =
     'GoMate chưa có ảnh đã xác minh cho địa điểm này';
@@ -1602,6 +1603,7 @@ class ChatMessage {
   final WandyServerTiming? serverTiming;
   final Map<String, String> sourceCityByUrl;
   final List<WandyPlaceCandidate> comparisonPlaces;
+  final WandyOnTripActionProposal? onTripProposal;
 
   const ChatMessage({
     required this.id,
@@ -1632,6 +1634,7 @@ class ChatMessage {
     this.serverTiming,
     this.sourceCityByUrl = const {},
     this.comparisonPlaces = const [],
+    this.onTripProposal,
   });
 
   bool get isUser => role == MessageRole.user;
@@ -1666,6 +1669,7 @@ class ChatMessage {
     WandyServerTiming? serverTiming,
     Map<String, String>? sourceCityByUrl,
     List<WandyPlaceCandidate>? comparisonPlaces,
+    WandyOnTripActionProposal? onTripProposal,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -1696,6 +1700,7 @@ class ChatMessage {
       serverTiming: serverTiming ?? this.serverTiming,
       sourceCityByUrl: sourceCityByUrl ?? this.sourceCityByUrl,
       comparisonPlaces: comparisonPlaces ?? this.comparisonPlaces,
+      onTripProposal: onTripProposal ?? this.onTripProposal,
     );
   }
 }

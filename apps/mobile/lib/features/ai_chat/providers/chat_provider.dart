@@ -9,6 +9,10 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../map/providers/map_provider.dart';
+import '../../trips/data/trip_models.dart';
+import '../../trips/data/wandy_ontrip_action_models.dart';
+import '../../trips/providers/on_trip_companion_provider.dart';
+import '../../trips/providers/trip_provider.dart';
 
 enum ChatStatus { initial, loading, success, error }
 
@@ -218,6 +222,7 @@ class ChatState {
   final int? lastTapToServerMs;
   final int? lastTapToUsefulMs;
   final int? lastTapToErrorRenderMs;
+  final WandyOnTripHandoffContext? activeOnTripContext;
 
   const ChatState({
     this.messages = const [],
@@ -243,6 +248,7 @@ class ChatState {
     this.lastTapToServerMs,
     this.lastTapToUsefulMs,
     this.lastTapToErrorRenderMs,
+    this.activeOnTripContext,
   });
 
   bool get isLoading => status == ChatStatus.loading;
@@ -295,11 +301,13 @@ class ChatState {
     int? lastTapToServerMs,
     int? lastTapToUsefulMs,
     int? lastTapToErrorRenderMs,
+    WandyOnTripHandoffContext? activeOnTripContext,
     bool clearError = false,
     bool clearSessionId = false,
     bool clearSelectedTrip = false,
     bool clearActivePlace = false,
     bool clearActiveArea = false,
+    bool clearOnTripContext = false,
   }) {
     return ChatState(
       messages: messages ?? this.messages,
@@ -344,6 +352,9 @@ class ChatState {
       lastTapToUsefulMs: lastTapToUsefulMs ?? this.lastTapToUsefulMs,
       lastTapToErrorRenderMs:
           lastTapToErrorRenderMs ?? this.lastTapToErrorRenderMs,
+      activeOnTripContext: clearOnTripContext
+          ? null
+          : (activeOnTripContext ?? this.activeOnTripContext),
     );
   }
 }
@@ -359,6 +370,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       <String, _ScopeRuntimeState>{};
   final List<WandySupportLogEntry> _supportLogs = <WandySupportLogEntry>[];
   final List<WandyTurnTimingRecord> _timingRecords = <WandyTurnTimingRecord>[];
+  WandyOnTripHandoffContext? _activeOnTripContext;
 
   ChatNotifier(this._repository, this._ref) : super(const ChatState());
 
@@ -562,6 +574,181 @@ class ChatNotifier extends StateNotifier<ChatState> {
       lastTapToUsefulMs: lastTapToUsefulMs ?? state.lastTapToUsefulMs,
       lastTapToErrorRenderMs:
           lastTapToErrorRenderMs ?? state.lastTapToErrorRenderMs,
+      activeOnTripContext: resolvedScopeKey.startsWith('ontrip:')
+          ? _activeOnTripContext
+          : null,
+    );
+  }
+
+  /// Binds `tripId` and `itemId` received from `OnTripScreen` so Wandy can
+  /// propose stop reminders, editable notes, directions, and disambiguate
+  /// multi-stop queries within the traveler's active trip.
+  void bindOnTripContext(WandyOnTripHandoffContext context) {
+    final cleanTripId = context.tripId.trim();
+    final cleanItemId = context.itemId.trim();
+    if (cleanTripId.isEmpty || cleanItemId.isEmpty) return;
+
+    final normalized = WandyOnTripHandoffContext(
+      tripId: cleanTripId,
+      itemId: cleanItemId,
+      tripTitle: context.tripTitle?.trim(),
+      stopName: context.stopName?.trim(),
+      placeId: context.placeId?.trim(),
+    );
+    _activeOnTripContext = normalized;
+    final scopeKey = normalized.scopeKey;
+    final scope = _scopeFor(scopeKey);
+    if (normalized.placeId != null && normalized.placeId!.isNotEmpty) {
+      scope.entryPlaceId = normalized.placeId;
+      scope.boundPlaceId ??= normalized.placeId;
+    }
+    if (normalized.stopName != null && normalized.stopName!.isNotEmpty) {
+      scope.entryPlaceName = normalized.stopName;
+      scope.boundPlaceName ??= normalized.stopName;
+    }
+    _syncActiveState(
+      threadScopeKey: scopeKey,
+      selectedTripId: cleanTripId,
+      selectedTripTitle: normalized.tripTitle ?? state.selectedTripTitle,
+      updateSelectedTrip: true,
+    );
+  }
+
+  void clearOnTripContext() {
+    _activeOnTripContext = null;
+    if (state.activeScopeKey.startsWith('ontrip:')) {
+      _syncActiveState(threadScopeKey: generalScopeKey);
+    } else {
+      _syncActiveState();
+    }
+  }
+
+  Future<TripModel?> resolveTripForOnTripContext(String tripId) async {
+    final cleanId = tripId.trim();
+    if (cleanId.isEmpty) return null;
+    final currentDetail = _ref.read(tripDetailProvider).trip;
+    if (currentDetail != null && currentDetail.id == cleanId) {
+      return currentDetail;
+    }
+    await _ref.read(onTripCompanionProvider.notifier).ensureHydrated();
+    final cached =
+        _ref.read(onTripCompanionProvider.notifier).getCachedTrip(cleanId);
+    if (cached != null) return cached;
+    try {
+      final fetched =
+          await _ref.read(tripRepositoryProvider).getTripDetail(cleanId);
+      await _ref
+          .read(onTripCompanionProvider.notifier)
+          .cacheTripSnapshot(fetched);
+      return fetched;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void markOnTripProposalConfirmed({
+    required String messageId,
+    required String summaryVi,
+    String? updatedContent,
+  }) {
+    _updateMessageById(messageId, (existing) {
+      final prop = existing.onTripProposal;
+      if (prop == null) return existing;
+      return existing.copyWith(
+        onTripProposal: prop.copyWith(
+          isConfirmed: true,
+          confirmedSummaryVi: summaryVi,
+          proposedContent: updatedContent ?? prop.proposedContent,
+        ),
+      );
+    });
+  }
+
+  Future<void> selectOnTripDisambiguatedStop({
+    required String disambiguationMessageId,
+    required WandyOnTripStopOption chosenStop,
+    bool isKeyboardOpen = false,
+  }) async {
+    final msgIdx =
+        state.messages.indexWhere((m) => m.id == disambiguationMessageId);
+    if (msgIdx < 0) return;
+    final msg = state.messages[msgIdx];
+    final prop = msg.onTripProposal;
+    if (prop == null || prop.kind != WandyOnTripProposalKind.disambiguation) {
+      return;
+    }
+
+    final originScopeKey = scopeKeyForMessage(msg);
+    final scope = _scopeFor(originScopeKey);
+    if (scope.inFlightCount > 0 || scope.isPreparingSend) return;
+
+    if (_activeOnTripContext != null &&
+        _activeOnTripContext!.tripId == chosenStop.tripId) {
+      _activeOnTripContext = WandyOnTripHandoffContext(
+        tripId: chosenStop.tripId,
+        itemId: chosenStop.itemId,
+        tripTitle: prop.tripTitle,
+        stopName: chosenStop.stopName,
+        placeId: chosenStop.placeId,
+      );
+    }
+
+    final trip = await resolveTripForOnTripContext(prop.tripId);
+    if (trip == null) return;
+
+    final resolvedTurn = resolveWandyOnTripTurn(
+      proposalId:
+          'ontrip_prop_${++_msgSeq}_${DateTime.now().millisecondsSinceEpoch}',
+      trip: trip,
+      companionState: _ref.read(onTripCompanionProvider),
+      defaultItemId: chosenStop.itemId,
+      userPrompt: prop.rawUserPrompt,
+      forcedIntentKind: prop.pendingIntentKind,
+      forcedItemId: chosenStop.itemId,
+    );
+
+    if (resolvedTurn.proposal != null) {
+      final userPickId =
+          'user_${++_msgSeq}_${DateTime.now().millisecondsSinceEpoch}';
+      final assistantId =
+          'assistant_${++_msgSeq}_${DateTime.now().millisecondsSinceEpoch}';
+      final p = resolvedTurn.proposal!;
+      final nextMsgs = [
+        ...state.messages,
+        ChatMessage(
+          id: userPickId,
+          role: MessageRole.user,
+          content: 'Chọn: ${chosenStop.stopName}',
+          timestamp: DateTime.now(),
+          scopeKey: originScopeKey,
+          contextPlaceId: chosenStop.placeId,
+          contextPlaceName: chosenStop.stopName,
+        ),
+        ChatMessage(
+          id: assistantId,
+          role: MessageRole.assistant,
+          content: resolvedTurn.assistantReplyVi,
+          timestamp: DateTime.now(),
+          scopeKey: originScopeKey,
+          retrievalStatus: RetrievalStatus.ok,
+          sourceUserPrompt: prop.rawUserPrompt,
+          photoPlaceId: p.placeId,
+          photoPlaceName: p.stopName,
+          contextPlaceId: p.placeId,
+          contextPlaceName: p.stopName,
+          onTripProposal: p,
+        ),
+      ];
+      scope.status = ChatStatus.success;
+      _syncActiveState(messages: nextMsgs, threadScopeKey: originScopeKey);
+      return;
+    }
+
+    scope.boundPlaceId = chosenStop.placeId;
+    scope.boundPlaceName = chosenStop.stopName;
+    await sendMessage(
+      '${prop.rawUserPrompt} (${chosenStop.stopName})',
+      isKeyboardOpen: isKeyboardOpen,
     );
   }
 
@@ -886,6 +1073,93 @@ class ChatNotifier extends StateNotifier<ChatState> {
     scope.isPreparingSend = true;
 
     try {
+      final activeOnTrip = _activeOnTripContext;
+      if (activeOnTrip != null && originScopeKey.startsWith('ontrip:')) {
+        final trip = await resolveTripForOnTripContext(activeOnTrip.tripId);
+        if (trip != null &&
+            prepareAuthEpoch == _authEpoch &&
+            prepareScopeEpoch == scope.epoch) {
+          final resolvedTurn = resolveWandyOnTripTurn(
+            proposalId:
+                'ontrip_prop_${++_msgSeq}_${DateTime.now().millisecondsSinceEpoch}',
+            trip: trip,
+            companionState: _ref.read(onTripCompanionProvider),
+            defaultItemId: activeOnTrip.itemId,
+            userPrompt: trimmed,
+          );
+          if (resolvedTurn.proposal != null) {
+            final userMsgId =
+                'user_${++_msgSeq}_${DateTime.now().millisecondsSinceEpoch}';
+            final assistantMsgId =
+                'assistant_${++_msgSeq}_${DateTime.now().millisecondsSinceEpoch}';
+            final p = resolvedTurn.proposal!;
+            if (p.kind != WandyOnTripProposalKind.disambiguation) {
+              _activeOnTripContext = WandyOnTripHandoffContext(
+                tripId: p.tripId,
+                itemId: p.itemId,
+                tripTitle: p.tripTitle,
+                stopName: p.stopName,
+                placeId: p.placeId,
+              );
+              scope.boundPlaceId = p.placeId;
+              scope.boundPlaceName = p.stopName;
+            }
+            scope.draftText = '';
+            scope.isDraftAutoPrefilled = false;
+            scope.errorMessage = null;
+            scope.errorKind = null;
+            scope.status = ChatStatus.success;
+            final ackMs = turnSw.elapsedMilliseconds;
+            final updatedMsgs = [
+              ...state.messages,
+              ChatMessage(
+                id: userMsgId,
+                role: MessageRole.user,
+                content: trimmed,
+                timestamp: DateTime.now(),
+                scopeKey: originScopeKey,
+                contextPlaceId: p.placeId,
+                contextPlaceName: p.stopName,
+              ),
+              ChatMessage(
+                id: assistantMsgId,
+                role: MessageRole.assistant,
+                content: resolvedTurn.assistantReplyVi,
+                timestamp: DateTime.now(),
+                scopeKey: originScopeKey,
+                retrievalStatus: RetrievalStatus.ok,
+                sourceUserPrompt: trimmed,
+                photoPlaceId: p.placeId,
+                photoPlaceName: p.stopName,
+                contextPlaceId: p.placeId,
+                contextPlaceName: p.stopName,
+                onTripProposal: p,
+              ),
+            ];
+            scope.isPreparingSend = false;
+            _syncActiveState(
+              messages: updatedMsgs,
+              threadScopeKey: originScopeKey,
+              selectedTripId: trip.id,
+              selectedTripTitle: trip.title,
+              updateSelectedTrip: true,
+              lastTapToAckMs: ackMs,
+              lastTapToUsefulMs: turnSw.elapsedMilliseconds,
+            );
+            return;
+          }
+          if (resolvedTurn.forwardToLiveWandyStop != null) {
+            final fwd = resolvedTurn.forwardToLiveWandyStop!;
+            if (fwd.placeId != null && fwd.placeId!.trim().isNotEmpty) {
+              scope.boundPlaceId = fwd.placeId!.trim();
+            }
+            if (fwd.stopName.trim().isNotEmpty) {
+              scope.boundPlaceName = fwd.stopName.trim();
+            }
+          }
+        }
+      }
+
       final bool isComparison = isComparisonQuery(trimmed);
       final bool hadPriorContextInScope = scope.boundPlaceId != null ||
           scope.boundAreaName != null ||
@@ -1980,6 +2254,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   void resetForAuthTransition() {
     _authEpoch++;
     _scopes.clear();
+    _activeOnTripContext = null;
     if (mounted) {
       state = const ChatState();
     }
@@ -2131,6 +2406,11 @@ final wandyReturnLocationProvider = StateProvider<String?>((ref) => null);
 
 final pendingWandyPlanHandoffProvider =
     StateProvider<PendingWandyPlanHandoff?>((ref) => null);
+
+/// Ephemeral handoff context populated when opening Wandy from `OnTripScreen`
+/// alongside `/wandy-chat?tripId=...&itemId=...`.
+final pendingOnTripWandyHandoffProvider =
+    StateProvider<WandyOnTripHandoffContext?>((ref) => null);
 
 final chatProvider = StateNotifierProvider<ChatNotifier, ChatState>((ref) {
   final repo = ref.read(chatRepositoryProvider);

@@ -116,5 +116,6 @@ void resetSessionScopedState(Ref ref, {required bool isAuthenticated}) {
   }
   ref.read(pendingChatPromptProvider.notifier).state = null;
   ref.read(pendingWandyPlanHandoffProvider.notifier).state = null;
+  ref.read(pendingOnTripWandyHandoffProvider.notifier).state = null;
   ref.read(wandyReturnLocationProvider.notifier).state = null;
 }
