@@ -1484,6 +1484,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
                     fallbackParsed?.timeWindowStart,
                 timeWindowEnd: response.planningContext!.timeWindowEnd ??
                     fallbackParsed?.timeWindowEnd,
+                proposedTimeWindowStart:
+                    response.planningContext!.proposedTimeWindowStart,
+                proposedTimeWindowEnd:
+                    response.planningContext!.proposedTimeWindowEnd,
                 totalBudget: response.planningContext!.totalBudget ??
                     fallbackParsed?.totalBudget,
                 interests: response.planningContext!.interests.isNotEmpty
@@ -1494,9 +1498,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
                 sessionLabelVi: response.planningContext!.sessionLabelVi ??
                     fallbackParsed?.sessionLabelVi,
                 timeWindowStatus: response.planningContext!.timeWindowStatus,
+                recommendedPlaceIds:
+                    response.planningContext!.recommendedPlaceIds,
+                suggestedStops: response.planningContext!.suggestedStops,
               )
             : (fallbackParsed ?? WandyPlanningContext(rawPrompt: trimmedMessage));
         final enrichedPlanCtx = (!isComparisonReply &&
+                basePlanCtx.recommendedPlaceIds.length < 2 &&
+                basePlanCtx.suggestedStops.length < 2 &&
                 basePlanCtx.placeId == null &&
                 resolvedMsgPlaceId != null &&
                 resolvedMsgPlaceId.isNotEmpty)

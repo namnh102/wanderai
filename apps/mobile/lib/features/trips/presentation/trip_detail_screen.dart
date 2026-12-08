@@ -416,14 +416,70 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     }
   }
 
+  List<WandySuggestedStopSlot> _resolveBaselineStopsForPreview(
+    AiPlanPreviewModel plan,
+    PendingWandyPlanHandoff? wandyHandoff,
+  ) {
+    if (wandyHandoff == null) return const [];
+    final serverPreserved = plan.preservedContext;
+    return extractReliableSuggestedStopsFromChat(
+      initialChatReply: wandyHandoff.initialChatReply,
+      rawPrompt: wandyHandoff.rawPrompt,
+      planningContext: wandyHandoff.planningContext,
+      preservedPlaceId: serverPreserved?.contextPlaceId,
+      preservedPlaceName: serverPreserved?.contextPlaceName,
+      preservedTimeStart: serverPreserved?.timeWindowStart,
+      preservedTimeEnd: serverPreserved?.timeWindowEnd,
+    );
+  }
+
+  String? _describeStopTimeShift(
+    AiPlanItemModel item,
+    List<WandySuggestedStopSlot> baselineStops, {
+    required int totalPlanItems,
+  }) {
+    return describePreviewStopScheduleShift(
+      itemPlaceId: item.placeId,
+      itemPlaceName: item.placeName,
+      itemActivity: item.activity,
+      itemStartTime: item.startTime,
+      itemEndTime: item.endTime,
+      baselineStops: baselineStops,
+      totalPlanItems: totalPlanItems,
+    );
+  }
+
+  bool _doesPlanTimeShiftFromChat(
+    AiPlanPreviewModel plan,
+    List<WandySuggestedStopSlot> baselineStops,
+  ) {
+    if (baselineStops.isEmpty) return false;
+    final items = plan.days.expand((d) => d.items).toList();
+    for (final item in items) {
+      if (_describeStopTimeShift(
+            item,
+            baselineStops,
+            totalPlanItems: items.length,
+          ) !=
+          null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool _doesPlanDifferFromInitialAdvice(
     AiPlanPreviewModel plan,
     String initialChatReply,
+    List<WandySuggestedStopSlot> baselineStops,
   ) {
     final normalizedChat = initialChatReply.toLowerCase();
     if (normalizedChat.trim().isEmpty) return false;
     final items = plan.days.expand((d) => d.items).toList();
     if (items.isEmpty) return false;
+    if (_doesPlanTimeShiftFromChat(plan, baselineStops)) {
+      return true;
+    }
     for (final item in items) {
       final candidate = (item.placeName ?? item.activity).trim().toLowerCase();
       if (candidate.isNotEmpty && !normalizedChat.contains(candidate)) {
@@ -474,8 +530,15 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             .expand((d) => d.items.expand((item) => item.violations))
             .toList();
 
+    final baselineStops = _resolveBaselineStopsForPreview(plan, wandyHandoff);
+    final timeShiftedFromChat = wandyHandoff != null &&
+        _doesPlanTimeShiftFromChat(plan, baselineStops);
     final differsFromChat = wandyHandoff != null &&
-        _doesPlanDifferFromInitialAdvice(plan, wandyHandoff.initialChatReply);
+        _doesPlanDifferFromInitialAdvice(
+          plan,
+          wandyHandoff.initialChatReply,
+          baselineStops,
+        );
     final wandyCtx = wandyHandoff?.planningContext;
     final serverPreserved = plan.preservedContext;
     final fallbackPromptCtx = (serverPreserved == null && wandyCtx == null)
@@ -529,7 +592,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
             (plan.dayCountNoticeVi ?? '')
                 .toLowerCase()
                 .contains('giờ đề xuất') ||
-            (effectiveTimeStart == null && effectiveSessionLabel != null);
+            (effectiveTimeStart == null &&
+                (effectiveSessionLabel != null || timeShiftedFromChat));
     final effectiveBudget = serverPreserved?.totalBudget ??
         wandyCtx?.totalBudget ??
         fallbackPromptCtx?.totalBudget;
@@ -601,9 +665,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               ),
               const SizedBox(height: 3),
               Text(
-                differsFromChat
-                    ? 'Lịch trình bên dưới đã được sắp xếp lại theo khung giờ và dữ liệu thực tế để bạn duyệt. Chỉ khi bấm Áp dụng thì lịch mới lưu vào chuyến đi.'
-                    : 'Xem chặng đầu, thời gian và chi phí bên dưới; lịch chỉ lưu vào chuyến đi khi bạn bấm Áp dụng.',
+                timeShiftedFromChat
+                    ? 'Khung giờ bên dưới là bản chốt để lưu (đã sắp xếp lại trong giờ mở cửa so với gợi ý ban đầu ở Chat). Chỉ khi bấm Áp dụng thì lịch mới lưu vào chuyến đi.'
+                    : (differsFromChat
+                        ? 'Lịch trình bên dưới đã được sắp xếp lại theo khung giờ và dữ liệu thực tế để bạn duyệt. Chỉ khi bấm Áp dụng thì lịch mới lưu vào chuyến đi.'
+                        : 'Xem chặng đầu, thời gian và chi phí bên dưới; lịch chỉ lưu vào chuyến đi khi bạn bấm Áp dụng.'),
                 key: const Key('ai_plan_final_proposal_notice'),
                 style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
               ),
@@ -1039,6 +1105,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         cs,
                         previewCurrency,
                         hasSystemProposedHours: hasSystemProposedHours,
+                        baselineStops: baselineStops,
+                        totalPlanItems: totalPlanItems,
                       );
                     },
                   ),
@@ -1209,6 +1277,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     ColorScheme cs,
     String currency, {
     bool hasSystemProposedHours = false,
+    List<WandySuggestedStopSlot> baselineStops = const [],
+    int totalPlanItems = 0,
   }) {
     final dayUnknownCount = day.effectiveUnknownCostCount;
     final allDayItemsUnknown = day.items.isNotEmpty &&
@@ -1412,6 +1482,29 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                             ),
                           ],
                         ),
+                        if (_describeStopTimeShift(
+                              item,
+                              baselineStops,
+                              totalPlanItems: totalPlanItems,
+                            ) !=
+                            null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            _describeStopTimeShift(
+                              item,
+                              baselineStops,
+                              totalPlanItems: totalPlanItems,
+                            )!,
+                            key: Key(
+                              'ai_preview_item_time_change_${day.dayNumber}_${item.orderIndex}',
+                            ),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.amber.shade900,
+                            ),
+                          ),
+                        ],
                         if (verifiedPriceBasis != null &&
                             verifiedPriceBasis.isNotEmpty) ...[
                           const SizedBox(height: 2),

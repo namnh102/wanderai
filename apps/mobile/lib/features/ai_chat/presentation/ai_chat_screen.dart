@@ -1323,6 +1323,18 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               ),
             ),
           ),
+          if (hasReliableSuggestedScheduleInChat(message))
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Text(
+                'Giờ trong Chat là gợi ý ban đầu · Xem trước để kiểm tra và chốt giờ lưu',
+                key: Key('wandy_chat_initial_hours_hint_${message.id}'),
+                style: AppTypography.bodyS.copyWith(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
         ],
       ),
     );
