@@ -15,6 +15,7 @@ import '../../ai_chat/providers/chat_provider.dart';
 import '../../places/data/navigation_service.dart';
 import '../../places/presentation/widgets/directions_action_sheet.dart';
 import '../data/trip_models.dart';
+import '../providers/on_trip_companion_provider.dart';
 import '../providers/trip_provider.dart';
 import 'trip_form_screen.dart';
 import 'widgets/trip_members_and_invites_card.dart';
@@ -75,6 +76,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           'title="${loaded.title}" place_ids=$placeIds '
           'ordered_items=$orderedItems',
         );
+      }
+      if (loaded != null) {
+        await ref
+            .read(onTripCompanionProvider.notifier)
+            .reconcileWithSavedTrip(loaded);
       }
 
       // Consume pending Wandy Chat -> C4 Preview handoff automatically without asking user to re-type
@@ -344,6 +350,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     if (confirm == true && mounted) {
       final success =
           await ref.read(tripListProvider.notifier).deleteTrip(widget.tripId);
+      if (success && mounted) {
+        await ref
+            .read(onTripCompanionProvider.notifier)
+            .onTripDeleted(widget.tripId);
+      }
       if (mounted) {
         if (success) {
           if (context.canPop()) {
@@ -1213,6 +1224,16 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                         }
                                         return;
                                       }
+                                      final updatedAfterApply =
+                                          ref.read(tripDetailProvider).trip;
+                                      if (updatedAfterApply != null) {
+                                        await ref
+                                            .read(
+                                                onTripCompanionProvider.notifier)
+                                            .reconcileWithSavedTrip(
+                                              updatedAfterApply,
+                                            );
+                                      }
                                       if (ctx.mounted) {
                                         Navigator.pop(ctx);
                                       }
@@ -2053,23 +2074,62 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     const SizedBox(height: 16),
                   ],
 
-                  // Itinerary Header
-                  Row(
+                  // Itinerary Header + Compact On-Trip Entry (Mục 3)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Expanded(
-                        child: Text(
-                          'Lịch trình chi tiết',
-                          style: TextStyle(
-                              fontSize: 17, fontWeight: FontWeight.bold),
+                      const Text(
+                        'Lịch trình chi tiết',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      if (!_isReordering && canMutateItineraryItems)
-                        TextButton.icon(
-                          key: const Key('trip_add_activity_header_button'),
-                          onPressed: () => _showAddItineraryDialog(1),
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Thêm hoạt động'),
-                        ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (trip.status != 'CANCELLED' &&
+                              trip.itineraries.any((d) => d.items.isNotEmpty))
+                            FilledButton.tonalIcon(
+                              key: const Key('trip_open_on_trip_button'),
+                              onPressed: () =>
+                                  context.push('/trips/${trip.id}/on-trip'),
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.navigation_outlined,
+                                size: 16,
+                              ),
+                              label: const Text(
+                                'Bắt đầu Đang đi',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          if (!_isReordering && canMutateItineraryItems)
+                            TextButton.icon(
+                              key: const Key('trip_add_activity_header_button'),
+                              onPressed: () => _showAddItineraryDialog(1),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('Thêm hoạt động'),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                   if (_resolveSavedTripCostSummary(trip) != null)
@@ -2986,6 +3046,29 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     );
                   },
                 ),
+                TextButton.icon(
+                  key: Key('trip_item_open_on_trip_${item.id}'),
+                  onPressed: () {
+                    context.push(
+                      '/trips/${widget.tripId}/on-trip?itemId=${Uri.encodeComponent(item.id)}',
+                    );
+                  },
+                  style: TextButton.styleFrom(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: Icon(Icons.flag_outlined, size: 14, color: cs.primary),
+                  label: Text(
+                    'Đang đi chặng này',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: cs.primary,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -2999,7 +3082,22 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                 final ok = await ref
                     .read(tripDetailProvider.notifier)
                     .deleteItineraryItem(widget.tripId, item.id);
-                if (!ok && mounted) {
+                if (ok && mounted) {
+                  await ref
+                      .read(onTripCompanionProvider.notifier)
+                      .onItineraryItemDeleted(
+                        tripId: widget.tripId,
+                        itemId: item.id,
+                      );
+                  if (mounted) {
+                    final refreshed = ref.read(tripDetailProvider).trip;
+                    if (refreshed != null) {
+                      await ref
+                          .read(onTripCompanionProvider.notifier)
+                          .cacheTripSnapshot(refreshed);
+                    }
+                  }
+                } else if (!ok && mounted) {
                   final err = ref.read(tripDetailProvider).errorMessage ??
                       'Không thể xóa hoạt động khỏi lịch trình';
                   ScaffoldMessenger.of(context).showSnackBar(

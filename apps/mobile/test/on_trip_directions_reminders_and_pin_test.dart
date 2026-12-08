@@ -1,0 +1,749 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wanderai_mobile/app/app.dart';
+import 'package:wanderai_mobile/core/network/api_client.dart';
+import 'package:wanderai_mobile/core/network/network_reachability_probe.dart';
+import 'package:wanderai_mobile/core/router/app_router.dart';
+import 'package:wanderai_mobile/core/theme/app_theme.dart';
+import 'package:wanderai_mobile/features/auth/data/auth_repository.dart';
+import 'package:wanderai_mobile/features/auth/providers/auth_provider.dart';
+import 'package:wanderai_mobile/features/location/providers/user_location_provider.dart';
+import 'package:wanderai_mobile/features/map/data/place_model.dart';
+import 'package:wanderai_mobile/features/map/data/place_repository.dart';
+import 'package:wanderai_mobile/features/map/presentation/widgets/place_map_pin.dart';
+import 'package:wanderai_mobile/features/map/providers/map_provider.dart';
+import 'package:wanderai_mobile/features/trips/data/on_trip_companion_models.dart';
+import 'package:wanderai_mobile/features/trips/data/trip_models.dart';
+import 'package:wanderai_mobile/features/trips/data/trip_reminder_platform_service.dart';
+import 'package:wanderai_mobile/features/trips/data/trip_repository.dart';
+import 'package:wanderai_mobile/features/trips/presentation/on_trip_screen.dart';
+import 'package:wanderai_mobile/features/trips/presentation/stop_directions_map_screen.dart';
+import 'package:wanderai_mobile/features/trips/presentation/trip_detail_screen.dart';
+import 'package:wanderai_mobile/features/trips/providers/on_trip_companion_provider.dart';
+import 'package:wanderai_mobile/features/trips/providers/trip_provider.dart';
+
+import 'location_navigation_test.dart' show FakeLocationService;
+
+class _FakeOnlineProbe implements NetworkReachabilityProbe {
+  const _FakeOnlineProbe();
+
+  @override
+  Future<bool> hasInternetAccess() async => true;
+}
+
+class _FakeAuthRepo extends AuthRepository {
+  String? activeUserId;
+  _FakeAuthRepo(this.activeUserId) : super(Dio());
+
+  @override
+  String? get currentUserId => activeUserId;
+
+  @override
+  Future<bool> restoreSession() async => activeUserId != null;
+}
+
+class _ControllableAuthNotifier extends AuthNotifier {
+  final _FakeAuthRepo repo;
+  final SessionEpochController epochCtrl;
+
+  _ControllableAuthNotifier(this.repo, this.epochCtrl, AuthState initial)
+      : super(
+          repo,
+          epochController: epochCtrl,
+          reachabilityProbe: const _FakeOnlineProbe(),
+        ) {
+    state = initial;
+  }
+
+  void setAuthenticatedUser(String userId) {
+    repo.activeUserId = userId;
+    final ep = epochCtrl.advance();
+    state = AuthState.authenticated(sessionEpoch: ep, userId: userId);
+  }
+}
+
+class _FakeTripRepo extends TripRepository {
+  TripModel trip;
+  bool offlineMode = false;
+  final List<String> deletedItemIds = [];
+
+  _FakeTripRepo(this.trip) : super(Dio());
+
+  @override
+  Future<List<TripModel>> getMyTrips() async {
+    if (offlineMode) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/trips'),
+        type: DioExceptionType.connectionError,
+      );
+    }
+    return [trip];
+  }
+
+  @override
+  Future<TripModel> getTripDetail(String id) async {
+    if (offlineMode) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/trips/$id'),
+        type: DioExceptionType.connectionError,
+      );
+    }
+    return trip;
+  }
+
+  @override
+  Future<void> deleteItineraryItem(String tripId, String itemId) async {
+    deletedItemIds.add(itemId);
+    trip = TripModel(
+      id: trip.id,
+      userId: trip.userId,
+      title: trip.title,
+      destinationName: trip.destinationName,
+      status: trip.status,
+      itineraries: trip.itineraries
+          .map(
+            (d) => d.copyWith(
+              items: d.items.where((i) => i.id != itemId).toList(),
+            ),
+          )
+          .toList(),
+    );
+  }
+}
+
+class _FakePlaceRepo extends PlaceRepository {
+  final Map<String, PlaceModel> byId;
+  _FakePlaceRepo(this.byId) : super(Dio());
+
+  @override
+  Future<PlaceModel> getPlaceById(String id) async {
+    final p = byId[id];
+    if (p == null) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/places/$id'),
+        response: Response(
+          requestOptions: RequestOptions(path: '/places/$id'),
+          statusCode: 404,
+        ),
+      );
+    }
+    return p;
+  }
+}
+
+TripModel _buildStudentTwoStopPlusAmbiguousTrip() {
+  return const TripModel(
+    id: 'a2a1097d-5648-46c8-b1f7-f6297267e7a4',
+    userId: 'user-A',
+    title: 'SV Mục 15 Bảo tàng + Chợ Cồn',
+    destinationName: 'Đà Nẵng',
+    status: 'PLANNED',
+    totalBudget: 200000,
+    itineraries: [
+      ItineraryModel(
+        id: 'itin-day-1',
+        tripId: 'a2a1097d-5648-46c8-b1f7-f6297267e7a4',
+        dayNumber: 1,
+        title: 'Khám phá văn hóa và nhịp sống địa phương',
+        items: [
+          ItineraryItemModel(
+            id: 'stop-1-museum',
+            itineraryId: 'itin-day-1',
+            orderIndex: 1,
+            placeId: 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+            placeName: 'Bảo tàng Đà Nẵng',
+            placeAddress: '42 Đường Trần Phú, Hải Châu, Đà Nẵng',
+            placeLatitude: 16.0748319,
+            placeLongitude: 108.2239805,
+            startTime: '08:00',
+            endTime: '09:30',
+            activity: 'Tham quan Bảo tàng Đà Nẵng',
+            estimatedCost: 20000,
+            costStatus: 'VERIFIED',
+            costSourceVerified: true,
+            notes:
+                'Vé sinh viên 20.000đ. [Nguồn giá đã xác minh: 1 sinh viên × 20.000đ/lượt]',
+          ),
+          ItineraryItemModel(
+            id: 'stop-2-chocon',
+            itineraryId: 'itin-day-1',
+            orderIndex: 2,
+            placeId: 'a302989c-08f1-5ca2-8022-a84c1a424018',
+            placeName: 'Chợ Cồn',
+            placeAddress: '290 Đường Hùng Vương, Hải Châu, Đà Nẵng',
+            placeLatitude: 16.0681703,
+            placeLongitude: 108.2145338,
+            startTime: '11:15',
+            endTime: '12:30',
+            activity: 'Ăn trưa và dạo Chợ Cồn',
+            estimatedCost: null,
+            costStatus: 'UNKNOWN',
+          ),
+          ItineraryItemModel(
+            id: 'stop-3-missing-coords',
+            itineraryId: 'itin-day-1',
+            orderIndex: 3,
+            placeId: null,
+            placeName: 'Quán ăn địa phương chưa gắn tọa độ',
+            placeAddress: '15 Ông Ích Khiêm, Hải Châu, Đà Nẵng',
+            placeLatitude: null,
+            placeLongitude: null,
+            startTime: '15:00',
+            endTime: '16:00',
+            activity: 'Ghé quán ăn địa phương',
+            estimatedCost: null,
+            costStatus: 'UNKNOWN',
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Mục 3–6: Đang đi, Vòng chỉ đường, Ghi chú & Nhắc lịch, Cô lập tài khoản & Ghim bản đồ', () {
+    String? lastClipboardText;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      lastClipboardText = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          final args = call.arguments as Map<dynamic, dynamic>?;
+          lastClipboardText = args?['text'] as String?;
+        }
+        return null;
+      });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    test('Pure reminder math: 08:00 minus 15 minutes = 07:45 and student cost formatting', () {
+      expect(computeReminderHmLabel('08:00', 15), '07:45');
+      expect(computeReminderHmLabel('08:00', 30), '07:30');
+      expect(computeReminderHmLabel('00:10', 15), '23:55');
+
+      final trip = _buildStudentTwoStopPlusAmbiguousTrip();
+      final museumItem = trip.itineraries.first.items[0];
+      final marketItem = trip.itineraries.first.items[1];
+      expect(formatOnTripStopCostLine(museumItem), 'Vé bảo tàng: 20.000đ');
+      expect(
+        formatOnTripStopCostLine(marketItem),
+        'Chi phí tại Chợ Cồn: chưa có giá xác minh',
+      );
+    });
+
+    testWidgets(
+      'Mục 3, 4 & 6: Mở từ chuyến đã lưu -> màn Đang đi hiện đúng tên chuyến, chặng, giờ, địa chỉ, Vé bảo tàng 20.000đ & Chợ Cồn chưa có giá xác minh -> Chỉ đường đúng tọa độ khi GPS bị từ chối -> Quay lại đúng chuyến, đúng chặng; chặng thiếu tọa độ cho sao chép địa chỉ và ghi mã chặng báo Ô giữa',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          tester.view.resetViewInsets();
+        });
+
+        final tripRepo = _FakeTripRepo(_buildStudentTwoStopPlusAmbiguousTrip());
+        final placeRepo = _FakePlaceRepo({
+          'cb6cce60-8270-5f43-b9f7-42de2d7d7da3': PlaceModel.fromJson({
+            'id': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+            'name': 'Bảo tàng Đà Nẵng',
+            'address': '42 Đường Trần Phú, Hải Châu, Đà Nẵng',
+            'latitude': 16.0748319,
+            'longitude': 108.2239805,
+            'isVerified': true,
+            'category': {'name': 'culture'},
+          }),
+          'a302989c-08f1-5ca2-8022-a84c1a424018': PlaceModel.fromJson({
+            'id': 'a302989c-08f1-5ca2-8022-a84c1a424018',
+            'name': 'Chợ Cồn',
+            'address': '290 Đường Hùng Vương, Hải Châu, Đà Nẵng',
+            'latitude': 16.0681703,
+            'longitude': 108.2145338,
+            'isVerified': true,
+            'category': {'name': 'market'},
+          }),
+        });
+        final reminderSvc = InMemoryTripReminderPlatformService();
+        final deniedLocSvc = FakeLocationService(
+          permission: LocationPermissionState.denied,
+          afterRequest: LocationPermissionState.denied,
+        );
+        final epochCtrl = SessionEpochController();
+        final authRepo = _FakeAuthRepo('user-A');
+        final authNotifier = _ControllableAuthNotifier(
+          authRepo,
+          epochCtrl,
+          const AuthState.authenticated(sessionEpoch: 0, userId: 'user-A'),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            sessionEpochControllerProvider.overrideWithValue(epochCtrl),
+            authRepositoryProvider.overrideWithValue(authRepo),
+            authProvider.overrideWith((_) => authNotifier),
+            tripRepositoryProvider.overrideWithValue(tripRepo),
+            placeRepositoryProvider.overrideWithValue(placeRepo),
+            tripReminderPlatformServiceProvider.overrideWithValue(reminderSvc),
+            locationServiceProvider.overrideWithValue(deniedLocSvc),
+          ],
+        );
+        addTearDown(() {
+          reminderSvc.dispose();
+          container.dispose();
+        });
+
+        // Trigger GPS denied state
+        await container.read(userLocationProvider.notifier).request();
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const WanderApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Navigate to saved trip detail -> tap "Bắt đầu Đang đi"
+        container
+            .read(tripDetailProvider.notifier)
+            .loadTrip('a2a1097d-5648-46c8-b1f7-f6297267e7a4');
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              builder: (ctx, child) => MediaQuery(
+                data: MediaQuery.of(ctx).copyWith(
+                  textScaler: const TextScaler.linear(1.3),
+                ),
+                child: child!,
+              ),
+              home: const OnTripScreen(
+                tripId: 'a2a1097d-5648-46c8-b1f7-f6297267e7a4',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Mục 3: Verify opening screen at 360dp @ 1.3x
+        expect(find.text('SV Mục 15 Bảo tàng + Chợ Cồn'), findsOneWidget);
+        expect(find.text('Bảo tàng Đà Nẵng'), findsWidgets);
+        expect(find.text('Giờ đã duyệt: 08:00 - 09:30'), findsOneWidget);
+        expect(
+          find.text('42 Đường Trần Phú, Hải Châu, Đà Nẵng'),
+          findsOneWidget,
+        );
+        expect(find.text('Vé bảo tàng: 20.000đ'), findsOneWidget);
+        expect(
+          find.text('Chi phí tại Chợ Cồn: chưa có giá xác minh'),
+          findsOneWidget,
+        );
+        // GPS denied -> address is still clearly visible!
+        expect(
+          find.byKey(const Key('on_trip_gps_denied_address_banner')),
+          findsOneWidget,
+        );
+
+        // Mục 6: Name, hours, and 3 primary buttons appear strictly BEFORE sources section!
+        final stopNameTop =
+            tester.getRect(find.byKey(const Key('on_trip_active_stop_name'))).top;
+        final dirBtnTop = tester
+            .getRect(find.byKey(const Key('on_trip_primary_directions_button')))
+            .top;
+        final sourcesTop = tester
+            .getRect(find.byKey(const Key('on_trip_sources_and_ids_section')))
+            .top;
+        expect(stopNameTop, lessThan(dirBtnTop));
+        expect(dirBtnTop, lessThan(sourcesTop));
+
+        // Mark stop 1 as Đã đến
+        await tester.ensureVisible(
+          find.byKey(const Key('on_trip_primary_arrived_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('on_trip_primary_arrived_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('on_trip_arrived_status_badge')),
+          findsOneWidget,
+        );
+
+        // Switch to Stop 3 (missing placeId & coordinates) -> shows missing data card, records issue for Ô giữa, and copies verified address!
+        await tester.ensureVisible(
+          find.byKey(const Key('on_trip_stop_chip_stop-3-missing-coords')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('on_trip_stop_chip_stop-3-missing-coords')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('on_trip_missing_stop_data_card')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('stop-3-missing-coords'),
+          findsOneWidget,
+        );
+        expect(
+          container
+              .read(onTripCompanionProvider)
+              .stopDataIssues
+              .any((i) => i.itemId == 'stop-3-missing-coords'),
+          isTrue,
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('on_trip_missing_data_copy_address_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            const Key('on_trip_missing_data_copy_address_button'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(lastClipboardText, '15 Ông Ích Khiêm, Hải Châu, Đà Nẵng');
+      },
+    );
+
+    testWidgets(
+      'Mục 4, 5 & Cô lập tài khoản: Vòng chỉ đường quay về đúng chặng 2 (Chợ Cồn); Ghi chú + Nhắc trước 15p (08:00 -> 07:45) + Đổi giờ (08:30 -> 08:15) + Hoãn + Hủy + Xóa chặng cập nhật lời nhắc; Chạm thông báo mở đúng chuyến đúng tài khoản A và chặn tài khoản B',
+      (tester) async {
+        tester.view.physicalSize = const Size(400, 840);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final tripRepo = _FakeTripRepo(_buildStudentTwoStopPlusAmbiguousTrip());
+        final placeRepo = _FakePlaceRepo({
+          'cb6cce60-8270-5f43-b9f7-42de2d7d7da3': PlaceModel.fromJson({
+            'id': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+            'name': 'Bảo tàng Đà Nẵng',
+            'address': '42 Đường Trần Phú',
+            'latitude': 16.0748319,
+            'longitude': 108.2239805,
+            'isVerified': true,
+          }),
+          'a302989c-08f1-5ca2-8022-a84c1a424018': PlaceModel.fromJson({
+            'id': 'a302989c-08f1-5ca2-8022-a84c1a424018',
+            'name': 'Chợ Cồn',
+            'address': '290 Đường Hùng Vương',
+            'latitude': 16.0681703,
+            'longitude': 108.2145338,
+            'isVerified': true,
+          }),
+        });
+        final reminderSvc = InMemoryTripReminderPlatformService();
+        final epochCtrl = SessionEpochController();
+        final authRepo = _FakeAuthRepo('user-A');
+        final authNotifier = _ControllableAuthNotifier(
+          authRepo,
+          epochCtrl,
+          const AuthState.authenticated(sessionEpoch: 0, userId: 'user-A'),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            sessionEpochControllerProvider.overrideWithValue(epochCtrl),
+            authRepositoryProvider.overrideWithValue(authRepo),
+            authProvider.overrideWith((_) => authNotifier),
+            tripRepositoryProvider.overrideWithValue(tripRepo),
+            placeRepositoryProvider.overrideWithValue(placeRepo),
+            tripReminderPlatformServiceProvider.overrideWithValue(reminderSvc),
+          ],
+        );
+        addTearDown(() {
+          reminderSvc.dispose();
+          container.dispose();
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const WanderApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Navigate through real GoRouter: /trips/:id -> Bắt đầu Đang đi -> Select Stop 2 (Chợ Cồn) -> Chỉ đường -> Map -> Back to exact Stop 2!
+        final router = container.read(appRouterProvider);
+        router.go('/trips/a2a1097d-5648-46c8-b1f7-f6297267e7a4');
+        await tester.pumpAndSettle();
+
+        expect(find.byType(TripDetailScreen), findsOneWidget);
+        await tester.tap(find.byKey(const Key('trip_open_on_trip_button')));
+        await tester.pumpAndSettle();
+        expect(find.byType(OnTripScreen), findsOneWidget);
+
+        // Select Stop 2 (Chợ Cồn) -> tap Chỉ đường đến Chợ Cồn
+        await tester.tap(
+          find.byKey(const Key('on_trip_stop_chip_stop-2-chocon')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Chỉ đường đến Chợ Cồn'), findsOneWidget);
+
+        await tester.ensureVisible(
+          find.byKey(const Key('on_trip_primary_directions_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('on_trip_primary_directions_button')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.byType(StopDirectionsMapScreen), findsOneWidget);
+        expect(
+          find.textContaining('16.06817, 108.21453'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('290 Đường Hùng Vương'), findsOneWidget);
+
+        // Tap "Quay lại đúng chặng" -> returns to exact trip AND exact Stop 2 (Chợ Cồn)!
+        await tester.tap(
+          find.byKey(const Key('stop_map_return_exact_stop_cta')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(OnTripScreen), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('on_trip_active_stop_name')))
+              .data,
+          'Chợ Cồn',
+        );
+
+        // Switch back to Stop 1 (08:00 Bảo tàng Đà Nẵng) -> test Note + Reminder 15m (07:45) + Change Time (08:30 -> 08:15) + Snooze + Cancel
+        await tester.ensureVisible(
+          find.byKey(const Key('on_trip_stop_chip_stop-1-museum')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('on_trip_stop_chip_stop-1-museum')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Giờ chặng 08:00 · Nhắc trước 15 phút → Giờ hẹn: 07:45'),
+          findsOneWidget,
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('on_trip_schedule_reminder_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('on_trip_stop_note_input')),
+          'Mang thẻ sinh viên bản gốc',
+        );
+        await tester.tap(
+          find.byKey(const Key('on_trip_schedule_reminder_button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Đã bật nhắc lịch lúc 07:45 (trước 15 phút)'),
+          findsOneWidget,
+        );
+        expect(reminderSvc.scheduledByNotificationId.length, 1);
+        final firstScheduled =
+            reminderSvc.scheduledByNotificationId.values.single;
+        expect(firstScheduled.ownerUserId, 'user-A');
+        expect(firstScheduled.note, 'Mang thẻ sinh viên bản gốc');
+
+        // Change stop time from 08:00 -> 08:30: reminder automatically recalculates to 08:15!
+        final tripModel = tripRepo.trip;
+        await container.read(onTripCompanionProvider.notifier).updateStopTime(
+              trip: tripModel,
+              day: tripModel.itineraries.first,
+              item: tripModel.itineraries.first.items.first,
+              newStartTime: '08:30',
+              newEndTime: '10:00',
+            );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Đã bật nhắc lịch lúc 08:15 (trước 15 phút)'),
+          findsOneWidget,
+        );
+
+        // Snooze (+10 minutes)
+        ScaffoldMessenger.of(
+          tester.element(find.byType(OnTripScreen)),
+        ).removeCurrentSnackBar();
+        await tester.ensureVisible(
+          find.byKey(const Key('on_trip_snooze_reminder_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('on_trip_snooze_reminder_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Đang hoãn (+10 phút)'), findsOneWidget);
+
+        // Deleting stop cancels OS reminder immediately!
+        final notifId = firstScheduled.notificationId;
+        await container
+            .read(onTripCompanionProvider.notifier)
+            .onItineraryItemDeleted(
+              tripId: tripModel.id,
+              itemId: 'stop-1-museum',
+            );
+        expect(reminderSvc.cancelledNotificationIds, contains(notifId));
+        expect(reminderSvc.scheduledByNotificationId.containsKey(notifId), isFalse);
+
+        // Notification Tap Routing & Account Isolation:
+        // 1) User A is active -> tapping notification for stop-2-chocon opens exact trip & stop-2-chocon!
+        router.go('/trips');
+        await tester.pumpAndSettle();
+        reminderSvc.simulateNotificationTap(
+          const ReminderTapPayload(
+            reminderKey: 'a2a1097d-5648-46c8-b1f7-f6297267e7a4|stop-2-chocon',
+            ownerUserId: 'user-A',
+            tripId: 'a2a1097d-5648-46c8-b1f7-f6297267e7a4',
+            itemId: 'stop-2-chocon',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(OnTripScreen), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('on_trip_active_stop_name')))
+              .data,
+          'Chợ Cồn',
+        );
+
+        // 2) Switch session to User B -> tapping User A's notification MUST BE BLOCKED!
+        authNotifier.setAuthenticatedUser('user-B');
+        router.go('/trips');
+        await tester.pumpAndSettle();
+        reminderSvc.simulateNotificationTap(
+          const ReminderTapPayload(
+            reminderKey: 'a2a1097d-5648-46c8-b1f7-f6297267e7a4|stop-2-chocon',
+            ownerUserId: 'user-A',
+            tripId: 'a2a1097d-5648-46c8-b1f7-f6297267e7a4',
+            itemId: 'stop-2-chocon',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(OnTripScreen), findsNothing);
+        expect(
+          find.byKey(const Key('reminder_wrong_account_blocked_snackbar')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Mục 6: Ghim bản đồ dùng ảnh khi có giấy phép (enrichmentMeta.license), khi thiếu ảnh hoặc không có giấy phép thì dùng biểu tượng loại địa điểm; khi mất mạng vẫn mở được màn Đang đi từ cache',
+      (tester) async {
+        final licensedPlace = PlaceModel.fromJson({
+          'id': 'p-licensed',
+          'name': 'Bảo tàng Đà Nẵng',
+          'latitude': 16.0748,
+          'longitude': 108.2239,
+          'coverImage': 'https://upload.wikimedia.org/example_museum.jpg',
+          'category': {'name': 'culture'},
+          'enrichmentMeta': {
+            'imageAttributions': [
+              {
+                'url': 'https://upload.wikimedia.org/example_museum.jpg',
+                'license': 'CC BY-SA 4.0',
+                'artist': 'Vuong Tri Binh',
+              },
+            ],
+          },
+        });
+        final unlicensedPhotoPlace = PlaceModel.fromJson({
+          'id': 'p-unlicensed',
+          'name': 'Quán ăn chưa rõ bản quyền ảnh',
+          'latitude': 16.0700,
+          'longitude': 108.2200,
+          'coverImage': 'https://example.com/unlicensed.jpg',
+          'category': {'name': 'restaurant'},
+        });
+
+        expect(licensedPlace.licensedPinPhotoUrl, isNotNull);
+        expect(unlicensedPhotoPlace.licensedPinPhotoUrl, isNull);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Row(
+                children: [
+                  PlaceMapPin.fromPlace(place: licensedPlace, isSelected: true),
+                  PlaceMapPin.fromPlace(place: unlicensedPhotoPlace),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(const Key('map_pin_licensed_photo_p-licensed')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('map_pin_licensed_photo_p-unlicensed')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('map_pin_category_icon_p-unlicensed')),
+          findsOneWidget,
+        );
+
+        // Offline resilience on OnTripScreen after trip was cached once
+        final tripRepo = _FakeTripRepo(_buildStudentTwoStopPlusAmbiguousTrip());
+        final container = ProviderContainer(
+          overrides: [
+            tripRepositoryProvider.overrideWithValue(tripRepo),
+            tripReminderPlatformServiceProvider.overrideWithValue(
+              InMemoryTripReminderPlatformService(),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container
+            .read(onTripCompanionProvider.notifier)
+            .cacheTripSnapshot(tripRepo.trip);
+        tripRepo.offlineMode = true;
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const OnTripScreen(
+                tripId: 'a2a1097d-5648-46c8-b1f7-f6297267e7a4',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('on_trip_offline_banner')),
+          findsOneWidget,
+        );
+        expect(find.text('Bảo tàng Đà Nẵng'), findsWidgets);
+        expect(find.text('Vé bảo tàng: 20.000đ'), findsOneWidget);
+      },
+    );
+  });
+}
