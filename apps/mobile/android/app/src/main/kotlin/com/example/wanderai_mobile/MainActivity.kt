@@ -129,6 +129,11 @@ class MainActivity : FlutterActivity() {
                             pendingIntent
                         )
                     }
+                    TripReminderReceiver.registerScheduledNotification(
+                        this,
+                        ownerUserId,
+                        notificationId
+                    )
                     Log.i(
                         "GoMateReminder",
                         "[GoMate][NativeReminder] scheduled notifId=$notificationId exact=$canExact triggerAtMs=$triggerAtMs tripId=$tripId itemId=$itemId owner=$ownerUserId"
@@ -144,6 +149,11 @@ class MainActivity : FlutterActivity() {
                     } else {
                         alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
                     }
+                    TripReminderReceiver.registerScheduledNotification(
+                        this,
+                        ownerUserId,
+                        notificationId
+                    )
                     result.success(mapOf("scheduled" to true, "exact" to false))
                 }
             }
@@ -169,12 +179,29 @@ class MainActivity : FlutterActivity() {
                     val notifManager =
                         getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     notifManager.cancel(notificationId)
+                    TripReminderReceiver.unregisterNotification(this, notificationId)
                     Log.i(
                         "GoMateReminder",
                         "[GoMate][NativeReminder] cancelled notifId=$notificationId"
                     )
                 }
                 result.success(true)
+            }
+            "syncActiveOwner" -> {
+                val ownerUserId = call.argument<String>("ownerUserId")
+                TripReminderReceiver.syncActiveOwner(this, ownerUserId)
+                result.success(true)
+            }
+            "clearRemindersForOwner" -> {
+                val ownerUserId = call.argument<String>("ownerUserId") ?: ""
+                val rawIds = call.argument<List<*>>("notificationIds") ?: emptyList<Any>()
+                val extraIds = rawIds.mapNotNull { (it as? Number)?.toInt() }
+                val clearedCount = TripReminderReceiver.clearRemindersForOwner(
+                    this,
+                    ownerUserId,
+                    extraIds
+                )
+                result.success(clearedCount)
             }
             "consumeInitialLaunchPayload" -> {
                 val payload = pendingLaunchPayload
