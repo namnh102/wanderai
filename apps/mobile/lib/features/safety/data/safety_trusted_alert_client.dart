@@ -36,6 +36,12 @@ abstract class SafetyTrustedAlertClient {
 
   Future<SafetyEventLogEntry> resendEmergencyEvent(String eventId);
 
+  Future<SafetyEventLogEntry> cancelEmergencyEvent(
+    String eventId, {
+    String resolution = 'FALSE_ALARM',
+    String? reason,
+  });
+
   Future<List<IncomingSafetyAlert>> fetchIncomingAlerts();
 
   Future<void> markAlertDisplayed(String eventId);
@@ -95,6 +101,15 @@ class DisabledSafetyTrustedAlertClient implements SafetyTrustedAlertClient {
 
   @override
   Future<SafetyEventLogEntry> resendEmergencyEvent(String eventId) {
+    throw UnsupportedError('SafetyTrustedAlertClient disabled in test harness');
+  }
+
+  @override
+  Future<SafetyEventLogEntry> cancelEmergencyEvent(
+    String eventId, {
+    String resolution = 'FALSE_ALARM',
+    String? reason,
+  }) {
     throw UnsupportedError('SafetyTrustedAlertClient disabled in test harness');
   }
 
@@ -218,6 +233,24 @@ class DioSafetyTrustedAlertClient implements SafetyTrustedAlertClient {
   Future<SafetyEventLogEntry> resendEmergencyEvent(String eventId) async {
     final res = await _dio.post<dynamic>(
       '/safety/emergency-events/$eventId/resend',
+    );
+    return SafetyEventLogEntry.fromServerEventJson(_unwrapMap(res.data));
+  }
+
+  @override
+  Future<SafetyEventLogEntry> cancelEmergencyEvent(
+    String eventId, {
+    String resolution = 'FALSE_ALARM',
+    String? reason,
+  }) async {
+    final cleanReason = reason?.trim();
+    final res = await _dio.post<dynamic>(
+      '/safety/emergency-events/$eventId/cancel',
+      data: {
+        'resolution': resolution,
+        if (cleanReason != null && cleanReason.isNotEmpty)
+          'reason': cleanReason,
+      },
     );
     return SafetyEventLogEntry.fromServerEventJson(_unwrapMap(res.data));
   }

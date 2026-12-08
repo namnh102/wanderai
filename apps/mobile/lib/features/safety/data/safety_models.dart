@@ -510,6 +510,9 @@ class EmergencyEventMilestones {
   final bool acknowledgedReached;
   final DateTime? acknowledgedAt;
   final int acknowledgedCount;
+  final bool cancelledOrResolvedReached;
+  final DateTime? cancelledOrResolvedAt;
+  final String? finalStatus;
 
   const EmergencyEventMilestones({
     required this.serverRecordedReached,
@@ -521,6 +524,9 @@ class EmergencyEventMilestones {
     required this.acknowledgedReached,
     this.acknowledgedAt,
     this.acknowledgedCount = 0,
+    this.cancelledOrResolvedReached = false,
+    this.cancelledOrResolvedAt,
+    this.finalStatus,
   });
 
   Map<String, dynamic> toJson() => {
@@ -540,6 +546,11 @@ class EmergencyEventMilestones {
           'count': acknowledgedCount,
           'totalRecipients': totalRecipients,
         },
+        'cancelledOrResolved': {
+          'reached': cancelledOrResolvedReached,
+          'at': cancelledOrResolvedAt?.toIso8601String(),
+          'finalStatus': finalStatus,
+        },
       };
 
   factory EmergencyEventMilestones.fromJson(Map<String, dynamic> json) {
@@ -551,6 +562,9 @@ class EmergencyEventMilestones {
         : const <String, dynamic>{};
     final a = json['acknowledged'] is Map
         ? Map<String, dynamic>.from(json['acknowledged'] as Map)
+        : const <String, dynamic>{};
+    final c = json['cancelledOrResolved'] is Map
+        ? Map<String, dynamic>.from(json['cancelledOrResolved'] as Map)
         : const <String, dynamic>{};
 
     return EmergencyEventMilestones(
@@ -565,6 +579,9 @@ class EmergencyEventMilestones {
       acknowledgedReached: a['reached'] == true,
       acknowledgedAt: DateTime.tryParse(a['at']?.toString() ?? ''),
       acknowledgedCount: (a['count'] as num?)?.toInt() ?? 0,
+      cancelledOrResolvedReached: c['reached'] == true,
+      cancelledOrResolvedAt: DateTime.tryParse(c['at']?.toString() ?? ''),
+      finalStatus: (c['finalStatus'] as String?)?.trim(),
     );
   }
 }
@@ -672,6 +689,9 @@ class IncomingSafetyAlert {
   final String senderDisplayName;
   final double latitude;
   final double longitude;
+  final bool hasCoordinates;
+  final bool locationSharingActive;
+  final String eventStatus;
   final String? message;
   final EmergencyRecipientStatus deliveryStatus;
   final DateTime recordedAt;
@@ -688,6 +708,9 @@ class IncomingSafetyAlert {
     required this.senderDisplayName,
     required this.latitude,
     required this.longitude,
+    this.hasCoordinates = true,
+    this.locationSharingActive = true,
+    this.eventStatus = 'ACTIVE',
     this.message,
     required this.deliveryStatus,
     required this.recordedAt,
@@ -697,7 +720,11 @@ class IncomingSafetyAlert {
     this.lastResentAt,
   });
 
+  bool get isEventCancelledOrResolved =>
+      eventStatus == 'FALSE_ALARM' || eventStatus == 'RESOLVED';
+
   bool get isUnacknowledged =>
+      !isEventCancelledOrResolved &&
       deliveryStatus != EmergencyRecipientStatus.acknowledged &&
       deliveryStatus != EmergencyRecipientStatus.revoked;
 
@@ -705,6 +732,9 @@ class IncomingSafetyAlert {
     EmergencyRecipientStatus? deliveryStatus,
     DateTime? displayedAt,
     DateTime? acknowledgedAt,
+    String? eventStatus,
+    bool? locationSharingActive,
+    bool? hasCoordinates,
   }) {
     return IncomingSafetyAlert(
       deliveryId: deliveryId,
@@ -714,6 +744,10 @@ class IncomingSafetyAlert {
       senderDisplayName: senderDisplayName,
       latitude: latitude,
       longitude: longitude,
+      hasCoordinates: hasCoordinates ?? this.hasCoordinates,
+      locationSharingActive:
+          locationSharingActive ?? this.locationSharingActive,
+      eventStatus: eventStatus ?? this.eventStatus,
       message: message,
       deliveryStatus: deliveryStatus ?? this.deliveryStatus,
       recordedAt: recordedAt,
@@ -725,6 +759,10 @@ class IncomingSafetyAlert {
   }
 
   factory IncomingSafetyAlert.fromJson(Map<String, dynamic> json) {
+    final rawLat = (json['latitude'] as num?)?.toDouble();
+    final rawLng = (json['longitude'] as num?)?.toDouble();
+    final evStatus =
+        (json['eventStatus'] as String? ?? 'ACTIVE').trim().toUpperCase();
     return IncomingSafetyAlert(
       deliveryId: (json['deliveryId'] as String? ?? '').trim(),
       eventId: (json['eventId'] as String? ?? '').trim(),
@@ -732,8 +770,13 @@ class IncomingSafetyAlert {
       senderEmail: (json['senderEmail'] as String? ?? '').trim(),
       senderDisplayName:
           (json['senderDisplayName'] as String? ?? 'Người dùng GoMate').trim(),
-      latitude: (json['latitude'] as num?)?.toDouble() ?? 0.0,
-      longitude: (json['longitude'] as num?)?.toDouble() ?? 0.0,
+      latitude: rawLat ?? 0.0,
+      longitude: rawLng ?? 0.0,
+      hasCoordinates: rawLat != null && rawLng != null,
+      locationSharingActive: json['locationSharingActive'] is bool
+          ? json['locationSharingActive'] as bool
+          : (evStatus == 'ACTIVE'),
+      eventStatus: evStatus.isEmpty ? 'ACTIVE' : evStatus,
       message: (json['message'] as String?)?.trim(),
       deliveryStatus:
           EmergencyRecipientStatus.fromRaw(json['deliveryStatus'] as String?),
@@ -1020,6 +1063,11 @@ class SafetyEventLogEntry {
   final int resendCount;
   final DateTime? lastResentAt;
   final String? clientRequestId;
+  final String eventStatus;
+  final bool? locationSharingActive;
+  final DateTime? resolvedAt;
+  final bool cancelPendingConfirmation;
+  final String? serverCancelSummaryVi;
 
   const SafetyEventLogEntry({
     required this.id,
@@ -1038,7 +1086,52 @@ class SafetyEventLogEntry {
     this.resendCount = 0,
     this.lastResentAt,
     this.clientRequestId,
+    this.eventStatus = 'ACTIVE',
+    this.locationSharingActive,
+    this.resolvedAt,
+    this.cancelPendingConfirmation = false,
+    this.serverCancelSummaryVi,
   });
+
+  bool get isUnsentWithoutServerId =>
+      sendStatus == SafetyNetworkSendStatus.notSentOffline &&
+      (serverId == null || serverId!.trim().isEmpty);
+
+  bool get isCancelledOrResolved {
+    final norm = eventStatus.trim().toUpperCase();
+    return norm == 'FALSE_ALARM' ||
+        norm == 'RESOLVED' ||
+        (milestones?.cancelledOrResolvedReached == true);
+  }
+
+  bool get canCancelOnServer =>
+      actionType == 'sos' &&
+      serverId != null &&
+      serverId!.trim().isNotEmpty &&
+      !isCancelledOrResolved;
+
+  String get honestStatusBadgeLabelVi {
+    if (isUnsentWithoutServerId) {
+      return 'Chưa gửi · Thử gửi lại';
+    }
+    if (cancelPendingConfirmation) {
+      return 'Yêu cầu hủy chưa được xác nhận';
+    }
+    if (isCancelledOrResolved) {
+      return 'Đã hủy cảnh báo (${eventStatus.trim().toUpperCase()})';
+    }
+    if (isSandbox) {
+      return 'Đối chứng Sandbox';
+    }
+    if (milestones?.acknowledgedReached == true) {
+      return 'Người nhận đã xác nhận';
+    }
+    if (milestones?.serverRecordedReached == true ||
+        sendStatus == SafetyNetworkSendStatus.sentOnline) {
+      return 'Máy chủ đã ghi nhận';
+    }
+    return 'Lưu cục bộ';
+  }
 
   SafetyEventLogEntry copyWith({
     String? serverId,
@@ -1048,6 +1141,13 @@ class SafetyEventLogEntry {
     List<EmergencyRecipientProgress>? recipients,
     int? resendCount,
     DateTime? lastResentAt,
+    String? clientRequestId,
+    String? eventStatus,
+    bool? locationSharingActive,
+    DateTime? resolvedAt,
+    bool? cancelPendingConfirmation,
+    String? serverCancelSummaryVi,
+    bool clearCancelSummary = false,
   }) {
     return SafetyEventLogEntry(
       id: id,
@@ -1065,7 +1165,16 @@ class SafetyEventLogEntry {
       recipients: recipients ?? this.recipients,
       resendCount: resendCount ?? this.resendCount,
       lastResentAt: lastResentAt ?? this.lastResentAt,
-      clientRequestId: clientRequestId,
+      clientRequestId: clientRequestId ?? this.clientRequestId,
+      eventStatus: eventStatus ?? this.eventStatus,
+      locationSharingActive:
+          locationSharingActive ?? this.locationSharingActive,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
+      cancelPendingConfirmation:
+          cancelPendingConfirmation ?? this.cancelPendingConfirmation,
+      serverCancelSummaryVi: clearCancelSummary
+          ? null
+          : (serverCancelSummaryVi ?? this.serverCancelSummaryVi),
     );
   }
 
@@ -1088,6 +1197,13 @@ class SafetyEventLogEntry {
         if (lastResentAt != null)
           'lastResentAt': lastResentAt!.toIso8601String(),
         if (clientRequestId != null) 'clientRequestId': clientRequestId,
+        'eventStatus': eventStatus,
+        if (locationSharingActive != null)
+          'locationSharingActive': locationSharingActive,
+        if (resolvedAt != null) 'resolvedAt': resolvedAt!.toIso8601String(),
+        'cancelPendingConfirmation': cancelPendingConfirmation,
+        if (serverCancelSummaryVi != null)
+          'serverCancelSummaryVi': serverCancelSummaryVi,
       };
 
   factory SafetyEventLogEntry.fromJson(Map<String, dynamic> json) {
@@ -1125,13 +1241,24 @@ class SafetyEventLogEntry {
       resendCount: (json['resendCount'] as num?)?.toInt() ?? 0,
       lastResentAt: DateTime.tryParse(json['lastResentAt']?.toString() ?? ''),
       clientRequestId: (json['clientRequestId'] as String?)?.trim(),
+      eventStatus:
+          (json['eventStatus'] as String? ?? 'ACTIVE').trim().toUpperCase(),
+      locationSharingActive: json['locationSharingActive'] is bool
+          ? json['locationSharingActive'] as bool
+          : null,
+      resolvedAt: DateTime.tryParse(json['resolvedAt']?.toString() ?? ''),
+      cancelPendingConfirmation: json['cancelPendingConfirmation'] == true,
+      serverCancelSummaryVi: (json['serverCancelSummaryVi'] as String?)?.trim(),
     );
   }
 
   factory SafetyEventLogEntry.fromServerEventJson(Map<String, dynamic> json) {
-    final srvId = (json['id'] as String? ?? '').trim();
+    final srvId =
+        ((json['id'] ?? json['eventId']) as String? ?? '').trim();
     final isSandbox = json['isSandbox'] == true;
     final rawMessage = (json['message'] as String? ?? '').trim();
+    final rawStatus =
+        (json['status'] as String? ?? 'ACTIVE').trim().toUpperCase();
     final rawMilestones = json['milestones'];
     final rawRecipients = json['recipients'];
     final parsedMilestones = rawMilestones is Map
@@ -1149,6 +1276,16 @@ class SafetyEventLogEntry {
             )
             .toList()
         : const <EmergencyRecipientProgress>[];
+    final resolvedAt = DateTime.tryParse(
+          json['resolvedAt']?.toString() ?? '',
+        ) ??
+        parsedMilestones?.cancelledOrResolvedAt;
+    final locSharing = json['locationSharingActive'] is bool
+        ? json['locationSharingActive'] as bool
+        : (rawStatus == 'ACTIVE' && !isSandbox);
+    final isCancelled = rawStatus == 'FALSE_ALARM' ||
+        rawStatus == 'RESOLVED' ||
+        (parsedMilestones?.cancelledOrResolvedReached == true);
 
     return SafetyEventLogEntry(
       id: 'srv_ev_$srvId',
@@ -1162,11 +1299,13 @@ class SafetyEventLogEntry {
       sendStatus: isSandbox
           ? SafetyNetworkSendStatus.sandboxSimulated
           : SafetyNetworkSendStatus.sentOnline,
-      statusMessage: isSandbox
-          ? 'Chế độ kiểm thử (Sandbox): Đã ghi nhận kiểm thử lên máy chủ — không gửi cảnh báo tới liên hệ.'
-          : (rawMessage.isNotEmpty
-              ? rawMessage
-              : 'Đã ghi nhận sự kiện SOS trên máy chủ.'),
+      statusMessage: isCancelled
+          ? 'Máy chủ xác nhận đã hủy cảnh báo SOS (trạng thái: $rawStatus · Chia sẻ vị trí trực tiếp: ${locSharing ? "Đang bật" : "Đã đóng"}).'
+          : (isSandbox
+              ? 'Chế độ kiểm thử (Sandbox): Đã ghi nhận kiểm thử lên máy chủ — không gửi cảnh báo tới liên hệ.'
+              : (rawMessage.isNotEmpty
+                  ? rawMessage
+                  : 'Đã ghi nhận sự kiện SOS trên máy chủ.')),
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
           DateTime.now(),
       milestones: parsedMilestones,
@@ -1174,6 +1313,13 @@ class SafetyEventLogEntry {
       resendCount: (json['resendCount'] as num?)?.toInt() ?? 0,
       lastResentAt: DateTime.tryParse(json['lastResentAt']?.toString() ?? ''),
       clientRequestId: (json['clientRequestId'] as String?)?.trim(),
+      eventStatus: rawStatus.isEmpty ? 'ACTIVE' : rawStatus,
+      locationSharingActive: locSharing,
+      resolvedAt: resolvedAt,
+      cancelPendingConfirmation: false,
+      serverCancelSummaryVi: isCancelled
+          ? 'Máy chủ xác nhận đã hủy cảnh báo SOS (trạng thái: $rawStatus · Chia sẻ vị trí trực tiếp: ${locSharing ? "Đang bật" : "Đã đóng"}).'
+          : null,
     );
   }
 }
