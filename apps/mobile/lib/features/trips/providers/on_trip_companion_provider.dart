@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -827,7 +828,7 @@ final onTripCompanionProvider =
     StateNotifierProvider<OnTripCompanionNotifier, OnTripCompanionState>((ref) {
   final viewerId = ref.watch(currentTripViewerIdProvider) ??
       (ref.exists(authProvider) ? (ref.watch(authProvider).userId ?? '') : '');
-  final effectiveOwner = viewerId.trim().isNotEmpty ? viewerId.trim() : 'local_session';
+  final effectiveOwner = viewerId.trim();
   final reminderService = ref.watch(tripReminderPlatformServiceProvider);
   return OnTripCompanionNotifier(
     reminderService: reminderService,
