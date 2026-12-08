@@ -2922,45 +2922,69 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                OutlinedButton.icon(
-                  key: Key('trip_item_directions_${item.id}'),
-                  onPressed: () {
-                    openUnifiedDirectionsFlow(
-                      context,
-                      ref,
-                      destinationName: item.placeName ?? item.activity,
-                      latitude: item.placeLatitude,
-                      longitude: item.placeLongitude,
-                      placeId: item.placeId,
-                      initialTransportMode: item.transportMode,
+                Builder(
+                  builder: (_) {
+                    final stopTarget = (item.placeName?.trim().isNotEmpty ==
+                            true)
+                        ? item.placeName!.trim()
+                        : item.activity.trim();
+                    final directionsLabel = stopTarget.isNotEmpty
+                        ? 'Chỉ đường đến $stopTarget'
+                        : 'Chỉ đường';
+                    return Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: directionsLabel,
+                      child: OutlinedButton.icon(
+                        key: Key('trip_item_directions_${item.id}'),
+                        onPressed: () {
+                          openUnifiedDirectionsFlow(
+                            context,
+                            ref,
+                            destinationName: item.placeName ?? item.activity,
+                            latitude: item.placeLatitude,
+                            longitude: item.placeLongitude,
+                            placeId: item.placeId,
+                            initialTransportMode: item.transportMode,
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          side: BorderSide(
+                            color: cs.primary.withValues(alpha: 0.45),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        icon: Icon(
+                          resolveInitialDirectionsTravelMode(
+                                    item.transportMode,
+                                  ) ==
+                                  DirectionsTravelMode.walking
+                              ? Icons.directions_walk
+                              : Icons.directions_outlined,
+                          size: 14,
+                          color: cs.primary,
+                        ),
+                        label: Text(
+                          directionsLabel,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: cs.primary,
+                          ),
+                        ),
+                      ),
                     );
                   },
-                  style: OutlinedButton.styleFrom(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    side: BorderSide(color: cs.primary.withValues(alpha: 0.45)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  icon: Icon(
-                    resolveInitialDirectionsTravelMode(item.transportMode) ==
-                            DirectionsTravelMode.walking
-                        ? Icons.directions_walk
-                        : Icons.directions_outlined,
-                    size: 14,
-                    color: cs.primary,
-                  ),
-                  label: Text(
-                    'Chỉ đường',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: cs.primary,
-                    ),
-                  ),
                 ),
               ],
             ),

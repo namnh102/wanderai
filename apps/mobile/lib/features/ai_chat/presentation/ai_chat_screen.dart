@@ -712,37 +712,48 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                                     hasActivePlace &&
                                     chatState.activePlaceId != null &&
                                     chatState.activePlaceId!.trim().isNotEmpty)
-                                ? TextButton.icon(
-                                    key: const Key(
-                                      'ai_chat_active_place_directions',
-                                    ),
-                                    onPressed: () => _openPlaceDirections(
-                                      placeId: chatState.activePlaceId!,
-                                      placeName:
-                                          chatState.activePlaceDisplayLabel ??
-                                              chatState.activePlaceName ??
-                                              '',
-                                    ),
-                                    style: TextButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
+                                ? Semantics(
+                                    button: true,
+                                    excludeSemantics: true,
+                                    label: (chatState.activePlaceDisplayLabel ??
+                                                chatState.activePlaceName ??
+                                                '')
+                                            .trim()
+                                            .isNotEmpty
+                                        ? 'Chỉ đường đến địa điểm đang hỏi: ${(chatState.activePlaceDisplayLabel ?? chatState.activePlaceName ?? '').trim()}'
+                                        : 'Chỉ đường',
+                                    child: TextButton.icon(
+                                      key: const Key(
+                                        'ai_chat_active_place_directions',
                                       ),
-                                      minimumSize: Size.zero,
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.directions_outlined,
-                                      size: 14,
-                                      color: AppColors.primary,
-                                    ),
-                                    label: const Text(
-                                      'Chỉ đường',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
+                                      onPressed: () => _openPlaceDirections(
+                                        placeId: chatState.activePlaceId!,
+                                        placeName:
+                                            chatState.activePlaceDisplayLabel ??
+                                                chatState.activePlaceName ??
+                                                '',
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.directions_outlined,
+                                        size: 14,
                                         color: AppColors.primary,
+                                      ),
+                                      label: const Text(
+                                        'Chỉ đường',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
                                       ),
                                     ),
                                   )
@@ -1261,6 +1272,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                                   onTapUrl: _launchSourceUrl,
                                 ),
                               ),
+                              _buildMultiPoiStopDirectionsButtons(message),
                               if (message.retrievalStatus ==
                                       RetrievalStatus.ok &&
                                   message.sources.isNotEmpty)
@@ -1905,15 +1917,30 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 : (chatState.activePlaceName ?? '');
     final msgPlaceName = formatPlaceWithBranch(rawPlaceName, msgPlaceCity);
     final isComparison = message.comparisonPlaces.length >= 2;
-    final primaryBtnLabel = (isComparison && msgPlaceCity != null)
-        ? 'Chỉ đường · $msgPlaceCity'
-        : 'Chỉ đường';
-
     final otherComp = isComparison
         ? message.comparisonPlaces
             .where((c) => c.placeId.trim() != msgPlaceId)
             .toList(growable: false)
         : const <WandyPlaceCandidate>[];
+    final sharesBaseNameWithOther = otherComp.any(
+      (c) =>
+          c.placeName.trim().isNotEmpty &&
+          c.placeName.trim().toLowerCase() == rawPlaceName.toLowerCase(),
+    );
+    final primaryTargetTitle = sharesBaseNameWithOther
+        ? (msgPlaceName.isNotEmpty
+            ? msgPlaceName
+            : (msgPlaceCity ?? 'địa điểm đã chọn'))
+        : (rawPlaceName.isNotEmpty
+            ? rawPlaceName
+            : (msgPlaceName.isNotEmpty ? msgPlaceName : 'địa điểm đã chọn'));
+    final primaryBtnLabel = isComparison
+        ? 'Chỉ đường đến $primaryTargetTitle'
+        : 'Chỉ đường';
+    final primarySemanticsLabel = rawPlaceName.isNotEmpty ||
+            msgPlaceName.isNotEmpty
+        ? 'Chỉ đường đến $primaryTargetTitle'
+        : 'Chỉ đường';
 
     return Padding(
       key: Key('wandy_message_poi_actions_${message.id}'),
@@ -1922,43 +1949,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         spacing: 8,
         runSpacing: 6,
         children: [
-          OutlinedButton.icon(
-            key: Key('wandy_message_directions_${message.id}'),
-            onPressed: () => _openPlaceDirections(
-              placeId: msgPlaceId,
-              placeName: msgPlaceName,
-            ),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              side: BorderSide(
-                color: AppColors.primary.withValues(alpha: 0.45),
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            icon: const Icon(
-              Icons.directions_outlined,
-              size: 13,
-              color: AppColors.primary,
-            ),
-            label: Text(
-              primaryBtnLabel,
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primary,
-              ),
-            ),
-          ),
-          for (var i = 0; i < otherComp.length; i++)
-            OutlinedButton.icon(
-              key: Key('wandy_message_compare_directions_${message.id}_$i'),
+          Semantics(
+            button: true,
+            excludeSemantics: true,
+            label: primarySemanticsLabel,
+            child: OutlinedButton.icon(
+              key: Key('wandy_message_directions_${message.id}'),
               onPressed: () => _openPlaceDirections(
-                placeId: otherComp[i].placeId,
-                placeName: otherComp[i].displayTitle,
+                placeId: msgPlaceId,
+                placeName: msgPlaceName.isNotEmpty
+                    ? msgPlaceName
+                    : primaryTargetTitle,
               ),
               style: OutlinedButton.styleFrom(
                 padding:
@@ -1966,7 +1967,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 side: BorderSide(
-                  color: AppColors.textSecondary.withValues(alpha: 0.4),
+                  color: AppColors.primary.withValues(alpha: 0.45),
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
@@ -1975,18 +1976,164 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               icon: const Icon(
                 Icons.directions_outlined,
                 size: 13,
-                color: AppColors.textSecondary,
+                color: AppColors.primary,
               ),
               label: Text(
-                (otherComp[i].city?.trim().isNotEmpty == true)
-                    ? 'Chỉ đường · ${otherComp[i].city!.trim()}'
-                    : 'Chỉ đường · ${otherComp[i].displayTitle}',
+                primaryBtnLabel,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
                 ),
               ),
+            ),
+          ),
+          for (var i = 0; i < otherComp.length; i++)
+            Builder(
+              builder: (_) {
+                final cand = otherComp[i];
+                final sameBaseAsPrimary = cand.placeName.trim().isNotEmpty &&
+                    cand.placeName.trim().toLowerCase() ==
+                        rawPlaceName.toLowerCase();
+                final otherTargetTitle = sameBaseAsPrimary
+                    ? cand.displayTitle
+                    : (cand.placeName.trim().isNotEmpty
+                        ? cand.placeName.trim()
+                        : cand.displayTitle);
+                final otherBtnLabel = 'Chỉ đường đến $otherTargetTitle';
+                return Semantics(
+                  button: true,
+                  excludeSemantics: true,
+                  label: otherBtnLabel,
+                  child: OutlinedButton.icon(
+                    key: Key(
+                      'wandy_message_compare_directions_${message.id}_$i',
+                    ),
+                    onPressed: () => _openPlaceDirections(
+                      placeId: cand.placeId,
+                      placeName: cand.displayTitle,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide(
+                        color: AppColors.textSecondary.withValues(alpha: 0.4),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.directions_outlined,
+                      size: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                    label: Text(
+                      otherBtnLabel,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMultiPoiStopDirectionsButtons(ChatMessage message) {
+    final extracted = extractReliableSuggestedStopsFromChat(
+      initialChatReply: message.content,
+      planningContext: message.planningContext,
+      rawPrompt: message.sourceUserPrompt,
+    );
+    final seenPlaceIds = <String>{};
+    final actionableStops = <({String placeId, String placeName})>[];
+    for (final slot in extracted) {
+      final pid = slot.placeId?.trim() ?? '';
+      final pname = slot.placeName?.trim() ?? '';
+      if (pid.isNotEmpty && pname.isNotEmpty && seenPlaceIds.add(pid)) {
+        actionableStops.add((placeId: pid, placeName: pname));
+      }
+    }
+    if (actionableStops.length < 2) {
+      for (final cand in message.comparisonPlaces) {
+        final pid = cand.placeId.trim();
+        final pname = cand.placeName.trim();
+        if (pid.isNotEmpty && pname.isNotEmpty && seenPlaceIds.add(pid)) {
+          actionableStops.add((placeId: pid, placeName: pname));
+        }
+      }
+    }
+    if (actionableStops.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      key: Key('wandy_multipoi_directions_row_${message.id}'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (var i = 0; i < actionableStops.length; i++)
+            Builder(
+              builder: (_) {
+                final stop = actionableStops[i];
+                final btnLabel = 'Chỉ đường đến ${stop.placeName}';
+                return Semantics(
+                  button: true,
+                  excludeSemantics: true,
+                  label: btnLabel,
+                  child: OutlinedButton.icon(
+                    key: Key('wandy_multipoi_directions_${message.id}_$i'),
+                    onPressed: () => _openPlaceDirections(
+                      placeId: stop.placeId,
+                      placeName: stop.placeName,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide(
+                        color: AppColors.primary.withValues(alpha: 0.45),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.directions_outlined,
+                      size: 13,
+                      color: AppColors.primary,
+                    ),
+                    label: Text(
+                      btnLabel,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
         ],
       ),
@@ -2530,40 +2677,54 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                                 ),
                               ),
                             ),
-                            OutlinedButton.icon(
-                              key: Key(
-                                'wandy_photo_directions_${message.id}_$i',
-                              ),
-                              onPressed: () => _openPlaceDirections(
-                                placeId: items[i].placeId,
-                                placeName: items[i].placeName,
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
+                            Semantics(
+                              button: true,
+                              excludeSemantics: true,
+                              label: items[i].placeName.trim().isNotEmpty
+                                  ? 'Chỉ đường đến ${items[i].placeName.trim()}'
+                                  : 'Chỉ đường',
+                              child: OutlinedButton.icon(
+                                key: Key(
+                                  'wandy_photo_directions_${message.id}_$i',
                                 ),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                side: BorderSide(
-                                  color:
-                                      AppColors.primary.withValues(alpha: 0.45),
+                                onPressed: () => _openPlaceDirections(
+                                  placeId: items[i].placeId,
+                                  placeName: items[i].placeName,
                                 ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  side: BorderSide(
+                                    color: AppColors.primary
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
                                 ),
-                              ),
-                              icon: const Icon(
-                                Icons.directions_outlined,
-                                size: 12,
-                                color: AppColors.primary,
-                              ),
-                              label: const Text(
-                                'Chỉ đường',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                                icon: const Icon(
+                                  Icons.directions_outlined,
+                                  size: 12,
                                   color: AppColors.primary,
+                                ),
+                                label: Text(
+                                  items.map((e) => e.placeId).toSet().length >=
+                                              2 &&
+                                          items[i].placeName.trim().isNotEmpty
+                                      ? 'Chỉ đường đến ${items[i].placeName.trim()}'
+                                      : 'Chỉ đường',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary,
+                                  ),
                                 ),
                               ),
                             ),

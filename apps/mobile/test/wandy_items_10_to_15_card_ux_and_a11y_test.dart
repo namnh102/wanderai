@@ -76,6 +76,12 @@ class _StubTripRepo extends TripRepository {
         (request.days.first['items'] as List<dynamic>? ?? const <dynamic>[])
             .whereType<Map<String, dynamic>>()
             .toList();
+    final placeNameById = <String, String>{
+      for (final d in previewPlan.days)
+        for (final it in d.items)
+          if (it.placeId != null && it.placeName != null)
+            it.placeId!: it.placeName!,
+    };
     currentTrip = TripModel(
       id: tripId,
       userId: 'u_sv',
@@ -98,6 +104,7 @@ class _StubTripRepo extends TripRepository {
                   startTime: item['startTime'] as String?,
                   endTime: item['endTime'] as String?,
                   placeId: item['placeId'] as String?,
+                  placeName: placeNameById[item['placeId'] as String? ?? ''],
                   estimatedCost: (item['estimatedCost'] as num?)?.toInt(),
                 ),
               )
@@ -304,6 +311,23 @@ void main() {
         expect(find.textContaining('08:00–17:00 hàng ngày'), findsOneWidget);
         expect(find.textContaining('07:00–19:30 hàng ngày'), findsOneWidget);
         expect(find.textContaining('27/11/2026'), findsOneWidget);
+        // Two Chỉ đường buttons in expanded multi-POI card are visually AND TalkBack-distinguishable!
+        expect(
+          find.text('Chỉ đường đến Bảo tàng Đà Nẵng'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Chỉ đường đến Chợ Cồn'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel('Chỉ đường đến Bảo tàng Đà Nẵng'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel('Chỉ đường đến Chợ Cồn'),
+          findsOneWidget,
+        );
 
         // Item 13 & 15: Tap Plan CTA -> contextPlaceId is NOT locked to 1 place -> Preview shows exact "Giờ bắt đầu đổi từ 08:30 sang 08:00"
         await tester.tap(ctaFinder);
@@ -329,6 +353,23 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Thời gian: 08:00 - 09:30'), findsOneWidget);
         expect(find.text('Thời gian: 09:45 - 11:15'), findsOneWidget);
+        // Saved TripDetailScreen ALSO distinguishes the two Chỉ đường buttons for both customer and TalkBack!
+        expect(
+          find.text('Chỉ đường đến Bảo tàng Đà Nẵng'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Chỉ đường đến Chợ Cồn'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel('Chỉ đường đến Bảo tàng Đà Nẵng'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel('Chỉ đường đến Chợ Cồn'),
+          findsOneWidget,
+        );
       },
     );
 
