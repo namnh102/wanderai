@@ -20,6 +20,7 @@ import '../data/place_model.dart';
 import '../providers/map_provider.dart';
 import '../../places/presentation/widgets/directions_action_sheet.dart';
 import 'widgets/place_preview_sheet.dart';
+import 'widgets/place_map_pin.dart';
 import 'widgets/map_category_bar.dart';
 import 'widgets/map_search_bar.dart';
 import 'widgets/map_destination_selector.dart';
@@ -1544,76 +1545,20 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   Marker _buildMarker(PlaceModel place, MapState state, ThemeData theme) {
     final isSelected = state.selectedPlace?.id == place.id;
-    final color = AppColors.forCategory(place.categoryName);
 
     return Marker(
       key: Key('map_marker_${place.id}'),
       point: LatLng(place.latitude!, place.longitude!),
       width: isSelected ? 48 : 36,
       height: isSelected ? 48 : 36,
-      child: Semantics(
-        button: true,
-        selected: isSelected,
-        label: '${place.name}, chạm để xem địa chỉ và chỉ đường',
-        child: GestureDetector(
-          onTap: () {
-            ref.read(mapProvider.notifier).selectPlace(place);
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            decoration: BoxDecoration(
-              color: isSelected ? color : color.withValues(alpha: 0.9),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: isSelected ? Colors.white : Colors.white70,
-                width: isSelected ? 3 : 2,
-              ),
-              boxShadow: isSelected
-                  ? [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 8)]
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.2),
-                        blurRadius: 4,
-                      )
-                    ],
-            ),
-            child: Icon(
-              _categoryIcon(place.categoryName),
-              color: Colors.white,
-              size: isSelected ? 22 : 16,
-            ),
-          ),
-        ),
+      child: PlaceMapPin.fromPlace(
+        place: place,
+        isSelected: isSelected,
+        onTap: () {
+          ref.read(mapProvider.notifier).selectPlace(place);
+        },
       ),
     );
-  }
-
-  IconData _categoryIcon(String? category) {
-    switch (category?.toLowerCase()) {
-      case 'attraction':
-        return Icons.attractions;
-      case 'restaurant':
-        return Icons.restaurant;
-      case 'hotel':
-        return Icons.hotel;
-      case 'temple':
-      case 'pagoda':
-        return Icons.temple_buddhist;
-      case 'beach':
-        return Icons.beach_access;
-      case 'museum':
-      case 'culture':
-        return Icons.museum;
-      case 'park':
-      case 'nature':
-        return Icons.park;
-      case 'market':
-        return Icons.store;
-      case 'cafe':
-        return Icons.local_cafe;
-      default:
-        return Icons.place;
-    }
   }
 }
 

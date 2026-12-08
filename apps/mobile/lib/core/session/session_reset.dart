@@ -10,6 +10,7 @@ import '../../features/profile/providers/profile_provider.dart';
 import '../../features/recommendations/providers/recommendation_provider.dart';
 import '../../features/safety/providers/buddy_provider.dart';
 import '../../features/safety/providers/safety_provider.dart';
+import '../../features/trips/providers/on_trip_companion_provider.dart';
 import '../../features/trips/providers/trip_provider.dart';
 
 /// Drops or resets every provider that holds per-user data so the next
@@ -44,6 +45,9 @@ void resetSessionScopedState(Ref ref, {required bool isAuthenticated}) {
     }
     if (ref.exists(tripDetailProvider)) {
       ref.invalidate(tripDetailProvider);
+    }
+    if (ref.exists(onTripCompanionProvider)) {
+      ref.invalidate(onTripCompanionProvider);
     }
     if (ref.exists(buddyProvider)) {
       ref.invalidate(buddyProvider);
@@ -84,6 +88,9 @@ void resetSessionScopedState(Ref ref, {required bool isAuthenticated}) {
     }
     if (ref.exists(tripDetailProvider)) {
       ref.read(tripDetailProvider.notifier).resetForLogout();
+    }
+    if (ref.exists(onTripCompanionProvider)) {
+      ref.read(onTripCompanionProvider.notifier).resetForSessionSwitch();
     }
     if (ref.exists(buddyProvider)) {
       ref.read(buddyProvider.notifier).resetForLogout();

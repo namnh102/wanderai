@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,10 @@ import '../../features/ai_chat/providers/chat_provider.dart';
 import '../../features/trips/presentation/trip_list_screen.dart';
 import '../../features/trips/presentation/trip_form_screen.dart';
 import '../../features/trips/presentation/trip_detail_screen.dart';
+import '../../features/trips/data/trip_reminder_platform_service.dart';
+import '../../features/trips/providers/on_trip_companion_provider.dart';
+import '../../features/trips/presentation/on_trip_screen.dart';
+import '../../features/trips/presentation/stop_directions_map_screen.dart';
 import '../../features/groups/presentation/group_list_screen.dart';
 import '../../features/groups/presentation/group_detail_screen.dart';
 import '../../features/map/data/place_model.dart';
@@ -80,8 +85,31 @@ class RouterNotifier extends ChangeNotifier {
                         next.userId != null &&
                         previous?.userId != next.userId));
         if (statusChanged || switchedAuthenticatedSession) {
+          final departingOwnerId =
+              previous?.status == AuthStatus.authenticated
+                  ? (previous?.userId ?? '').trim()
+                  : '';
+          if (previous?.status == AuthStatus.authenticated &&
+              (next.status != AuthStatus.authenticated ||
+                  switchedAuthenticatedSession)) {
+            unawaited(
+              OnTripCompanionNotifier.purgeOwnerRemindersOnLogout(
+                ownerUserId: departingOwnerId,
+                reminderService:
+                    _ref.read(tripReminderPlatformServiceProvider),
+              ),
+            );
+          }
           if (next.status == AuthStatus.authenticated) {
             _ref.read(guestBrowseModeProvider.notifier).state = false;
+            final nextUserId = (next.userId ?? '').trim();
+            if (nextUserId.isNotEmpty) {
+              unawaited(
+                _ref
+                    .read(tripReminderPlatformServiceProvider)
+                    .syncActiveOwner(nextUserId),
+              );
+            }
           } else {
             _ref.read(guestBrowseModeProvider.notifier).state = false;
             _ref.read(postLoginRedirectProvider.notifier).state = null;
@@ -210,9 +238,39 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/trips/:id/on-trip/map',
+        builder: (context, state) {
+          final tripId = state.pathParameters['id']!;
+          final extra = state.extra;
+          if (extra is StopDirectionsMapArgs) {
+            return StopDirectionsMapScreen(args: extra);
+          }
+          return OnTripScreen(
+            tripId: tripId,
+            initialItemId: state.uri.queryParameters['itemId'],
+          );
+        },
+      ),
+      GoRoute(
+        path: '/trips/:id/on-trip',
+        builder: (context, state) => OnTripScreen(
+          tripId: state.pathParameters['id']!,
+          initialItemId: state.uri.queryParameters['itemId'],
+        ),
+      ),
+      GoRoute(
         path: '/trips/:id',
         builder: (context, state) => TripDetailScreen(
           tripId: state.pathParameters['id']!,
+        ),
+      ),
+      GoRoute(
+        path: '/safety-sos',
+        builder: (context, state) => SafetyAndBuddiesScreen(
+          initialSection: 1,
+          returnTo: sanitizeInternalRedirect(
+            state.uri.queryParameters['returnTo'],
+          ),
         ),
       ),
       GoRoute(
