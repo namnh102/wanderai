@@ -541,11 +541,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           toolbarHeight: isKeyboardOpen ? 46 : kToolbarHeight,
           automaticallyImplyLeading: false,
           leading: showBackButton
-              ? IconButton(
-                  key: const Key('ai_chat_back'),
-                  icon: const Icon(Icons.arrow_back),
-                  tooltip: 'Quay lại',
-                  onPressed: handleBackNavigation,
+              ? Semantics(
+                  button: true,
+                  label: 'Quay lại',
+                  child: IconButton(
+                    key: const Key('ai_chat_back'),
+                    icon: const Icon(Icons.arrow_back),
+                    tooltip: 'Quay lại',
+                    onPressed: handleBackNavigation,
+                  ),
                 )
               : null,
           title: Row(
@@ -1382,6 +1386,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                     _buildUngroundedNotice(),
                   if (!isUser &&
                       !message.isError &&
+                      !isMultiPoiPlanCard &&
                       message.photos.isEmpty &&
                       message.answerMode != 'place_disambiguation' &&
                       message.placeCandidates.isEmpty)
@@ -1474,7 +1479,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               ),
             ),
           ),
-          if (RegExp(r'\b\d{1,2}:\d{2}\b').hasMatch(message.content))
+          if (hasReliableSuggestedScheduleInChat(message))
             Padding(
               padding: const EdgeInsets.only(top: 5),
               child: Text(
@@ -3136,28 +3141,32 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 )
               else if (chatState.lastFailedMessage != null &&
                   chatState.lastFailedMessage!.isNotEmpty)
-                TextButton(
-                  key: const Key('ai_chat_retry_button'),
-                  onPressed: chatState.isLoading
-                      ? null
-                      : () {
-                          final isKbOpen =
-                              MediaQuery.viewInsetsOf(context).bottom > 0;
-                          ref
-                              .read(chatProvider.notifier)
-                              .retryLastMessage(isKeyboardOpen: isKbOpen);
-                        },
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text(
-                    'Thử lại',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.error,
+                Semantics(
+                  button: true,
+                  label: 'Thử lại',
+                  child: TextButton(
+                    key: const Key('ai_chat_retry_button'),
+                    onPressed: chatState.isLoading
+                        ? null
+                        : () {
+                            final isKbOpen =
+                                MediaQuery.viewInsetsOf(context).bottom > 0;
+                            ref
+                                .read(chatProvider.notifier)
+                                .retryLastMessage(isKeyboardOpen: isKbOpen);
+                          },
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text(
+                      'Thử lại',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.error,
+                      ),
                     ),
                   ),
                 ),
@@ -3288,20 +3297,26 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
-          IconButton.filled(
-            key: const Key('ai_chat_send_button'),
-            style: IconButton.styleFrom(backgroundColor: AppColors.primary),
-            onPressed: chatState.isLoading ? null : _handleSend,
-            icon: chatState.isLoading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
-                : const Icon(Icons.send_rounded, size: 20, color: Colors.white),
+          Semantics(
+            button: true,
+            label: chatState.isLoading ? 'Đang gửi tin nhắn' : 'Gửi tin nhắn',
+            child: IconButton.filled(
+              key: const Key('ai_chat_send_button'),
+              tooltip:
+                  chatState.isLoading ? 'Đang gửi tin nhắn' : 'Gửi tin nhắn',
+              style: IconButton.styleFrom(backgroundColor: AppColors.primary),
+              onPressed: chatState.isLoading ? null : _handleSend,
+              icon: chatState.isLoading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Icon(Icons.send_rounded, size: 20, color: Colors.white),
+            ),
           ),
         ],
       ),

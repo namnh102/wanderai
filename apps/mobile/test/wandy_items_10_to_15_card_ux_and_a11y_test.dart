@@ -313,11 +313,15 @@ void main() {
 
         expect(tripRepo.lastPlanOptions?.contextPlaceId, isNull);
         expect(
-          find.text('Giờ bắt đầu đổi từ 08:30 sang 08:00'),
+          find.text(
+            'Bảo tàng Đà Nẵng: khung giờ đổi từ 08:30–10:00 sang 08:00–09:30',
+          ),
           findsOneWidget,
         );
         expect(
-          find.text('Giờ bắt đầu đổi từ 10:30 sang 09:45'),
+          find.text(
+            'Chợ Cồn: khung giờ đổi từ 10:30–12:00 sang 09:45–11:15',
+          ),
           findsOneWidget,
         );
 
@@ -432,9 +436,20 @@ void main() {
         await tester.tap(find.byIcon(Icons.send_rounded));
         await tester.pumpAndSettle();
 
-        // First send failed -> Retry button is visible & tappable even at 360dp + 1.3x + keyboard open!
-        final retryBtn = find.text('Thử lại').first;
+        // First send failed -> while keyboard is open (bottom inset 240 -> visible height 500),
+        // Back ("Quay lại"), Retry ("Thử lại"), and Send ("Gửi tin nhắn") are ALL unobstructed & TalkBack-labeled!
+        final retryBtn = find.byKey(const Key('ai_chat_retry_button'));
+        final sendBtn = find.byKey(const Key('ai_chat_send_button'));
+        final backBtn = find.byKey(const Key('ai_chat_back'));
         expect(retryBtn, findsOneWidget);
+        expect(sendBtn, findsOneWidget);
+        expect(backBtn, findsOneWidget);
+        expect(tester.getRect(backBtn).bottom, lessThanOrEqualTo(500));
+        expect(tester.getRect(retryBtn).bottom, lessThanOrEqualTo(500));
+        expect(tester.getRect(sendBtn).bottom, lessThanOrEqualTo(500));
+        expect(find.bySemanticsLabel(RegExp('Quay lại')), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp('Thử lại')), findsWidgets);
+        expect(find.bySemanticsLabel(RegExp('Gửi tin nhắn')), findsOneWidget);
         await tester.tap(retryBtn);
         await tester.pumpAndSettle();
 

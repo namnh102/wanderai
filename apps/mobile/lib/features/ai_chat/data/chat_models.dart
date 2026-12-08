@@ -576,6 +576,14 @@ String cleanWandyCustomerProse(String raw) {
     RegExp(r'(?<!\*)\*\(([^\n]+?)\)\*(?!\*)'),
     (m) => '(${m.group(1)!.trim()})',
   );
+  // Strip raw technical coordinates tail `· Tọa độ xác minh: 16.0748319, 108.2239805`
+  s = s.replaceAll(
+    RegExp(
+      r'\s*[·•\-—]\s*Tọa\s+độ\s+xác\s+minh:\s*`?-?\d+\.\d+\s*,\s*-?\d+\.\d+`?',
+      caseSensitive: false,
+    ),
+    '',
+  );
   s = s
       .split('\n')
       .map(_convertInlineUrlParensToMarkdown)
@@ -1213,19 +1221,340 @@ enum RetrievalStatus {
   }
 }
 
+class WandySuggestedStopSlot {
+  final String? placeId;
+  final String? placeName;
+  final String? startTime;
+  final String? endTime;
+
+  const WandySuggestedStopSlot({
+    this.placeId,
+    this.placeName,
+    this.startTime,
+    this.endTime,
+  });
+
+  factory WandySuggestedStopSlot.fromJson(Map<String, dynamic> json) {
+    final rawPid =
+        ((json['place_id'] as String?) ?? (json['placeId'] as String?))?.trim();
+    final rawPname =
+        ((json['place_name'] as String?) ?? (json['placeName'] as String?))
+            ?.trim();
+    final rawStart = (json['start_time'] as String?) ??
+        (json['startTime'] as String?) ??
+        (json['time_window_start'] as String?) ??
+        (json['timeWindowStart'] as String?);
+    final rawEnd = (json['end_time'] as String?) ??
+        (json['endTime'] as String?) ??
+        (json['time_window_end'] as String?) ??
+        (json['timeWindowEnd'] as String?);
+    return WandySuggestedStopSlot(
+      placeId: (rawPid != null && rawPid.isNotEmpty) ? rawPid : null,
+      placeName: (rawPname != null && rawPname.isNotEmpty) ? rawPname : null,
+      startTime: normalizeWandyHmTime(rawStart),
+      endTime: normalizeWandyHmTime(rawEnd),
+    );
+  }
+}
+
+String? normalizeWandyHmTime(String? raw) {
+  final t = raw?.trim();
+  if (t == null || t.isEmpty) return null;
+  final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(t);
+  if (m == null) return null;
+  final h = int.tryParse(m.group(1)!);
+  final min = int.tryParse(m.group(2)!);
+  if (h == null || min == null || h < 0 || h > 23 || min < 0 || min > 59) {
+    return null;
+  }
+  return '${h.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')}';
+}
+
+bool _isNonPlaceScheduleHeadingLabel(String rawLabel) {
+  final cleaned = rawLabel.replaceAll('*', '').trim();
+  if (cleaned.isEmpty || cleaned.endsWith(':')) return true;
+  final folded = _foldViForMatch(cleaned);
+  if (folded.isEmpty) return true;
+  return RegExp(
+    r'^(?:gio\s+mo\s+cua|mo\s+cua|dong\s+cua|tinh\s+trang|lich\s+da\s+xac\s+minh|'
+    r'bang\s+gia|chi\s+phi|gia\s+ve|dia\s+chi|nguon|khung\s+gio|goi\s+y|'
+    r'buoi\s+sang|buoi\s+chieu|buoi\s+toi|luu\s+y|tong\s+hop|food\s+court|nghi\s+trua)\b',
+  ).hasMatch(folded);
+}
+
+/// Extracts reliable suggested or customer-chosen per-stop schedule slots
+/// while strictly ignoring opening-hours facts (`Giờ mở cửa: 08:00–17:00`).
+/// Priority:
+///   1. Structured `planningContext.suggestedStops` from server contract.
+///   2. Explicit numbered/bulleted stop schedule headings in `initialChatReply`
+///      (correlated with `recommendedPlaceIds` / single `placeId` when available).
+///   3. Structured single-stop time window (`timeWindowStart`/`End`,
+///      `proposedTimeWindowStart`/`End`, `preservedTimeStart`/`End`, or explicit
+///      customer range in `rawPrompt`).
+List<WandySuggestedStopSlot> extractReliableSuggestedStopsFromChat({
+  required String initialChatReply,
+  String? rawPrompt,
+  WandyPlanningContext? planningContext,
+  String? preservedPlaceId,
+  String? preservedPlaceName,
+  String? preservedTimeStart,
+  String? preservedTimeEnd,
+}) {
+  final structuredStops = planningContext?.suggestedStops
+          .where((s) => s.startTime != null || s.endTime != null)
+          .toList() ??
+      const <WandySuggestedStopSlot>[];
+  if (structuredStops.isNotEmpty) {
+    return structuredStops;
+  }
+
+  final recommendedIds =
+      planningContext?.recommendedPlaceIds ?? const <String>[];
+  final parsedReplyStops = <WandySuggestedStopSlot>[];
+
+  if (initialChatReply.trim().isNotEmpty) {
+    final timeFirstRe = RegExp(
+      r'^\s*(?:\d+\.|[\*\-•])\s*\*{0,2}(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})\*{0,2}\s*[·•|—–\-:]+\s*\*{0,2}([^*\n·|(:]+?)\*{0,2}(?=\s*(?:[·•|(\n:]|$))',
+    );
+    final placeFirstRe = RegExp(
+      r'^\s*(?:\d+\.|[\*\-•])\s*\*{0,2}([^*\n·|(:]+?)\*{0,2}\s*(?:[·•|—–\-]+|\()\s*\*{0,2}(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})\*{0,2}\)?',
+    );
+
+    for (final rawLine in initialChatReply.split('\n')) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+      final mTimeFirst = timeFirstRe.firstMatch(line);
+      if (mTimeFirst != null) {
+        final st = normalizeWandyHmTime(mTimeFirst.group(1));
+        final et = normalizeWandyHmTime(mTimeFirst.group(2));
+        final place = mTimeFirst.group(3)!.replaceAll('*', '').trim();
+        if (st != null && !_isNonPlaceScheduleHeadingLabel(place)) {
+          parsedReplyStops.add(
+            WandySuggestedStopSlot(
+              placeName: place,
+              startTime: st,
+              endTime: et,
+            ),
+          );
+          continue;
+        }
+      }
+
+      final mPlaceFirst = placeFirstRe.firstMatch(line);
+      if (mPlaceFirst != null) {
+        final place = mPlaceFirst.group(1)!.replaceAll('*', '').trim();
+        final st = normalizeWandyHmTime(mPlaceFirst.group(2));
+        final et = normalizeWandyHmTime(mPlaceFirst.group(3));
+        if (st != null && !_isNonPlaceScheduleHeadingLabel(place)) {
+          parsedReplyStops.add(
+            WandySuggestedStopSlot(
+              placeName: place,
+              startTime: st,
+              endTime: et,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  if (parsedReplyStops.isNotEmpty) {
+    if (recommendedIds.length == parsedReplyStops.length) {
+      return [
+        for (var i = 0; i < parsedReplyStops.length; i++)
+          WandySuggestedStopSlot(
+            placeId: recommendedIds[i],
+            placeName: parsedReplyStops[i].placeName,
+            startTime: parsedReplyStops[i].startTime,
+            endTime: parsedReplyStops[i].endTime,
+          ),
+      ];
+    }
+    if (parsedReplyStops.length == 1) {
+      final singlePid = (planningContext?.placeId?.trim().isNotEmpty == true)
+          ? planningContext!.placeId!.trim()
+          : ((preservedPlaceId?.trim().isNotEmpty == true)
+              ? preservedPlaceId!.trim()
+              : (recommendedIds.length == 1 ? recommendedIds.first : null));
+      return [
+        WandySuggestedStopSlot(
+          placeId: singlePid,
+          placeName: parsedReplyStops.first.placeName,
+          startTime: parsedReplyStops.first.startTime,
+          endTime: parsedReplyStops.first.endTime,
+        ),
+      ];
+    }
+    return parsedReplyStops;
+  }
+
+  if (recommendedIds.length <= 1) {
+    final promptCtx = (rawPrompt != null && rawPrompt.trim().isNotEmpty)
+        ? WandyPlanningContext.extractFromPrompt(rawPrompt)
+        : null;
+    final st = normalizeWandyHmTime(planningContext?.timeWindowStart) ??
+        normalizeWandyHmTime(preservedTimeStart) ??
+        normalizeWandyHmTime(promptCtx?.timeWindowStart) ??
+        normalizeWandyHmTime(planningContext?.proposedTimeWindowStart);
+    final et = normalizeWandyHmTime(planningContext?.timeWindowEnd) ??
+        normalizeWandyHmTime(preservedTimeEnd) ??
+        normalizeWandyHmTime(promptCtx?.timeWindowEnd) ??
+        normalizeWandyHmTime(planningContext?.proposedTimeWindowEnd);
+    if (st != null || et != null) {
+      final singlePid = (planningContext?.placeId?.trim().isNotEmpty == true)
+          ? planningContext!.placeId!.trim()
+          : ((preservedPlaceId?.trim().isNotEmpty == true)
+              ? preservedPlaceId!.trim()
+              : (recommendedIds.length == 1 ? recommendedIds.first : null));
+      final singlePname =
+          (planningContext?.placeName?.trim().isNotEmpty == true)
+              ? planningContext!.placeName!.trim()
+              : (preservedPlaceName?.trim().isNotEmpty == true
+                  ? preservedPlaceName!.trim()
+                  : null);
+      return [
+        WandySuggestedStopSlot(
+          placeId: singlePid,
+          placeName: singlePname,
+          startTime: st,
+          endTime: et,
+        ),
+      ];
+    }
+  }
+
+  return const [];
+}
+
+/// True only when a planning Chat message actually presents suggested schedule
+/// visit hours (not merely static opening-hours lines like `08:00–17:00`).
+bool hasReliableSuggestedScheduleInChat(ChatMessage message) {
+  if (!message.canPlanTrip) return false;
+  final ctx = message.planningContext;
+  if (ctx != null &&
+      ctx.suggestedStops.any((s) => s.startTime != null || s.endTime != null)) {
+    return true;
+  }
+  final replyStops = extractReliableSuggestedStopsFromChat(
+    initialChatReply: message.content,
+  );
+  return replyStops.isNotEmpty;
+}
+
+/// Matches a Preview stop to its baseline suggested/chosen stop by `placeId` or
+/// normalized `placeName` (never by `orderIndex` on multi-stop plans, so
+/// reordered stops still match accurately) and returns a customer-facing
+/// change description containing the place name, old time, and new time, or
+/// `null` when hours are unchanged or lack a reliable baseline.
+String? describePreviewStopScheduleShift({
+  required String? itemPlaceId,
+  required String? itemPlaceName,
+  required String itemActivity,
+  required String? itemStartTime,
+  required String? itemEndTime,
+  required List<WandySuggestedStopSlot> baselineStops,
+  required int totalPlanItems,
+}) {
+  if (baselineStops.isEmpty) return null;
+  final newStart = normalizeWandyHmTime(itemStartTime);
+  final newEnd = normalizeWandyHmTime(itemEndTime);
+  if (newStart == null && newEnd == null) return null;
+
+  final cleanPid = itemPlaceId?.trim();
+  final foldedItemPlace = _foldViForMatch(itemPlaceName ?? '');
+  final foldedActivity = _foldViForMatch(itemActivity);
+
+  WandySuggestedStopSlot? matched;
+  if (cleanPid != null && cleanPid.isNotEmpty) {
+    for (final s in baselineStops) {
+      if (s.placeId != null && s.placeId!.trim() == cleanPid) {
+        matched = s;
+        break;
+      }
+    }
+  }
+
+  if (matched == null) {
+    for (final s in baselineStops) {
+      final foldedBase = _foldViForMatch(s.placeName ?? '');
+      if (foldedBase.isEmpty) continue;
+      if (foldedItemPlace.isNotEmpty && foldedItemPlace == foldedBase) {
+        matched = s;
+        break;
+      }
+    }
+  }
+
+  if (matched == null) {
+    final candidates = <WandySuggestedStopSlot>[];
+    for (final s in baselineStops) {
+      final foldedBase = _foldViForMatch(s.placeName ?? '');
+      if (foldedBase.isEmpty) continue;
+      final placeContains = foldedItemPlace.isNotEmpty &&
+          (foldedItemPlace.contains(foldedBase) ||
+              foldedBase.contains(foldedItemPlace));
+      final actContains =
+          foldedActivity.isNotEmpty && foldedActivity.contains(foldedBase);
+      if (placeContains || actContains) {
+        candidates.add(s);
+      }
+    }
+    if (candidates.length == 1) {
+      matched = candidates.first;
+    }
+  }
+
+  if (matched == null && totalPlanItems == 1 && baselineStops.length == 1) {
+    final only = baselineStops.first;
+    final samePid = cleanPid == null ||
+        cleanPid.isEmpty ||
+        only.placeId == null ||
+        only.placeId == cleanPid;
+    if (samePid) {
+      matched = only;
+    }
+  }
+
+  if (matched == null) return null;
+
+  final oldStart = matched.startTime;
+  final oldEnd = matched.endTime;
+  final startChanged =
+      oldStart != null && newStart != null && oldStart != newStart;
+  final endChanged = oldEnd != null && newEnd != null && oldEnd != newEnd;
+  if (!startChanged && !endChanged) return null;
+
+  final displayPlace = (itemPlaceName != null && itemPlaceName.trim().isNotEmpty)
+      ? itemPlaceName.trim()
+      : ((matched.placeName != null && matched.placeName!.trim().isNotEmpty)
+          ? matched.placeName!.trim()
+          : itemActivity.trim());
+
+  if (startChanged && !endChanged) {
+    return '$displayPlace: giờ bắt đầu đổi từ $oldStart sang $newStart';
+  }
+  if (!startChanged && endChanged) {
+    return '$displayPlace: giờ kết thúc đổi từ $oldEnd sang $newEnd';
+  }
+  return '$displayPlace: khung giờ đổi từ $oldStart–$oldEnd sang $newStart–$newEnd';
+}
+
 class WandyPlanningContext {
   final String rawPrompt;
   final int? partySize;
   final String? partyDescription;
   final String? timeWindowStart;
   final String? timeWindowEnd;
+  final String? proposedTimeWindowStart;
+  final String? proposedTimeWindowEnd;
   final int? totalBudget;
   final List<String> interests;
   final String? placeId;
   final String? placeName;
-  final List<String> recommendedPlaceIds;
   final String? sessionLabelVi;
   final String? timeWindowStatus;
+  final List<String> recommendedPlaceIds;
+  final List<WandySuggestedStopSlot> suggestedStops;
 
   const WandyPlanningContext({
     required this.rawPrompt,
@@ -1233,13 +1562,16 @@ class WandyPlanningContext {
     this.partyDescription,
     this.timeWindowStart,
     this.timeWindowEnd,
+    this.proposedTimeWindowStart,
+    this.proposedTimeWindowEnd,
     this.totalBudget,
     this.interests = const [],
     this.placeId,
     this.placeName,
-    this.recommendedPlaceIds = const [],
     this.sessionLabelVi,
     this.timeWindowStatus,
+    this.recommendedPlaceIds = const [],
+    this.suggestedStops = const [],
   });
 
   bool get hasSufficientContext =>
@@ -1260,14 +1592,17 @@ class WandyPlanningContext {
     String? partyDescription,
     String? timeWindowStart,
     String? timeWindowEnd,
+    String? proposedTimeWindowStart,
+    String? proposedTimeWindowEnd,
     int? totalBudget,
     List<String>? interests,
     String? placeId,
     String? placeName,
     bool clearPlace = false,
-    List<String>? recommendedPlaceIds,
     String? sessionLabelVi,
     String? timeWindowStatus,
+    List<String>? recommendedPlaceIds,
+    List<WandySuggestedStopSlot>? suggestedStops,
   }) {
     return WandyPlanningContext(
       rawPrompt: rawPrompt ?? this.rawPrompt,
@@ -1275,13 +1610,18 @@ class WandyPlanningContext {
       partyDescription: partyDescription ?? this.partyDescription,
       timeWindowStart: timeWindowStart ?? this.timeWindowStart,
       timeWindowEnd: timeWindowEnd ?? this.timeWindowEnd,
+      proposedTimeWindowStart:
+          proposedTimeWindowStart ?? this.proposedTimeWindowStart,
+      proposedTimeWindowEnd:
+          proposedTimeWindowEnd ?? this.proposedTimeWindowEnd,
       totalBudget: totalBudget ?? this.totalBudget,
       interests: interests ?? this.interests,
       placeId: clearPlace ? null : (placeId ?? this.placeId),
       placeName: clearPlace ? null : (placeName ?? this.placeName),
-      recommendedPlaceIds: recommendedPlaceIds ?? this.recommendedPlaceIds,
       sessionLabelVi: sessionLabelVi ?? this.sessionLabelVi,
       timeWindowStatus: timeWindowStatus ?? this.timeWindowStatus,
+      recommendedPlaceIds: recommendedPlaceIds ?? this.recommendedPlaceIds,
+      suggestedStops: suggestedStops ?? this.suggestedStops,
     );
   }
 
@@ -1312,10 +1652,6 @@ class WandyPlanningContext {
     String fallbackPrompt = '',
   }) {
     final rawInterests = json['interests'] as List<dynamic>? ?? const [];
-    final rawRecommendedIds =
-        (json['recommended_place_ids'] as List<dynamic>?) ??
-            (json['recommendedPlaceIds'] as List<dynamic>?) ??
-            const [];
     final rawPid =
         ((json['place_id'] as String?) ?? (json['placeId'] as String?))?.trim();
     final rawPname =
@@ -1339,6 +1675,15 @@ class WandyPlanningContext {
     final resolvedSessionLabel = (rawSession != null && rawSession.isNotEmpty)
         ? (extractSessionLabelVi(rawSession) ?? rawSession)
         : extractSessionLabelVi(resolvedPrompt);
+    final rawRecommendedIds = (json['recommended_place_ids'] as List<dynamic>?) ??
+        (json['recommendedPlaceIds'] as List<dynamic>?) ??
+        const [];
+    final rawStops = (json['stops'] as List<dynamic>?) ??
+        (json['suggested_stops'] as List<dynamic>?) ??
+        (json['suggestedStops'] as List<dynamic>?) ??
+        (json['schedule_items'] as List<dynamic>?) ??
+        (json['scheduleItems'] as List<dynamic>?) ??
+        const [];
     return WandyPlanningContext(
       rawPrompt: resolvedPrompt,
       partySize: (json['party_size'] as num?)?.toInt() ??
@@ -1349,19 +1694,28 @@ class WandyPlanningContext {
           (json['timeWindowStart'] as String?),
       timeWindowEnd: (json['time_window_end'] as String?) ??
           (json['timeWindowEnd'] as String?),
+      proposedTimeWindowStart:
+          (json['proposed_time_window_start'] as String?) ??
+              (json['proposedTimeWindowStart'] as String?),
+      proposedTimeWindowEnd: (json['proposed_time_window_end'] as String?) ??
+          (json['proposedTimeWindowEnd'] as String?),
       totalBudget: (json['total_budget'] as num?)?.toInt() ??
           (json['totalBudget'] as num?)?.toInt(),
       interests: rawInterests.map((e) => e.toString()).toList(),
       placeId: (rawPid != null && rawPid.isNotEmpty) ? rawPid : null,
       placeName: (rawPname != null && rawPname.isNotEmpty) ? rawPname : null,
-      recommendedPlaceIds: rawRecommendedIds
-          .map((e) => e.toString().trim())
-          .where((e) => e.isNotEmpty)
-          .toList(),
       sessionLabelVi: resolvedSessionLabel,
       timeWindowStatus: ((json['time_window_status'] as String?) ??
               (json['timeWindowStatus'] as String?))
           ?.trim(),
+      recommendedPlaceIds: rawRecommendedIds
+          .map((e) => e.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .toList(),
+      suggestedStops: rawStops
+          .whereType<Map<String, dynamic>>()
+          .map(WandySuggestedStopSlot.fromJson)
+          .toList(),
     );
   }
 
@@ -1478,9 +1832,9 @@ class WandyPlanningContext {
     String? timeStart;
     String? timeEnd;
     final mTime = RegExp(
-      r'từ\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?\s*(?:đến|tới|[-–—])\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ)?',
-      caseSensitive: false,
-    ).firstMatch(lower) ??
+          r'(?:từ|tu)\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ|gio)?\s*(?:đến|den|tới|toi|[-–—])\s*(\d{1,2})(?:[:hgiờ\s]*(\d{2}))?\s*(?:h|giờ|gio)?',
+          caseSensitive: false,
+        ).firstMatch(lower) ??
         RegExp(
           r'\b(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})\b',
         ).firstMatch(lower);
