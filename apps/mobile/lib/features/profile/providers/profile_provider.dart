@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
+import '../../recommendations/providers/recommendation_provider.dart';
 import '../data/profile_models.dart';
 import '../data/profile_repository.dart';
 
@@ -57,10 +59,15 @@ class ProfileState {
 
 class ProfileNotifier extends StateNotifier<ProfileState> {
   final ProfileRepository _repo;
+  final void Function()? _onPreferencesSaved;
   int _loadSeq = 0;
+  int _saveSeq = 0;
 
-  ProfileNotifier(this._repo)
-      : super(const ProfileState(
+  ProfileNotifier(
+    this._repo, {
+    void Function()? onPreferencesSaved,
+  })  : _onPreferencesSaved = onPreferencesSaved,
+        super(const ProfileState(
           status: ProfileEditStatus.initialLoading,
           formPreferences: TravelPreferences(),
         )) {
@@ -70,6 +77,7 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
   /// Clear session-scoped profile state on logout without re-fetching `/users/me`.
   void resetForLogout() {
     _loadSeq++;
+    _saveSeq++;
     state = const ProfileState(
       status: ProfileEditStatus.initialLoading,
       formPreferences: TravelPreferences(),
@@ -204,28 +212,36 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
       return false;
     }
 
-    // 3. Mark saving
+    // 3. Snapshot current form and assign monotonic save sequence so rapid
+    // back-to-back preference changes always settle on the newest selection.
+    final seq = ++_saveSeq;
+    final snapshotToSave = state.formPreferences;
     state = state.copyWith(status: ProfileEditStatus.saving, clearErrors: true);
 
     try {
-      final updated = await _repo.updatePreferences(state.formPreferences);
-      if (!mounted) return false;
+      final updated = await _repo.updatePreferences(snapshotToSave);
+      if (!mounted || seq != _saveSeq) return false;
+      final formModifiedWhileSaving = state.status == ProfileEditStatus.dirty;
       state = state.copyWith(
-        status: ProfileEditStatus.success,
+        status: formModifiedWhileSaving
+            ? ProfileEditStatus.dirty
+            : ProfileEditStatus.success,
         persistedPreferences: updated,
-        formPreferences: updated,
+        formPreferences:
+            formModifiedWhileSaving ? state.formPreferences : updated,
         successMessage: 'Lưu sở thích du lịch thành công!',
       );
+      _onPreferencesSaved?.call();
       return true;
     } on DioException catch (e) {
-      if (!mounted) return false;
+      if (!mounted || seq != _saveSeq) return false;
       state = state.copyWith(
         status: ProfileEditStatus.networkError,
         errorMessage: _mapError(e),
       );
       return false;
     } catch (_) {
-      if (!mounted) return false;
+      if (!mounted || seq != _saveSeq) return false;
       state = state.copyWith(
         status: ProfileEditStatus.networkError,
         errorMessage: 'Không thể lưu sở thích lúc này. Vui lòng thử lại.',
@@ -258,5 +274,18 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
 
 final profileProvider = StateNotifierProvider<ProfileNotifier, ProfileState>((ref) {
   final repo = ref.read(profileRepositoryProvider);
-  return ProfileNotifier(repo);
+  final epochController = ref.read(sessionEpochControllerProvider);
+  final notifier = ProfileNotifier(
+    repo,
+    onPreferencesSaved: () {
+      ref.read(recommendationPreferenceRevisionProvider.notifier).state++;
+    },
+  );
+  void handleEpochAdvance() {
+    notifier.resetForLogout();
+  }
+
+  epochController.addListener(handleEpochAdvance);
+  ref.onDispose(() => epochController.removeListener(handleEpochAdvance));
+  return notifier;
 });

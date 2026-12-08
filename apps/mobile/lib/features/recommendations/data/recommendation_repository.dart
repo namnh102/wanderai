@@ -15,6 +15,29 @@ class RecommendationException implements Exception {
   String toString() => message;
 }
 
+final Expando<CancelToken> _pendingRecommendationCancelToken =
+    Expando<CancelToken>('pendingRecommendationCancelToken');
+
+/// Binds a single-use [CancelToken] to [repository] for its next [fetch] call
+/// without adding extra methods to [RecommendationRepository]'s public
+/// interface (preserving compatibility with test doubles using `implements`).
+void bindNextRecommendationCancelToken(
+  RecommendationRepository repository,
+  CancelToken cancelToken,
+) {
+  _pendingRecommendationCancelToken[repository] = cancelToken;
+}
+
+/// Consumes and clears any [CancelToken] bound via
+/// [bindNextRecommendationCancelToken].
+CancelToken? consumeBoundRecommendationCancelToken(
+  RecommendationRepository repository,
+) {
+  final token = _pendingRecommendationCancelToken[repository];
+  _pendingRecommendationCancelToken[repository] = null;
+  return token;
+}
+
 /// Authenticated access to the NestJS REC-A endpoint.
 ///
 /// Architecture: Flutter -> NestJS (JWT) -> PostgreSQL preferences -> FastAPI -> REC-A.
@@ -32,6 +55,21 @@ class RecommendationRepository {
     int topK = defaultTopK,
     String model = defaultModel,
   }) async {
+    final cancelToken = consumeBoundRecommendationCancelToken(this);
+    return _fetchInternal(
+      destination: destination,
+      topK: topK,
+      model: model,
+      cancelToken: cancelToken,
+    );
+  }
+
+  Future<RecommendationResult> _fetchInternal({
+    required String destination,
+    int topK = defaultTopK,
+    String model = defaultModel,
+    CancelToken? cancelToken,
+  }) async {
     try {
       final response = await _dio.get(
         '/places/recommendations',
@@ -40,6 +78,7 @@ class RecommendationRepository {
           'topK': topK,
           'model': model,
         },
+        cancelToken: cancelToken,
       );
       final data = response.data['data'] as Map<String, dynamic>;
       return RecommendationResult.fromJson(data);
