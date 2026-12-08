@@ -96,6 +96,7 @@ class _StubNetworkClientForA implements SafetyNetworkClient {
     String? message,
     required bool isSandbox,
     required bool isAuthenticated,
+    String? clientRequestId,
   }) async {
     final eventId = backend.nextUuid('event');
     final now = DateTime(2026, 12, 1, 13, 0, 0);
@@ -299,6 +300,24 @@ class _StubTrustedClient implements SafetyTrustedAlertClient {
         backend.serverEventsA.indexWhere((e) => e.serverId == eventId);
     final updated = backend.serverEventsA[idx].copyWith(
       resendCount: backend.serverEventsA[idx].resendCount + 1,
+    );
+    backend.serverEventsA[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<SafetyEventLogEntry> cancelEmergencyEvent(
+    String eventId, {
+    String resolution = 'FALSE_ALARM',
+    String? reason,
+  }) async {
+    final idx =
+        backend.serverEventsA.indexWhere((e) => e.serverId == eventId);
+    final existing = backend.serverEventsA[idx];
+    final updated = existing.copyWith(
+      eventStatus: resolution,
+      locationSharingActive: false,
+      resolvedAt: DateTime(2026, 12, 1, 13, 5, 0),
     );
     backend.serverEventsA[idx] = updated;
     return updated;

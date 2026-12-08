@@ -61,6 +61,7 @@ abstract class SafetyNetworkClient {
     String? message,
     required bool isSandbox,
     required bool isAuthenticated,
+    String? clientRequestId,
   });
 }
 
@@ -210,6 +211,7 @@ class DioSafetyNetworkClient implements SafetyNetworkClient {
     String? message,
     required bool isSandbox,
     required bool isAuthenticated,
+    String? clientRequestId,
   }) async {
     if (!isAuthenticated) {
       return const SafetyNetworkResult(
@@ -219,6 +221,7 @@ class DioSafetyNetworkClient implements SafetyNetworkClient {
     }
 
     try {
+      final cleanClientReqId = clientRequestId?.trim();
       final response = await _dio.post<dynamic>(
         '/safety/emergency-events',
         data: {
@@ -227,6 +230,8 @@ class DioSafetyNetworkClient implements SafetyNetworkClient {
           if (message != null && message.trim().isNotEmpty)
             'message': message.trim(),
           'isSandbox': isSandbox,
+          if (cleanClientReqId != null && cleanClientReqId.isNotEmpty)
+            'clientRequestId': cleanClientReqId,
         },
       );
       final id = _extractId(response.data);
@@ -267,12 +272,12 @@ class DioSafetyNetworkClient implements SafetyNetworkClient {
   String? _extractId(dynamic raw) {
     if (raw is Map) {
       final data = raw['data'];
-      if (data is Map && data['id'] is String) {
-        return data['id'] as String;
+      if (data is Map) {
+        if (data['id'] is String) return data['id'] as String;
+        if (data['eventId'] is String) return data['eventId'] as String;
       }
-      if (raw['id'] is String) {
-        return raw['id'] as String;
-      }
+      if (raw['id'] is String) return raw['id'] as String;
+      if (raw['eventId'] is String) return raw['eventId'] as String;
     }
     return null;
   }

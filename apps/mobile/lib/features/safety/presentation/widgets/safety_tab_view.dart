@@ -430,7 +430,11 @@ class _SafetyTabViewState extends ConsumerState<SafetyTabView>
     final state = ref.watch(safetyProvider);
     final locState = ref.watch(userLocationProvider);
     final latestTrackedSos = state.events
-        .where((e) => e.actionType == 'sos' && e.milestones != null)
+        .where(
+          (e) =>
+              e.actionType == 'sos' &&
+              (e.milestones != null || e.isUnsentWithoutServerId),
+        )
         .firstOrNull;
 
     return SingleChildScrollView(
@@ -1083,17 +1087,23 @@ class _IncomingTrustedSectionState
                           ),
                         ),
                         AppBadge(
-                          label: alert.deliveryStatus.labelVi,
-                          color: alert.deliveryStatus ==
-                                  EmergencyRecipientStatus.acknowledged
-                              ? AppColors.success
-                              : AppColors.error,
+                          label: alert.isEventCancelledOrResolved
+                              ? 'Người gửi đã hủy SOS'
+                              : alert.deliveryStatus.labelVi,
+                          color: alert.isEventCancelledOrResolved
+                              ? AppColors.textSecondary
+                              : (alert.deliveryStatus ==
+                                      EmergencyRecipientStatus.acknowledged
+                                  ? AppColors.success
+                                  : AppColors.error),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${alert.message ?? "Cần hỗ trợ khẩn cấp"} · Tọa độ: ${alert.latitude.toStringAsFixed(5)}, ${alert.longitude.toStringAsFixed(5)}',
+                      alert.isEventCancelledOrResolved
+                          ? '${alert.message ?? "Tín hiệu SOS"} · Người gửi đã hủy cảnh báo — quyền xem vị trí trực tiếp đã đóng.'
+                          : '${alert.message ?? "Cần hỗ trợ khẩn cấp"} · Tọa độ: ${alert.latitude.toStringAsFixed(5)}, ${alert.longitude.toStringAsFixed(5)}',
                       style: AppTypography.bodyS,
                     ),
                     if (alert.isUnacknowledged) ...[
@@ -1249,10 +1259,67 @@ class _SosEventMilestoneCard extends ConsumerWidget {
     required this.isCompactTopCard,
   });
 
+  Color _statusBadgeColor() {
+    if (entry.isUnsentWithoutServerId || entry.cancelPendingConfirmation) {
+      return AppColors.warning;
+    }
+    if (entry.isCancelledOrResolved) {
+      return AppColors.textSecondary;
+    }
+    if (entry.isSandbox) {
+      return AppColors.warning;
+    }
+    if (entry.milestones?.acknowledgedReached == true) {
+      return AppColors.success;
+    }
+    return AppColors.error;
+  }
+
+  Future<void> _confirmAndCancelSos(
+    BuildContext context,
+    WidgetRef ref,
+    String eventId,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        key: const Key('safety_cancel_sos_confirm_dialog'),
+        title: const Text('Hủy cảnh báo SOS?', style: AppTypography.h3),
+        content: const Text(
+          'Máy chủ sẽ kết thúc sự kiện SOS này, thông báo cho người liên hệ tin cậy rằng bạn đã an toàn và đóng quyền xem vị trí trực tiếp.',
+          style: AppTypography.bodyM,
+        ),
+        actions: [
+          TextButton(
+            key: const Key('safety_cancel_sos_confirm_dismiss'),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Giữ cảnh báo'),
+          ),
+          ElevatedButton(
+            key: const Key('safety_cancel_sos_confirm_proceed'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Xác nhận hủy'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    await ref.read(safetyProvider.notifier).cancelEmergencyEvent(
+          eventId,
+          reason: 'Đã an toàn, chủ động hủy trên ứng dụng',
+        );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final safetyState = ref.watch(safetyProvider);
     final milestones = entry.milestones;
     final eventId = entry.serverId;
+    final isCancelled = entry.isCancelledOrResolved;
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -1261,26 +1328,37 @@ class _SosEventMilestoneCard extends ConsumerWidget {
             ? AppColors.surfaceContainer
             : AppColors.surface,
         borderRadius: AppRadius.mdRadius,
-        border: Border.all(color: AppColors.border),
+        border: Border.all(
+          color: entry.isUnsentWithoutServerId || entry.cancelPendingConfirmation
+              ? AppColors.warning
+              : AppColors.border,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Text(
-                  isCompactTopCard
-                      ? (entry.isSandbox
-                          ? 'Trạng thái kiểm thử Sandbox gần nhất'
-                          : 'Tiến trình 3 mốc cảnh báo SOS')
-                      : '${entry.targetLabel} (${entry.targetNumber})',
-                  style: AppTypography.h3.copyWith(fontSize: 14.5),
-                ),
+              Text(
+                isCompactTopCard
+                    ? (entry.isUnsentWithoutServerId
+                        ? 'Tín hiệu SOS chưa gửi được'
+                        : (entry.isSandbox
+                            ? 'Trạng thái kiểm thử Sandbox gần nhất'
+                            : 'Tiến trình cảnh báo SOS'))
+                    : '${entry.targetLabel} (${entry.targetNumber})',
+                style: AppTypography.h3.copyWith(fontSize: 14.5),
               ),
               AppBadge(
-                label: entry.isSandbox ? 'Đối chứng Sandbox' : 'Cảnh báo thật',
-                color: entry.isSandbox ? AppColors.warning : AppColors.error,
+                key: Key(
+                  '${isCompactTopCard ? "top_" : ""}sos_status_badge_${eventId ?? entry.id}',
+                ),
+                label: entry.honestStatusBadgeLabelVi,
+                color: _statusBadgeColor(),
               ),
             ],
           ),
@@ -1291,6 +1369,117 @@ class _SosEventMilestoneCard extends ConsumerWidget {
               color: AppColors.textSecondary,
             ),
           ),
+          if (entry.isUnsentWithoutServerId) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: Key(
+                '${isCompactTopCard ? "top_" : ""}safety_unsent_offline_box_${entry.id}',
+              ),
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.amber.shade700),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Chưa gửi · Thử gửi lại',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.amber.shade900,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Tín hiệu chưa lên tới máy chủ nên người liên hệ CHƯA nhận được cảnh báo. Khi có mạng, bấm nút bên dưới để gửi lại với cùng mã yêu cầu.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.amber.shade900,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Semantics(
+                    button: true,
+                    excludeSemantics: true,
+                    label: 'Thử gửi lại tín hiệu SOS chưa gửi',
+                    child: FilledButton.tonalIcon(
+                      key: Key(
+                        isCompactTopCard
+                            ? 'safety_top_retry_unsent_${entry.id}'
+                            : 'safety_retry_unsent_${entry.id}',
+                      ),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 42),
+                      ),
+                      onPressed: safetyState.isSavingData
+                          ? null
+                          : () => ref
+                              .read(safetyProvider.notifier)
+                              .retryUnsentEmergencyEvent(entry.id),
+                      icon: const Icon(Icons.cloud_upload_outlined, size: 17),
+                      label: const Text(
+                        'Chưa gửi · Thử gửi lại',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (entry.cancelPendingConfirmation && !isCancelled) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: Key(
+                '${isCompactTopCard ? "top_" : ""}safety_cancel_unconfirmed_box_${eventId ?? entry.id}',
+              ),
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.deepOrange.shade600),
+              ),
+              child: Text(
+                'Yêu cầu hủy cảnh báo CHƯA ĐƯỢC XÁC NHẬN do mất mạng ngay lúc hủy. Tín hiệu SOS trên máy chủ có thể vẫn đang phát — vui lòng bấm "Hủy cảnh báo" lại ngay khi có mạng.',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.deepOrange.shade900,
+                ),
+              ),
+            ),
+          ],
+          if (isCancelled) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: Key(
+                '${isCompactTopCard ? "top_" : ""}safety_cancel_confirmed_box_${eventId ?? entry.id}',
+              ),
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.primaryContainer.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Text(
+                entry.serverCancelSummaryVi ??
+                    'Máy chủ xác nhận đã hủy cảnh báo SOS (trạng thái máy chủ: ${entry.eventStatus} · Đã đóng chia sẻ vị trí khẩn cấp).',
+                style: AppTypography.bodyS.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primaryDeep,
+                ),
+              ),
+            ),
+          ],
           if (entry.isSandbox && milestones != null) ...[
             const SizedBox(height: 8),
             _MilestoneRow(
@@ -1303,6 +1492,41 @@ class _SosEventMilestoneCard extends ConsumerWidget {
             ),
           ] else if (!entry.isSandbox && milestones != null) ...[
             const SizedBox(height: 8),
+            if (!isCancelled)
+              Container(
+                key: Key(
+                  '${isCompactTopCard ? "top_" : ""}safety_honest_stage_callout_${eventId ?? entry.id}',
+                ),
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: milestones.acknowledgedReached
+                      ? Colors.green.shade50
+                      : Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: milestones.acknowledgedReached
+                        ? Colors.green.shade600
+                        : Colors.blue.shade600,
+                  ),
+                ),
+                child: Text(
+                  milestones.acknowledgedReached
+                      ? 'Người nhận đã xác nhận: Người liên hệ đã bấm xác nhận xem cảnh báo SOS (${milestones.acknowledgedCount}/${milestones.totalRecipients}).'
+                      : 'Máy chủ đã ghi nhận: Hệ thống đã lưu tín hiệu SOS — đang chờ người nhận mở xem và bấm xác nhận.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: milestones.acknowledgedReached
+                        ? Colors.green.shade900
+                        : Colors.blue.shade900,
+                  ),
+                ),
+              ),
             _MilestoneRow(
               key: eventId != null
                   ? Key(
@@ -1358,42 +1582,75 @@ class _SosEventMilestoneCard extends ConsumerWidget {
                   ),
                 ),
             ],
-            if (eventId != null &&
-                ref.watch(safetyTrustedAlertClientProvider).isEnabled) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (entry.resendCount > 0)
-                    Text(
-                      'Đã gửi lại: ${entry.resendCount} lần',
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w700,
+          ],
+          if (eventId != null &&
+              !isCancelled &&
+              ref.watch(safetyTrustedAlertClientProvider).isEnabled) ...[
+            const SizedBox(height: 10),
+            if (entry.resendCount > 0)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  'Đã gửi lại: ${entry.resendCount} lần',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (!entry.isSandbox)
+                  Semantics(
+                    button: true,
+                    excludeSemantics: true,
+                    label: 'Thử gửi lại cảnh báo SOS',
+                    child: OutlinedButton.icon(
+                      key: Key(
+                        isCompactTopCard
+                            ? 'safety_top_resend_$eventId'
+                            : 'safety_resend_event_$eventId',
                       ),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(48, 40),
+                      ),
+                      onPressed: safetyState.isSavingData
+                          ? null
+                          : () => ref
+                              .read(safetyProvider.notifier)
+                              .resendEmergencyEvent(eventId),
+                      icon: const Icon(Icons.replay_rounded, size: 16),
+                      label: const Text('Thử gửi lại'),
                     ),
-                  OutlinedButton.icon(
+                  ),
+                Semantics(
+                  button: true,
+                  excludeSemantics: true,
+                  label: 'Hủy cảnh báo SOS',
+                  child: OutlinedButton.icon(
                     key: Key(
                       isCompactTopCard
-                          ? 'safety_top_resend_$eventId'
-                          : 'safety_resend_event_$eventId',
+                          ? 'safety_top_cancel_$eventId'
+                          : 'safety_cancel_event_$eventId',
                     ),
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(0, 36),
+                      minimumSize: const Size(48, 40),
+                      foregroundColor: AppColors.error,
+                      side: const BorderSide(color: AppColors.error),
                     ),
-                    onPressed: () => ref
-                        .read(safetyProvider.notifier)
-                        .resendEmergencyEvent(eventId),
-                    icon: const Icon(Icons.replay_rounded, size: 15),
-                    label: const Text('Gửi lại cảnh báo'),
+                    onPressed: safetyState.isSavingData
+                        ? null
+                        : () => _confirmAndCancelSos(context, ref, eventId),
+                    icon: const Icon(Icons.cancel_outlined, size: 16),
+                    label: const Text('Hủy cảnh báo'),
                   ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ],
         ],
       ),
