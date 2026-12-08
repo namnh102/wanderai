@@ -44,4 +44,42 @@ class ChatRepository {
       ),
     );
   }
+
+  /// Confirm a stop reminder proposal card against live Backend schedule state
+  /// (`POST /ai/chat/stop-proposals/confirm`).
+  Future<Map<String, dynamic>?> confirmStopReminderProposal({
+    required String tripId,
+    required String itemId,
+    required int leadMinutes,
+    String offsetDirection = 'BEFORE_START',
+    String? snapshotApprovedStartTime,
+    String? snapshotApprovedEndTime,
+  }) async {
+    final response = await _dio.post(
+      '/ai/chat/stop-proposals/confirm',
+      data: <String, dynamic>{
+        'trip_id': tripId,
+        'item_id': itemId,
+        'lead_minutes': leadMinutes,
+        'offset_direction': offsetDirection,
+        if (snapshotApprovedStartTime != null &&
+            snapshotApprovedStartTime.trim().isNotEmpty)
+          'snapshot_approved_start_time': snapshotApprovedStartTime.trim(),
+        if (snapshotApprovedEndTime != null &&
+            snapshotApprovedEndTime.trim().isNotEmpty)
+          'snapshot_approved_end_time': snapshotApprovedEndTime.trim(),
+      },
+      options: Options(
+        sendTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 8),
+      ),
+    );
+    final raw = response.data;
+    if (raw is Map<String, dynamic>) {
+      final inner = raw['data'];
+      if (inner is Map<String, dynamic>) return inner;
+      return raw;
+    }
+    return null;
+  }
 }
