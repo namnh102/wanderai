@@ -200,6 +200,32 @@ class PlaceModel {
     return null;
   }
 
+  /// Photo URL eligible for map pins: strictly requires explicit governed
+  /// license metadata (`enrichmentMeta.imageAttributions[].license` or
+  /// `enrichmentMeta.firstImageLicense`). Falls back to `null` (category icon)
+  /// whenever photo or license rights are absent.
+  String? get licensedPinPhotoUrl {
+    final meta = enrichmentMeta;
+    if (meta == null) return null;
+    for (final attr in meta.imageAttributions) {
+      final lic = attr.license?.trim() ?? '';
+      final url = attr.url.trim();
+      if (lic.isNotEmpty && url.startsWith('http')) {
+        return url;
+      }
+      final full = attr.fullUrl?.trim() ?? '';
+      if (lic.isNotEmpty && full.startsWith('http')) {
+        return full;
+      }
+    }
+    final firstLic = meta.firstImageLicense?.trim() ?? '';
+    final primary = primaryVerifiedPhotoUrl;
+    if (firstLic.isNotEmpty && primary != null) {
+      return primary;
+    }
+    return null;
+  }
+
   /// Concise attribution string (artist + license) for verified Commons/curated photos.
   String? get imageAttributionLine {
     if (!hasVerifiedPhoto) return null;

@@ -29,7 +29,14 @@ import 'widgets/safety_tab_view.dart';
 /// - Double opt-in handshake (`POST /matches/request`, `PATCH /matches/:id/withdraw`,
 ///   `PATCH /matches/:id/respond`, `POST /matches/blocks`)
 class SafetyAndBuddiesScreen extends ConsumerStatefulWidget {
-  const SafetyAndBuddiesScreen({super.key});
+  final int? initialSection;
+  final String? returnTo;
+
+  const SafetyAndBuddiesScreen({
+    super.key,
+    this.initialSection,
+    this.returnTo,
+  });
 
   @override
   ConsumerState<SafetyAndBuddiesScreen> createState() =>
@@ -49,7 +56,9 @@ class _SafetyAndBuddiesScreenState
   @override
   void initState() {
     super.initState();
-    if (_isGuestOnly) {
+    if (widget.initialSection != null) {
+      _selectedSection = widget.initialSection!.clamp(0, 1);
+    } else if (_isGuestOnly) {
       _selectedSection = 1;
     }
     Future.microtask(() {
@@ -75,6 +84,20 @@ class _SafetyAndBuddiesScreenState
         backgroundColor: AppColors.surface,
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
+        leading: (widget.returnTo != null && widget.returnTo!.trim().isNotEmpty)
+            ? IconButton(
+                key: const Key('safety_return_to_trip_button'),
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'Quay lại chuyến đang đi',
+                onPressed: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go(widget.returnTo!);
+                  }
+                },
+              )
+            : null,
         title: const Text('An toàn & Bạn đồng hành', style: AppTypography.h3),
       ),
       body: ResponsiveWrapper(
