@@ -87,6 +87,41 @@ class _WandyOnTripActionCardState extends ConsumerState<WandyOnTripActionCard> {
       final companion = ref.read(onTripCompanionProvider.notifier);
       await companion.ensureHydrated();
 
+      // Best-effort server schedule-drift confirmation (`POST /ai/chat/stop-proposals/confirm`)
+      try {
+        final confirmResult = await ref
+            .read(chatRepositoryProvider)
+            .confirmStopReminderProposal(
+              tripId: prop.tripId,
+              itemId: prop.itemId,
+              leadMinutes: prop.leadMinutes,
+              snapshotApprovedStartTime:
+                  prop.effectiveStartTimeHm ?? found.item.startTime,
+              snapshotApprovedEndTime: found.item.endTime,
+            );
+        if (confirmResult != null &&
+            confirmResult['status'] == 'SCHEDULE_CHANGED_RECONFIRM_REQUIRED') {
+          final msg = (confirmResult['displayMessageVi'] as String?)?.trim() ??
+              'Giờ chặng đã thay đổi khi thẻ đang mở. Vui lòng kiểm tra lại giờ mới.';
+          unawaited(
+            ref.read(tripDetailProvider.notifier).loadTrip(prop.tripId),
+          );
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..removeCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  behavior: SnackBarBehavior.floating,
+                  content: Text(msg),
+                ),
+              );
+          }
+          return;
+        }
+      } catch (_) {
+        // Offline / stub mode: proceed with local scheduleOrUpdateReminder.
+      }
+
       // If the user's reminder content contains a meaningful custom reminder text
       // and the stop doesn't have a note yet, store it on the stop so the OS
       // reminder notification displays that exact content.

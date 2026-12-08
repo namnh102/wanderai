@@ -18,14 +18,38 @@ import 'package:wanderai_mobile/features/trips/providers/on_trip_companion_provi
 import 'package:wanderai_mobile/features/trips/providers/trip_provider.dart';
 
 class _StubChatRepo extends ChatRepository {
+  final List<ChatRequest> sentRequests = [];
+  int confirmCallCount = 0;
+
   _StubChatRepo() : super(Dio());
 
   @override
   Future<ChatResponse> sendMessage(ChatRequest request) async {
+    sentRequests.add(request);
     return ChatResponse(
       reply: 'Phản hồi trực tuyến cho ${request.placeName ?? request.message}',
       sessionId: 'sess-ontrip-test',
     );
+  }
+
+  @override
+  Future<Map<String, dynamic>?> confirmStopReminderProposal({
+    required String tripId,
+    required String itemId,
+    required int leadMinutes,
+    String offsetDirection = 'BEFORE_START',
+    String? snapshotApprovedStartTime,
+    String? snapshotApprovedEndTime,
+  }) async {
+    confirmCallCount++;
+    return <String, dynamic>{
+      'status': 'SAVED',
+      'saved': true,
+      'requiresReconfirm': false,
+      'tripId': tripId,
+      'itemId': itemId,
+      'leadMinutes': leadMinutes,
+    };
   }
 }
 
@@ -155,11 +179,12 @@ void main() {
           ],
         );
 
+        final chatRepo = _StubChatRepo();
         final container = ProviderContainer(
           overrides: [
             currentTripViewerIdProvider.overrideWithValue('user-qa-a'),
             tripRepositoryProvider.overrideWithValue(tripRepo),
-            chatRepositoryProvider.overrideWithValue(_StubChatRepo()),
+            chatRepositoryProvider.overrideWithValue(chatRepo),
             tripReminderPlatformServiceProvider.overrideWithValue(reminderSvc),
           ],
         );
@@ -234,6 +259,10 @@ void main() {
         await tester.tap(confirmBtn, warnIfMissed: false);
         await tester.pumpAndSettle();
 
+        expect(chatRepo.sentRequests.length, 1);
+        expect(chatRepo.sentRequests.single.tripId, 'trip-two-museums-0912');
+        expect(chatRepo.sentRequests.single.itemId, 'item-museum-danang');
+        expect(chatRepo.confirmCallCount, 1);
         expect(reminderSvc.scheduleCallCount, 1);
         expect(reminderSvc.scheduledByNotificationId.length, 1);
         expect(
@@ -280,11 +309,12 @@ void main() {
           ],
         );
 
+        final chatRepo = _StubChatRepo();
         final container = ProviderContainer(
           overrides: [
             currentTripViewerIdProvider.overrideWithValue('user-qa-a'),
             tripRepositoryProvider.overrideWithValue(tripRepo),
-            chatRepositoryProvider.overrideWithValue(_StubChatRepo()),
+            chatRepositoryProvider.overrideWithValue(chatRepo),
             tripReminderPlatformServiceProvider.overrideWithValue(reminderSvc),
           ],
         );

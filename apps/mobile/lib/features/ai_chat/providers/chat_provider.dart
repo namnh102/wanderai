@@ -1104,36 +1104,122 @@ class ChatNotifier extends StateNotifier<ChatState> {
               scope.boundPlaceId = p.placeId;
               scope.boundPlaceName = p.stopName;
             }
+            final userMsg = ChatMessage(
+              id: userMsgId,
+              role: MessageRole.user,
+              content: trimmed,
+              timestamp: DateTime.now(),
+              scopeKey: originScopeKey,
+              contextPlaceId: p.placeId,
+              contextPlaceName: p.stopName,
+            );
             scope.draftText = '';
             scope.isDraftAutoPrefilled = false;
             scope.errorMessage = null;
             scope.errorKind = null;
+            final ackMs = turnSw.elapsedMilliseconds < 1
+                ? 1
+                : turnSw.elapsedMilliseconds;
+
+            var effectiveProposal = p;
+            var effectiveReplyVi = resolvedTurn.assistantReplyVi;
+            WandyServerTiming? serverTiming;
+
+            if (p.kind == WandyOnTripProposalKind.reminder) {
+              scope.status = ChatStatus.loading;
+              _syncActiveState(
+                messages: [...state.messages, userMsg],
+                threadScopeKey: originScopeKey,
+                selectedTripId: trip.id,
+                selectedTripTitle: trip.title,
+                updateSelectedTrip: true,
+                lastTapToAckMs: ackMs,
+              );
+              try {
+                final serverResp = await _repository
+                    .sendMessage(
+                      ChatRequest(
+                        message: trimmed,
+                        sessionId: scope.sessionId,
+                        placeId: p.placeId,
+                        placeName: p.stopName,
+                        tripId: p.tripId,
+                        itemId: p.itemId,
+                      ),
+                    )
+                    .timeout(const Duration(seconds: 8));
+                if (!mounted ||
+                    prepareAuthEpoch != _authEpoch ||
+                    prepareScopeEpoch != scope.epoch) {
+                  return;
+                }
+                if (serverResp.sessionId.trim().isNotEmpty) {
+                  scope.sessionId = serverResp.sessionId.trim();
+                }
+                serverTiming = serverResp.timingMs;
+                final srvProp = serverResp.stopReminderProposal;
+                if (srvProp != null) {
+                  final srvLead = srvProp['leadMinutes'];
+                  final srvHm =
+                      (srvProp['computedReminderTime'] as String?)?.trim();
+                  effectiveProposal = WandyOnTripActionProposal(
+                    proposalId: p.proposalId,
+                    kind: p.kind,
+                    pendingIntentKind: p.pendingIntentKind,
+                    rawUserPrompt: p.rawUserPrompt,
+                    tripId: p.tripId,
+                    tripTitle: p.tripTitle,
+                    itemId: p.itemId,
+                    stopName: p.stopName,
+                    placeId: p.placeId,
+                    verifiedAddress: p.verifiedAddress,
+                    dayNumber: p.dayNumber,
+                    dateLabel: p.dateLabel,
+                    stopTimeRangeLabel: p.stopTimeRangeLabel,
+                    effectiveStartTimeHm: p.effectiveStartTimeHm,
+                    leadMinutes:
+                        srvLead is int && srvLead > 0 ? srvLead : p.leadMinutes,
+                    reminderHmLabel: (srvHm != null && srvHm.isNotEmpty)
+                        ? srvHm
+                        : p.reminderHmLabel,
+                    proposedContent: p.proposedContent,
+                    hasCoordinates: p.hasCoordinates,
+                    missingCoordinatesReason: p.missingCoordinatesReason,
+                  );
+                  if (serverResp.reply.trim().isNotEmpty) {
+                    effectiveReplyVi = serverResp.reply.trim();
+                  }
+                }
+                // ignore: avoid_print
+                print(
+                  '[GoMate][WandyOnTrip] reminder_turn tripId=${p.tripId} '
+                  'itemId=${p.itemId} sessionId=${scope.sessionId ?? "local"} '
+                  'traceId=${serverTiming?.traceId ?? "none"} '
+                  'reminderHm=${effectiveProposal.reminderHmLabel}',
+                );
+              } catch (_) {
+                // Offline / stub fallback: keep deterministic local proposal card.
+              }
+            }
+
             scope.status = ChatStatus.success;
-            final ackMs = turnSw.elapsedMilliseconds;
             final updatedMsgs = [
-              ...state.messages,
-              ChatMessage(
-                id: userMsgId,
-                role: MessageRole.user,
-                content: trimmed,
-                timestamp: DateTime.now(),
-                scopeKey: originScopeKey,
-                contextPlaceId: p.placeId,
-                contextPlaceName: p.stopName,
-              ),
+              ...state.messages.where((m) => m.id != userMsgId),
+              userMsg,
               ChatMessage(
                 id: assistantMsgId,
                 role: MessageRole.assistant,
-                content: resolvedTurn.assistantReplyVi,
+                content: effectiveReplyVi,
                 timestamp: DateTime.now(),
                 scopeKey: originScopeKey,
                 retrievalStatus: RetrievalStatus.ok,
                 sourceUserPrompt: trimmed,
-                photoPlaceId: p.placeId,
-                photoPlaceName: p.stopName,
-                contextPlaceId: p.placeId,
-                contextPlaceName: p.stopName,
-                onTripProposal: p,
+                photoPlaceId: effectiveProposal.placeId,
+                photoPlaceName: effectiveProposal.stopName,
+                contextPlaceId: effectiveProposal.placeId,
+                contextPlaceName: effectiveProposal.stopName,
+                serverTiming: serverTiming,
+                onTripProposal: effectiveProposal,
               ),
             ];
             scope.isPreparingSend = false;
@@ -1525,11 +1611,17 @@ class ChatNotifier extends StateNotifier<ChatState> {
     );
 
     try {
+      final activeOnTripForRequest =
+          (_activeOnTripContext != null && originScopeKey.startsWith('ontrip:'))
+              ? _activeOnTripContext
+              : null;
       final request = ChatRequest(
         message: outboundMessage,
         sessionId: requestSessionId,
         placeId: effectiveApiPlaceId,
         placeName: boundPlaceName,
+        tripId: activeOnTripForRequest?.tripId,
+        itemId: activeOnTripForRequest?.itemId,
       );
 
       final response = await _repository.sendMessage(request);
