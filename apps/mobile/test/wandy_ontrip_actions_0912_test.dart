@@ -368,6 +368,10 @@ void main() {
             .lastWhere((m) => m.isAssistant);
         expect(find.textContaining('15/12/2099'), findsWidgets);
         expect(find.textContaining('07:45'), findsWidgets);
+        expect(
+          find.textContaining('Chặng lúc 08:00 · Nhắc lúc 07:45'),
+          findsOneWidget,
+        );
 
         final savedConfirmBtn = find.byKey(
           Key('wandy_ontrip_confirm_reminder_button_${savedMsg.id}'),

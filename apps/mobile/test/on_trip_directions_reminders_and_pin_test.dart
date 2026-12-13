@@ -16,6 +16,7 @@ import 'package:wanderai_mobile/features/map/data/place_model.dart';
 import 'package:wanderai_mobile/features/map/data/place_repository.dart';
 import 'package:wanderai_mobile/features/map/presentation/widgets/place_map_pin.dart';
 import 'package:wanderai_mobile/features/map/providers/map_provider.dart';
+import 'package:wanderai_mobile/features/places/data/navigation_service.dart';
 import 'package:wanderai_mobile/features/trips/data/on_trip_companion_models.dart';
 import 'package:wanderai_mobile/features/trips/data/trip_models.dart';
 import 'package:wanderai_mobile/features/trips/data/trip_reminder_platform_service.dart';
@@ -348,10 +349,24 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Vé bảo tàng: 20.000đ'), findsOneWidget);
+        // M12: Cost summary is collapsed by default so primary actions and Notes & Reminders sit higher;
+        // tapping toggle expands full trip costs including Chợ Cồn!
+        expect(
+          find.text('Chi phí tại Chợ Cồn: chưa có giá xác minh'),
+          findsNothing,
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('on_trip_toggle_costs_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('on_trip_toggle_costs_button')));
+        await tester.pumpAndSettle();
         expect(
           find.text('Chi phí tại Chợ Cồn: chưa có giá xác minh'),
           findsOneWidget,
         );
+        await tester.tap(find.byKey(const Key('on_trip_toggle_costs_button')));
+        await tester.pumpAndSettle();
         // GPS denied -> address is still clearly visible!
         expect(
           find.byKey(const Key('on_trip_gps_denied_address_banner')),
@@ -539,7 +554,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('Giờ chặng 08:00 · Nhắc trước 15 phút → Giờ hẹn: 07:45'),
+          find.text('Chặng lúc 08:00 · Nhắc lúc 07:45 (trước 15 phút)'),
           findsOneWidget,
         );
 
@@ -1033,6 +1048,220 @@ void main() {
           itemId: item.id,
         );
         expect(reminderSvc.scheduledByNotificationId, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'M12, M13 & M14: First-viewport layout with collapsed costs, missing-location message + authorized vs viewer location picker, no-external-map fallback, and "Chặng lúc 08:00 · Nhắc lúc 07:45"',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final baseTrip = _buildStudentTwoStopPlusAmbiguousTrip();
+        final placeMap = {
+          'cb6cce60-8270-5f43-b9f7-42de2d7d7da3': PlaceModel.fromJson({
+            'id': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+            'name': 'Bảo tàng Đà Nẵng',
+            'address': '42 Đường Trần Phú, Hải Châu, Đà Nẵng',
+            'latitude': 16.0748319,
+            'longitude': 108.2239805,
+            'isVerified': true,
+          }),
+          'a302989c-08f1-5ca2-8022-a84c1a424018': PlaceModel.fromJson({
+            'id': 'a302989c-08f1-5ca2-8022-a84c1a424018',
+            'name': 'Chợ Cồn',
+            'address': '290 Đường Hùng Vương, Hải Châu, Đà Nẵng',
+            'latitude': 16.0681703,
+            'longitude': 108.2145338,
+            'isVerified': true,
+          }),
+        };
+
+        // 1) Owner / authorized editor view
+        final tripRepo = _FakeTripRepo(baseTrip);
+        final placeRepo = _FakePlaceRepo(placeMap);
+        final reminderSvc = InMemoryTripReminderPlatformService();
+        final container = ProviderContainer(
+          overrides: [
+            currentTripViewerIdProvider.overrideWithValue('user-A'),
+            tripRepositoryProvider.overrideWithValue(tripRepo),
+            placeRepositoryProvider.overrideWithValue(placeRepo),
+            tripReminderPlatformServiceProvider.overrideWithValue(reminderSvc),
+            // Simulate device without any external map app installed (M13)
+            externalUriCapabilityProvider
+                .overrideWithValue((_) async => false),
+          ],
+        );
+        addTearDown(() {
+          reminderSvc.dispose();
+          container.dispose();
+        });
+
+        await container
+            .read(onTripCompanionProvider.notifier)
+            .cacheResolvedPlace(placeMap.values.first);
+        await container
+            .read(onTripCompanionProvider.notifier)
+            .cacheResolvedPlace(placeMap.values.last);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: OnTripScreen(tripId: baseTrip.id),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // M12: Stop name -> Hours -> Address -> Chỉ đường all in first viewport (< 800dp),
+        // BEFORE collapsed cost toggle, with Notes & Reminders right below!
+        final nameRect =
+            tester.getRect(find.byKey(const Key('on_trip_active_stop_name')));
+        final hoursRect =
+            tester.getRect(find.byKey(const Key('on_trip_approved_hours')));
+        final addrRect = tester
+            .getRect(find.byKey(const Key('on_trip_verified_address_text')));
+        final dirRect = tester.getRect(
+          find.byKey(const Key('on_trip_primary_directions_button')),
+        );
+        final costRect =
+            tester.getRect(find.byKey(const Key('on_trip_cost_summary_box')));
+        final notesRect = tester
+            .getRect(find.byKey(const Key('on_trip_notes_and_reminder_card')));
+        expect(nameRect.top, lessThan(hoursRect.top));
+        expect(hoursRect.top, lessThan(addrRect.top));
+        expect(addrRect.top, lessThan(dirRect.top));
+        expect(dirRect.top, lessThan(costRect.top));
+        expect(dirRect.bottom, lessThan(800.0));
+        expect(notesRect.top, lessThan(800.0));
+
+        // M14: Reminder preview displays "Chặng lúc 08:00 · Nhắc lúc 07:45"
+        expect(
+          find.textContaining('Chặng lúc 08:00 · Nhắc lúc 07:45'),
+          findsOneWidget,
+        );
+
+        // M13: Switch to Stop 3 (missing coordinates) -> shows exact phrase
+        // "Chặng này chưa có vị trí để chỉ đường" + pick location button for owner
+        await tester.ensureVisible(
+          find.byKey(const Key('on_trip_stop_chip_stop-3-missing-coords')),
+        );
+        await tester.tap(
+          find.byKey(const Key('on_trip_stop_chip_stop-3-missing-coords')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Chặng này chưa có vị trí để chỉ đường'),
+          findsOneWidget,
+        );
+        final pickBtn =
+            find.byKey(const Key('on_trip_pick_stop_location_button'));
+        expect(pickBtn, findsOneWidget);
+
+        // Owner taps "Chọn vị trí cho chặng" -> picks verified place -> warning disappears!
+        await tester.ensureVisible(pickBtn);
+        await tester.tap(pickBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('on_trip_location_picker_sheet')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(
+            const Key(
+              'on_trip_picker_place_a302989c-08f1-5ca2-8022-a84c1a424018',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('on_trip_missing_stop_data_card')),
+          findsNothing,
+        );
+
+        // 2) Device without external map app installed -> StopDirectionsMapScreen still renders in-app pin + fallback notice!
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: StopDirectionsMapScreen(
+                args: StopDirectionsMapArgs(
+                  tripId: baseTrip.id,
+                  tripTitle: baseTrip.title,
+                  itemId: 'stop-3-missing-coords',
+                  orderIndex: 3,
+                  stopName: 'Quán ăn địa phương chưa gắn tọa độ',
+                  approvedHours: '15:00 - 16:00',
+                  verifiedAddress: '290 Đường Hùng Vương, Hải Châu, Đà Nẵng',
+                  latitude: 16.0681703,
+                  longitude: 108.2145338,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(
+          find.byKey(const Key('stop_map_no_external_app_banner')),
+          findsOneWidget,
+        );
+
+        // 3) Viewer-only account ('user-viewer') cannot see "Chọn vị trí cho chặng"
+        final viewerTrip = TripModel(
+          id: baseTrip.id,
+          userId: 'user-A',
+          title: baseTrip.title,
+          itineraries: baseTrip.itineraries,
+          members: const [
+            TripMemberSummaryModel(
+              userId: 'user-viewer',
+              role: 'viewer',
+              displayName: 'Khách chỉ xem',
+            ),
+          ],
+        );
+        final viewerContainer = ProviderContainer(
+          overrides: [
+            currentTripViewerIdProvider.overrideWithValue('user-viewer'),
+            tripRepositoryProvider.overrideWithValue(_FakeTripRepo(viewerTrip)),
+            placeRepositoryProvider.overrideWithValue(placeRepo),
+            tripReminderPlatformServiceProvider.overrideWithValue(
+              InMemoryTripReminderPlatformService(),
+            ),
+          ],
+        );
+        addTearDown(viewerContainer.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: viewerContainer,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: OnTripScreen(
+                tripId: viewerTrip.id,
+                initialItemId: 'stop-3-missing-coords',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Chặng này chưa có vị trí để chỉ đường'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('on_trip_pick_stop_location_button')),
+          findsNothing,
+        );
       },
     );
   });

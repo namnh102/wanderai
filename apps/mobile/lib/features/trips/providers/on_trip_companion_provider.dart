@@ -579,6 +579,51 @@ class OnTripCompanionNotifier extends StateNotifier<OnTripCompanionState> {
     return updated;
   }
 
+  /// Assigns or updates verified coordinates / place metadata for an itinerary
+  /// stop that originally lacked a location (M13).
+  Future<OnTripStopState> assignStopLocation({
+    required TripModel trip,
+    required ItineraryModel day,
+    required ItineraryItemModel item,
+    String? placeId,
+    String? placeName,
+    String? address,
+    required double latitude,
+    required double longitude,
+    PlaceModel? resolvedPlace,
+  }) async {
+    final base = _ensureStopEntry(trip: trip, day: day, item: item);
+    final cleanPid = placeId?.trim();
+    final cleanName = placeName?.trim();
+    final cleanAddr = address?.trim();
+    final updated = base.copyWith(
+      placeId:
+          (cleanPid != null && cleanPid.isNotEmpty) ? cleanPid : base.placeId,
+      overridePlaceId:
+          (cleanPid != null && cleanPid.isNotEmpty) ? cleanPid : null,
+      overridePlaceName:
+          (cleanName != null && cleanName.isNotEmpty) ? cleanName : null,
+      overrideAddress:
+          (cleanAddr != null && cleanAddr.isNotEmpty) ? cleanAddr : null,
+      overrideLatitude: latitude,
+      overrideLongitude: longitude,
+    );
+    final key = OnTripCompanionState.stopKey(trip.id, item.id);
+    final nextPlaces = resolvedPlace != null
+        ? {...state.cachedPlacesById, resolvedPlace.id: resolvedPlace}
+        : state.cachedPlacesById;
+    final remainingIssues = state.stopDataIssues
+        .where((e) => !(e.tripId == trip.id && e.itemId == item.id))
+        .toList();
+    state = state.copyWith(
+      stopsByKey: {...state.stopsByKey, key: updated},
+      cachedPlacesById: nextPlaces,
+      stopDataIssues: remainingIssues,
+    );
+    await _persistToPrefs();
+    return updated;
+  }
+
   /// Schedules (or updates) an OS reminder [leadMinutes] before the stop's
   /// effective start time (e.g. `08:00` minus `15` min = `07:45`).
   /// Optional [fireAfterDurationOverride] allows QA / automated verification to

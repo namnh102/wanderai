@@ -339,8 +339,13 @@ class _WandyOnTripActionCardState extends ConsumerState<WandyOnTripActionCard> {
     BuildContext context,
     WandyOnTripActionProposal prop,
   ) {
+    final rawStart = (prop.effectiveStartTimeHm?.trim().isNotEmpty == true)
+        ? prop.effectiveStartTimeHm!.trim()
+        : prop.stopTimeRangeLabel.split(' ').first.trim();
     final timeDisplay = prop.reminderHmLabel != null
-        ? 'Nhắc lúc ${prop.reminderHmLabel} (trước ${prop.leadMinutes} phút · giờ chặng ${prop.stopTimeRangeLabel})'
+        ? (rawStart.isNotEmpty && !rawStart.startsWith('Chưa')
+            ? 'Chặng lúc $rawStart · Nhắc lúc ${prop.reminderHmLabel} (trước ${prop.leadMinutes} phút)'
+            : 'Nhắc lúc ${prop.reminderHmLabel} (trước ${prop.leadMinutes} phút · giờ chặng ${prop.stopTimeRangeLabel})')
         : prop.stopTimeRangeLabel;
 
     return Container(
