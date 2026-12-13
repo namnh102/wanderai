@@ -34,6 +34,7 @@ class WandyOnTripActionCard extends ConsumerStatefulWidget {
 class _WandyOnTripActionCardState extends ConsumerState<WandyOnTripActionCard> {
   late final TextEditingController _noteEditController;
   bool _isSavingNote = false;
+  bool _confirmedReminderLocally = false;
 
   @override
   void initState() {
@@ -47,6 +48,7 @@ class _WandyOnTripActionCardState extends ConsumerState<WandyOnTripActionCard> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.proposal.proposalId != widget.proposal.proposalId) {
       _noteEditController.text = widget.proposal.proposedContent;
+      _confirmedReminderLocally = false;
     }
   }
 
@@ -71,7 +73,14 @@ class _WandyOnTripActionCardState extends ConsumerState<WandyOnTripActionCard> {
 
   Future<void> _handleConfirmReminder() async {
     final prop = widget.proposal;
+    final alreadyConfirmedInProvider = ref.read(chatProvider).messages.any(
+          (m) =>
+              m.id == widget.messageId &&
+              (m.onTripProposal?.isConfirmed ?? false),
+        );
     if (prop.isConfirmed ||
+        _confirmedReminderLocally ||
+        alreadyConfirmedInProvider ||
         _inFlightReminderConfirmProposalIds.contains(prop.proposalId)) {
       return;
     }
@@ -122,33 +131,39 @@ class _WandyOnTripActionCardState extends ConsumerState<WandyOnTripActionCard> {
         // Offline / stub mode: proceed with local scheduleOrUpdateReminder.
       }
 
-      // If the user's reminder content contains a meaningful custom reminder text
-      // and the stop doesn't have a note yet, store it on the stop so the OS
-      // reminder notification displays that exact content.
-      final existingStop =
-          ref.read(onTripCompanionProvider).stopState(prop.tripId, prop.itemId);
-      final defaultBoilerplate =
-          'Chuẩn bị xuất phát đi ${prop.stopName}';
-      if ((existingStop?.customNote == null ||
-              existingStop!.customNote!.trim().isEmpty) &&
-          prop.proposedContent.trim().isNotEmpty &&
-          !prop.proposedContent.startsWith(defaultBoilerplate)) {
-        await companion.saveStopNote(
-          trip: found.trip,
-          day: found.day,
-          item: found.item,
-          note: prop.proposedContent.trim(),
-        );
-      }
-
+      final reminderText = prop.proposedContent.trim();
+      final defaultReminderText = 'Chuẩn bị xuất phát đi ${prop.stopName}';
+      final noteIfEmpty = reminderText.isNotEmpty &&
+              !reminderText.startsWith(defaultReminderText)
+          ? reminderText
+          : null;
       final scheduled = await companion.scheduleOrUpdateReminder(
         trip: found.trip,
         day: found.day,
         item: found.item,
         leadMinutes: prop.leadMinutes,
+        requireFutureTrigger: true,
+        noteIfEmpty: noteIfEmpty,
       );
-      if (scheduled == null) return;
+      if (scheduled == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..removeCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                key: Key('wandy_ontrip_reminder_expired_snackbar'),
+                behavior: SnackBarBehavior.floating,
+                content: Text(
+                  'Giờ nhắc đã qua hoặc chưa hợp lệ. '
+                  'Hãy chọn giờ nhắc mới trong màn Đang đi.',
+                ),
+              ),
+            );
+        }
+        return;
+      }
 
+      _confirmedReminderLocally = true;
       final summary =
           'Đã đặt lời nhắc lúc ${scheduled.reminderHmLabel} cho "${prop.stopName}"';
       chatNotifier.markOnTripProposalConfirmed(

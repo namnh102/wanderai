@@ -1162,6 +1162,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
                   final srvLead = srvProp['leadMinutes'];
                   final srvHm =
                       (srvProp['computedReminderTime'] as String?)?.trim();
+                  final srvSnapStart =
+                      (srvProp['snapshotApprovedStartTime'] as String?)?.trim();
+                  final canAdoptServerClock = p.effectiveStartTimeHm == null ||
+                      srvSnapStart == null ||
+                      srvSnapStart.isEmpty ||
+                      srvSnapStart == p.effectiveStartTimeHm;
                   effectiveProposal = WandyOnTripActionProposal(
                     proposalId: p.proposalId,
                     kind: p.kind,
@@ -1179,14 +1185,17 @@ class ChatNotifier extends StateNotifier<ChatState> {
                     effectiveStartTimeHm: p.effectiveStartTimeHm,
                     leadMinutes:
                         srvLead is int && srvLead > 0 ? srvLead : p.leadMinutes,
-                    reminderHmLabel: (srvHm != null && srvHm.isNotEmpty)
+                    reminderHmLabel: (canAdoptServerClock &&
+                            srvHm != null &&
+                            srvHm.isNotEmpty)
                         ? srvHm
                         : p.reminderHmLabel,
                     proposedContent: p.proposedContent,
                     hasCoordinates: p.hasCoordinates,
                     missingCoordinatesReason: p.missingCoordinatesReason,
                   );
-                  if (serverResp.reply.trim().isNotEmpty) {
+                  if (canAdoptServerClock &&
+                      serverResp.reply.trim().isNotEmpty) {
                     effectiveReplyVi = serverResp.reply.trim();
                   }
                 }

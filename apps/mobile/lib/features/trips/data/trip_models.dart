@@ -1101,6 +1101,29 @@ class AiPlanPreviewModel {
     );
   }
 
+  AiPlanPreviewModel withDayLimit(int dayLimit) {
+    final safeLimit = dayLimit.clamp(1, days.isEmpty ? 1 : days.length);
+    if (safeLimit >= days.length) return this;
+    final slicedDays = days.take(safeLimit).toList();
+    return AiPlanPreviewModel(
+      tripId: tripId,
+      destination: destination,
+      totalDays: slicedDays.length,
+      dayCountSource: dayCountSource,
+      isDefaultDayCount: isDefaultDayCount,
+      dayCountNoticeVi: dayCountNoticeVi,
+      overview: overview,
+      bestTimeToVisit: bestTimeToVisit,
+      generalTips: generalTips,
+      preservedContext: preservedContext,
+      budgetAnalysis: budgetAnalysis,
+      scheduleViolations: scheduleViolations
+          .where((v) => v.dayNumber <= safeLimit)
+          .toList(),
+      days: slicedDays,
+    );
+  }
+
   BulkSaveItineraryRequest toBulkSaveRequest({
     bool replaceExisting = true,
     String? clientRequestId,

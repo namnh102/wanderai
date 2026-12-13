@@ -1030,13 +1030,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         ),
     ];
 
-    final totalCount = previewEntries.length + plan.days.length;
-
     final applyIdempotencyKey =
         ref.read(tripDetailProvider).generatedPlanApplyKey ??
             'c4_apply_${widget.tripId}_${plan.requestId ?? DateTime.now().microsecondsSinceEpoch}';
     var isSubmittingApply = false;
     String? inlineApplyError;
+    var selectedDayLimit = plan.days.isEmpty ? 1 : plan.days.length;
 
     showModalBottomSheet(
       context: context,
@@ -1046,7 +1045,10 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => DraggableScrollableSheet(
+        builder: (ctx, setModalState) {
+          final visibleDays = plan.days.take(selectedDayLimit).toList();
+          final dynamicTotalCount = previewEntries.length + visibleDays.length;
+          return DraggableScrollableSheet(
           initialChildSize: 0.92,
           minChildSize: 0.5,
           maxChildSize: 0.96,
@@ -1089,7 +1091,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${plan.destination} • ${(plan.totalDays == 1 && effectiveSessionLabel != null && effectiveSessionLabel.isNotEmpty) ? effectiveSessionLabel : "${plan.totalDays} ngày"}',
+                            '${plan.destination} • ${(visibleDays.length == 1 && effectiveSessionLabel != null && effectiveSessionLabel.isNotEmpty) ? effectiveSessionLabel : "${visibleDays.length} ngày"}',
                             style: TextStyle(
                                 fontSize: 12, color: cs.onSurfaceVariant),
                           ),
@@ -1105,17 +1107,54 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     ),
                   ],
                 ),
+                if (plan.isDefaultDayCount && plan.days.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(
+                      key: const Key('ai_plan_day_scope_selector'),
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Chọn số ngày áp dụng:',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.amber.shade900,
+                          ),
+                        ),
+                        for (final opt in {1, if (plan.days.length >= 2) 2, if (plan.days.length >= 3) plan.days.length})
+                          ChoiceChip(
+                            key: Key('ai_plan_day_scope_chip_$opt'),
+                            label: Text(
+                              opt == 1 ? 'Chỉ 1 ngày' : '$opt ngày',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            selected: selectedDayLimit == opt,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: isSubmittingApply
+                                ? null
+                                : (_) {
+                                    setModalState(() {
+                                      selectedDayLimit = opt;
+                                    });
+                                  },
+                          ),
+                      ],
+                    ),
+                  ),
                 const Divider(height: 12),
                 Expanded(
                   child: ListView.builder(
                     controller: scrollCtrl,
                     padding: const EdgeInsets.only(bottom: 20),
-                    itemCount: totalCount,
+                    itemCount: dynamicTotalCount,
                     itemBuilder: (_, index) {
                       if (index < previewEntries.length) {
                         return previewEntries[index];
                       }
-                      final day = plan.days[index - previewEntries.length];
+                      final day = visibleDays[index - previewEntries.length];
                       return _buildAiPreviewDayCard(
                         day,
                         cs,
@@ -1209,7 +1248,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                                           .read(tripDetailProvider.notifier)
                                           .saveAiPlan(
                                             widget.tripId,
-                                            plan,
+                                            plan.withDayLimit(selectedDayLimit),
                                             replaceExisting: true,
                                             idempotencyKey: applyIdempotencyKey,
                                           );
@@ -1277,7 +1316,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               ],
             ),
           ),
-        ),
+        );
+        },
       ),
     );
   }

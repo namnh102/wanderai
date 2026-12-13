@@ -321,8 +321,7 @@ DateTime? computeReminderTriggerDateTime({
     parsed.minute,
   ).subtract(Duration(minutes: leadMinutes < 0 ? 0 : leadMinutes));
 
-  if (referenceDay == null &&
-      candidate.isBefore(clockNow.subtract(const Duration(minutes: 1)))) {
+  if (referenceDay == null && !candidate.isAfter(clockNow)) {
     candidate = candidate.add(const Duration(days: 1));
   }
   return candidate;
