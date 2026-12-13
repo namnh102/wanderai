@@ -101,6 +101,11 @@ class OnTripStopState {
   final String? customNote;
   final String? overrideStartTime;
   final String? overrideEndTime;
+  final String? overridePlaceId;
+  final String? overridePlaceName;
+  final String? overrideAddress;
+  final double? overrideLatitude;
+  final double? overrideLongitude;
   final StopReminderStatus reminderStatus;
   final int leadMinutes;
   final String? reminderHmLabel;
@@ -122,6 +127,11 @@ class OnTripStopState {
     this.customNote,
     this.overrideStartTime,
     this.overrideEndTime,
+    this.overridePlaceId,
+    this.overridePlaceName,
+    this.overrideAddress,
+    this.overrideLatitude,
+    this.overrideLongitude,
     this.reminderStatus = StopReminderStatus.none,
     this.leadMinutes = 15,
     this.reminderHmLabel,
@@ -129,6 +139,16 @@ class OnTripStopState {
     this.snoozedMinutes,
     required this.notificationId,
   });
+
+  bool get hasOverrideCoordinates =>
+      overrideLatitude != null &&
+      overrideLongitude != null &&
+      overrideLatitude!.isFinite &&
+      overrideLongitude!.isFinite &&
+      overrideLatitude! >= -90.0 &&
+      overrideLatitude! <= 90.0 &&
+      overrideLongitude! >= -180.0 &&
+      overrideLongitude! <= 180.0;
 
   bool get hasActiveReminder =>
       reminderStatus == StopReminderStatus.scheduled ||
@@ -149,6 +169,12 @@ class OnTripStopState {
     String? overrideStartTime,
     String? overrideEndTime,
     bool clearTimeOverride = false,
+    String? overridePlaceId,
+    String? overridePlaceName,
+    String? overrideAddress,
+    double? overrideLatitude,
+    double? overrideLongitude,
+    bool clearLocationOverride = false,
     StopReminderStatus? reminderStatus,
     int? leadMinutes,
     String? reminderHmLabel,
@@ -176,6 +202,21 @@ class OnTripStopState {
           : (overrideStartTime ?? this.overrideStartTime),
       overrideEndTime:
           clearTimeOverride ? null : (overrideEndTime ?? this.overrideEndTime),
+      overridePlaceId: clearLocationOverride
+          ? null
+          : (overridePlaceId ?? this.overridePlaceId),
+      overridePlaceName: clearLocationOverride
+          ? null
+          : (overridePlaceName ?? this.overridePlaceName),
+      overrideAddress: clearLocationOverride
+          ? null
+          : (overrideAddress ?? this.overrideAddress),
+      overrideLatitude: clearLocationOverride
+          ? null
+          : (overrideLatitude ?? this.overrideLatitude),
+      overrideLongitude: clearLocationOverride
+          ? null
+          : (overrideLongitude ?? this.overrideLongitude),
       reminderStatus: reminderStatus ?? this.reminderStatus,
       leadMinutes: leadMinutes ?? this.leadMinutes,
       reminderHmLabel:
@@ -202,6 +243,11 @@ class OnTripStopState {
         'customNote': customNote,
         'overrideStartTime': overrideStartTime,
         'overrideEndTime': overrideEndTime,
+        'overridePlaceId': overridePlaceId,
+        'overridePlaceName': overridePlaceName,
+        'overrideAddress': overrideAddress,
+        'overrideLatitude': overrideLatitude,
+        'overrideLongitude': overrideLongitude,
         'reminderStatus': reminderStatus.name,
         'leadMinutes': leadMinutes,
         'reminderHmLabel': reminderHmLabel,
@@ -233,6 +279,11 @@ class OnTripStopState {
       customNote: json['customNote'] as String?,
       overrideStartTime: json['overrideStartTime'] as String?,
       overrideEndTime: json['overrideEndTime'] as String?,
+      overridePlaceId: json['overridePlaceId'] as String?,
+      overridePlaceName: json['overridePlaceName'] as String?,
+      overrideAddress: json['overrideAddress'] as String?,
+      overrideLatitude: (json['overrideLatitude'] as num?)?.toDouble(),
+      overrideLongitude: (json['overrideLongitude'] as num?)?.toDouble(),
       reminderStatus: status,
       leadMinutes: (json['leadMinutes'] as num?)?.toInt() ?? 15,
       reminderHmLabel: json['reminderHmLabel'] as String?,

@@ -650,7 +650,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.textContaining('Chưa thể chỉ đường'),
+          find.textContaining('Chặng này chưa có vị trí để chỉ đường'),
           findsOneWidget,
         );
         final dirBtn3 =

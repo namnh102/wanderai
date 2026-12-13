@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -17,6 +19,8 @@ import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/responsive_wrapper.dart';
 import '../../location/providers/user_location_provider.dart';
 import '../../ai_chat/providers/chat_provider.dart';
+import '../../map/data/cached_offline_tile_provider.dart';
+import '../../map/data/offline_tile_downloader.dart';
 import '../../map/data/place_model.dart';
 import '../../map/providers/map_provider.dart';
 import '../../places/data/navigation_service.dart';
@@ -41,14 +45,27 @@ Future<void> openOnTripStopDirectionsMap(
   final companionNotifier = ref.read(onTripCompanionProvider.notifier);
   await companionNotifier.selectActiveStop(trip.id, item.id);
 
-  final stopName = resolveStopDisplayName(item);
-  final effectiveStopState =
-      stopState ?? ref.read(onTripCompanionProvider).stopState(trip.id, item.id);
-  var place =
-      resolvedPlace ?? companionNotifier.getCachedPlace(item.placeId);
-  var lat = item.placeLatitude ?? place?.latitude;
-  var lng = item.placeLongitude ?? place?.longitude;
-  final pid = item.placeId?.trim() ?? '';
+  final effectiveStopState = stopState ??
+      ref.read(onTripCompanionProvider).stopState(trip.id, item.id);
+  final stopName = (effectiveStopState?.overridePlaceName?.trim().isNotEmpty ==
+          true)
+      ? effectiveStopState!.overridePlaceName!.trim()
+      : resolveStopDisplayName(item);
+  final effectivePid =
+      (effectiveStopState?.overridePlaceId?.trim().isNotEmpty == true)
+          ? effectiveStopState!.overridePlaceId!.trim()
+          : (item.placeId?.trim() ?? '');
+  var place = resolvedPlace ??
+      companionNotifier.getCachedPlace(
+        effectivePid.isNotEmpty ? effectivePid : item.placeId,
+      );
+  var lat = effectiveStopState?.overrideLatitude ??
+      item.placeLatitude ??
+      place?.latitude;
+  var lng = effectiveStopState?.overrideLongitude ??
+      item.placeLongitude ??
+      place?.longitude;
+  final pid = effectivePid;
 
   if (!hasValidGeoCoordinates(lat, lng) && pid.isNotEmpty) {
     try {
@@ -62,9 +79,14 @@ Future<void> openOnTripStopDirectionsMap(
   }
 
   if (!context.mounted) return;
-  final verifiedAddr = (item.placeAddress?.trim().isNotEmpty == true)
-      ? item.placeAddress!.trim()
-      : ((place != null && place.hasAddress) ? place.address!.trim() : null);
+  final verifiedAddr =
+      (effectiveStopState?.overrideAddress?.trim().isNotEmpty == true)
+          ? effectiveStopState!.overrideAddress!.trim()
+          : ((item.placeAddress?.trim().isNotEmpty == true)
+              ? item.placeAddress!.trim()
+              : ((place != null && place.hasAddress)
+                  ? place.address!.trim()
+                  : null));
 
   if (!hasValidGeoCoordinates(lat, lng)) {
     await companionNotifier.recordStopDataIssue(
@@ -86,8 +108,8 @@ Future<void> openOnTripStopDirectionsMap(
           behavior: SnackBarBehavior.floating,
           content: Text(
             verifiedAddr != null
-                ? 'Chưa thể chỉ đường vì chặng "$stopName" chưa có tọa độ bản đồ xác minh (mã ${item.id}). Bạn có thể sao chép địa chỉ trên thẻ.'
-                : 'Chưa thể chỉ đường vì chặng "$stopName" chưa gắn địa điểm hoặc thiếu tọa độ bản đồ xác minh (mã ${item.id}) — đã ghi mã chặng báo Ô giữa.',
+                ? 'Chặng này chưa có vị trí để chỉ đường. Bạn có thể chọn vị trí hoặc sao chép địa chỉ trên thẻ (mã ${item.id}).'
+                : 'Chặng này chưa có vị trí để chỉ đường (mã ${item.id}).',
           ),
         ),
       );
@@ -140,6 +162,7 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
   String? _selectedItemId;
   String? _noteBoundItemId;
   int _selectedLeadMinutes = 15;
+  bool _showExpandedCosts = false;
   bool _showSourcesAndIds = false;
   bool _isResolvingPlace = false;
   final Set<String> _attemptedPlaceFetches = <String>{};
@@ -514,6 +537,103 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
     return m?.group(1)?.trim();
   }
 
+  bool _canUserEditStopLocation(TripModel trip, String? viewerUserId) {
+    final viewer = viewerUserId?.trim() ?? '';
+    if (viewer.isNotEmpty) {
+      if (trip.userId.trim().isNotEmpty && viewer == trip.userId.trim()) {
+        return true;
+      }
+      final memberMatches = trip.members.where((m) => m.userId.trim() == viewer);
+      if (memberMatches.isNotEmpty) {
+        return memberMatches.any(
+          (m) => m.role.trim().toLowerCase() != 'viewer',
+        );
+      }
+      if (trip.userId.trim().isNotEmpty && viewer != trip.userId.trim()) {
+        return false;
+      }
+      return true;
+    }
+    if (trip.members.isNotEmpty &&
+        trip.members.every((m) => m.role.trim().toLowerCase() == 'viewer')) {
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _showPickStopLocationSheet({
+    required TripModel trip,
+    required ItineraryModel day,
+    required ItineraryItemModel item,
+  }) async {
+    final companionState = ref.read(onTripCompanionProvider);
+    final seedPlaces = <PlaceModel>[
+      ...companionState.cachedPlacesById.values.where((p) => p.hasCoordinates),
+    ];
+
+    LatLng defaultCenter = const LatLng(16.0678, 108.2208); // Đà Nẵng center
+    final destLower = (trip.destinationName ?? trip.title).toLowerCase();
+    if (destLower.contains('hạ long') || destLower.contains('quảng ninh')) {
+      defaultCenter = const LatLng(20.9517, 107.0748);
+    } else if (destLower.contains('hà nội')) {
+      defaultCenter = const LatLng(21.0285, 105.8542);
+    } else if (seedPlaces.isNotEmpty) {
+      defaultCenter = LatLng(
+        seedPlaces.first.latitude!,
+        seedPlaces.first.longitude!,
+      );
+    }
+
+    final chosen = await showModalBottomSheet<
+        ({
+          String? placeId,
+          String? placeName,
+          String? address,
+          double latitude,
+          double longitude,
+          PlaceModel? place,
+        })>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => _StopLocationPickerSheet(
+        stopName: resolveStopDisplayName(item),
+        initialSeedPlaces: seedPlaces,
+        initialMapCenter: defaultCenter,
+      ),
+    );
+
+    if (chosen == null || !mounted) return;
+
+    await ref.read(onTripCompanionProvider.notifier).assignStopLocation(
+          trip: trip,
+          day: day,
+          item: item,
+          placeId: chosen.placeId,
+          placeName: chosen.placeName,
+          address: chosen.address,
+          latitude: chosen.latitude,
+          longitude: chosen.longitude,
+          resolvedPlace: chosen.place,
+        );
+
+    if (!mounted) return;
+    final displayStop = resolveStopDisplayName(item);
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const Key('on_trip_location_assigned_snackbar'),
+          behavior: SnackBarBehavior.floating,
+          content: Text('Đã gắn vị trí cho chặng "$displayStop"'),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final detailState = ref.watch(tripDetailProvider);
@@ -580,26 +700,35 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
 
     _syncNoteControllerForStop(activeItem, stopState);
 
+    final viewerUserId = ref.watch(currentTripViewerIdProvider);
+    final canEditStopLocation = _canUserEditStopLocation(trip, viewerUserId);
+
     final stopName = resolveStopDisplayName(activeItem);
-    final pid = activeItem.placeId?.trim() ?? '';
-    final resolvedPlace = pid.isNotEmpty
-        ? companionState.cachedPlacesById[pid]
-        : null;
+    final pid = (stopState?.overridePlaceId?.trim().isNotEmpty == true)
+        ? stopState!.overridePlaceId!.trim()
+        : (activeItem.placeId?.trim() ?? '');
+    final resolvedPlace =
+        pid.isNotEmpty ? companionState.cachedPlacesById[pid] : null;
     final effectiveStart = stopState?.overrideStartTime ?? activeItem.startTime;
     final effectiveEnd = stopState?.overrideEndTime ?? activeItem.endTime;
     final approvedHours =
         formatItineraryTimeRange(effectiveStart, effectiveEnd) ??
             'Chưa chốt khung giờ';
-    final verifiedAddr = (activeItem.placeAddress?.trim().isNotEmpty == true)
-        ? activeItem.placeAddress!.trim()
-        : ((resolvedPlace != null && resolvedPlace.hasAddress)
-            ? resolvedPlace.address!.trim()
-            : null);
-    final resolvedLat = activeItem.placeLatitude ?? resolvedPlace?.latitude;
-    final resolvedLng = activeItem.placeLongitude ?? resolvedPlace?.longitude;
+    final verifiedAddr = (stopState?.overrideAddress?.trim().isNotEmpty == true)
+        ? stopState!.overrideAddress!.trim()
+        : ((activeItem.placeAddress?.trim().isNotEmpty == true)
+            ? activeItem.placeAddress!.trim()
+            : ((resolvedPlace != null && resolvedPlace.hasAddress)
+                ? resolvedPlace.address!.trim()
+                : null));
+    final resolvedLat = stopState?.overrideLatitude ??
+        activeItem.placeLatitude ??
+        resolvedPlace?.latitude;
+    final resolvedLng = stopState?.overrideLongitude ??
+        activeItem.placeLongitude ??
+        resolvedPlace?.longitude;
     final hasValidCoords = hasValidGeoCoordinates(resolvedLat, resolvedLng);
-    final isDataMissingOrAmbiguous =
-        !_isResolvingPlace && (pid.isEmpty || !hasValidCoords);
+    final isDataMissingOrAmbiguous = !_isResolvingPlace && !hasValidCoords;
     final isGpsDenied = userLoc.status == UserLocationStatus.denied ||
         userLoc.isDeniedForever ||
         userLoc.isDeniedRecoverable;
@@ -915,72 +1044,7 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                       ),
                       const SizedBox(height: 10),
 
-                      // 3. Student / C4 Verified & Unknown Costs Summary
-                      Container(
-                        key: const Key('on_trip_cost_summary_box'),
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.warmBackground,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.softBorder),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final pair in stops)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Icon(
-                                      pair.item.estimatedCost != null &&
-                                              pair.item.effectiveCostStatus ==
-                                                  'VERIFIED'
-                                          ? Icons.verified_outlined
-                                          : Icons.info_outline,
-                                      size: 15,
-                                      color: pair.item.estimatedCost != null &&
-                                              pair.item.effectiveCostStatus ==
-                                                  'VERIFIED'
-                                          ? AppColors.primary
-                                          : AppColors.warning,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        formatOnTripStopCostLine(
-                                          pair.item,
-                                          currency: trip.currency,
-                                        ),
-                                        key: Key(
-                                          'on_trip_stop_cost_${pair.item.id}',
-                                        ),
-                                        style: AppTypography.bodyS.copyWith(
-                                          fontSize: 12.5,
-                                          fontWeight:
-                                              pair.item.id == activeItem.id
-                                                  ? FontWeight.w700
-                                                  : FontWeight.w500,
-                                          color: pair.item.estimatedCost == null
-                                              ? Colors.orange.shade900
-                                              : AppColors.textPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // 4. Verified Address + GPS Denial Resilience + Missing Coordinates Copy Fallback
+                      // 3. Verified Address + GPS Denial Resilience + Missing Coordinates Card (M12 & M13: Address & Chỉ đường in first viewport BEFORE collapsed costs!)
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -996,7 +1060,9 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                           Expanded(
                             child: Text(
                               verifiedAddr ??
-                                  'Chưa có địa chỉ xác minh cho chặng này.',
+                                  (hasValidCoords
+                                      ? 'Tọa độ đã chọn: ${resolvedLat!.toStringAsFixed(5)}, ${resolvedLng!.toStringAsFixed(5)}'
+                                      : 'Chưa có địa chỉ xác minh cho chặng này.'),
                               key: const Key('on_trip_verified_address_text'),
                               style: AppTypography.bodyS.copyWith(
                                 fontSize: 13,
@@ -1054,52 +1120,90 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                pid.isEmpty
-                                    ? 'Chưa thể chỉ đường: chặng này chưa gắn mã địa điểm (placeId) nên chưa có tọa độ bản đồ · Mã chặng: ${activeItem.id}'
-                                    : 'Chưa thể chỉ đường: địa điểm này còn thiếu tọa độ bản đồ đã xác minh · Mã chặng: ${activeItem.id}',
+                                'Chặng này chưa có vị trí để chỉ đường',
                                 key: const Key(
                                   'on_trip_missing_stop_data_message',
                                 ),
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: Colors.amber.shade900,
                                 ),
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                verifiedAddr != null
-                                    ? 'Ứng dụng cần tọa độ xác minh để đặt ghim chỉ đường chính xác. Bạn vẫn có thể sao chép địa chỉ bên dưới để tra đường ngay (đã ghi mã chặng báo Ô giữa).'
-                                    : 'Ứng dụng cần tọa độ xác minh để mở bản đồ chỉ đường — đã ghi mã chặng báo Ô giữa bổ sung placeId, tọa độ và địa chỉ.',
+                                canEditStopLocation
+                                    ? 'Bạn có thể chọn vị trí xác minh cho chặng này${verifiedAddr != null ? " hoặc sao chép địa chỉ bên dưới" : ""} (mã chặng: ${activeItem.id}).'
+                                    : 'Tài khoản hiện tại chỉ có quyền xem nên không thể chỉnh vị trí chặng (mã chặng: ${activeItem.id}).',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: Colors.amber.shade900,
                                 ),
                               ),
-                              if (verifiedAddr != null) ...[
+                              if (canEditStopLocation ||
+                                  verifiedAddr != null) ...[
                                 const SizedBox(height: 8),
-                                OutlinedButton.icon(
-                                  key: const Key(
-                                    'on_trip_missing_data_copy_address_button',
-                                  ),
-                                  onPressed: () =>
-                                      _copyVerifiedAddress(verifiedAddr),
-                                  style: OutlinedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  icon: const Icon(Icons.copy_rounded, size: 15),
-                                  label: const Text(
-                                    'Sao chép địa chỉ đã xác minh',
-                                  ),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    if (canEditStopLocation)
+                                      FilledButton.tonalIcon(
+                                        key: const Key(
+                                          'on_trip_pick_stop_location_button',
+                                        ),
+                                        onPressed: () =>
+                                            _showPickStopLocationSheet(
+                                          trip: trip,
+                                          day: activeDay,
+                                          item: activeItem,
+                                        ),
+                                        style: FilledButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          backgroundColor:
+                                              Colors.amber.shade200,
+                                          foregroundColor:
+                                              Colors.amber.shade900,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.add_location_alt_outlined,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Chọn vị trí cho chặng',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    if (verifiedAddr != null)
+                                      OutlinedButton.icon(
+                                        key: const Key(
+                                          'on_trip_missing_data_copy_address_button',
+                                        ),
+                                        onPressed: () =>
+                                            _copyVerifiedAddress(verifiedAddr),
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.copy_rounded,
+                                          size: 15,
+                                        ),
+                                        label: const Text(
+                                          'Sao chép địa chỉ đã xác minh',
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ],
                             ],
                           ),
                         ),
                       ],
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
 
-                      // 5. Three Consistent Primary Actions (Chỉ đường, Đã đến, An toàn) BEFORE Sources!
+                      // 4. Primary Action: Chỉ đường in first viewport, followed by compact row (Đã đến, An toàn) & Hỏi Wandy
                       Semantics(
                         button: true,
                         excludeSemantics: true,
@@ -1177,7 +1281,7 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                                     );
                                 },
                                 style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 44),
+                                  minimumSize: const Size(0, 42),
                                   side: BorderSide(
                                     color: (stopState?.arrived == true)
                                         ? Colors.green.shade700
@@ -1228,9 +1332,10 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                                   );
                                 },
                                 style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 44),
+                                  minimumSize: const Size(0, 42),
                                   side: BorderSide(
-                                    color: AppColors.error.withValues(alpha: 0.7),
+                                    color:
+                                        AppColors.error.withValues(alpha: 0.7),
                                   ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
@@ -1255,7 +1360,7 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: AppSpacing.sm),
+                      const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,
                         child: Semantics(
@@ -1269,7 +1374,7 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                               item: activeItem,
                             ),
                             style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 44),
+                              minimumSize: const Size(0, 40),
                               backgroundColor: AppColors.primaryContainer
                                   .withValues(alpha: 0.7),
                               foregroundColor: AppColors.primary,
@@ -1283,7 +1388,7 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                             ),
                             icon: const Icon(
                               Icons.auto_awesome_rounded,
-                              size: 18,
+                              size: 17,
                             ),
                             label: const Text(
                               'Hỏi Wandy (nhắc lịch · ghi chú · chỉ đường)',
@@ -1292,17 +1397,173 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontWeight: FontWeight.w700,
-                                fontSize: 13,
+                                fontSize: 12.5,
                               ),
                             ),
                           ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      // 5. Collapsible Cost Summary (M12: collapsed by default so it never covers primary actions and keeps Notes & Reminders immediately visible below!)
+                      Container(
+                        key: const Key('on_trip_cost_summary_box'),
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: AppColors.warmBackground,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.softBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            InkWell(
+                              key: const Key('on_trip_toggle_costs_button'),
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: stops.length > 1
+                                  ? () => setState(
+                                        () => _showExpandedCosts =
+                                            !_showExpandedCosts,
+                                      )
+                                  : null,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 7,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      activeItem.estimatedCost != null &&
+                                              activeItem.effectiveCostStatus ==
+                                                  'VERIFIED'
+                                          ? Icons.verified_outlined
+                                          : Icons.info_outline,
+                                      size: 15,
+                                      color: activeItem.estimatedCost != null &&
+                                              activeItem.effectiveCostStatus ==
+                                                  'VERIFIED'
+                                          ? AppColors.primary
+                                          : AppColors.warning,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        formatOnTripStopCostLine(
+                                          activeItem,
+                                          currency: trip.currency,
+                                        ),
+                                        key: _showExpandedCosts
+                                            ? null
+                                            : Key(
+                                                'on_trip_stop_cost_${activeItem.id}',
+                                              ),
+                                        style: AppTypography.bodyS.copyWith(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color:
+                                              activeItem.estimatedCost == null
+                                                  ? Colors.orange.shade900
+                                                  : AppColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (stops.length > 1) ...[
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        _showExpandedCosts
+                                            ? 'Thu gọn'
+                                            : 'Cả chuyến (${stops.length})',
+                                        style: AppTypography.caption.copyWith(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                      Icon(
+                                        _showExpandedCosts
+                                            ? Icons.expand_less
+                                            : Icons.expand_more,
+                                        size: 17,
+                                        color: AppColors.primary,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (_showExpandedCosts) ...[
+                              const Divider(height: 1),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final pair in stops)
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 2,
+                                        ),
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Icon(
+                                              pair.item.estimatedCost != null &&
+                                                      pair.item
+                                                              .effectiveCostStatus ==
+                                                          'VERIFIED'
+                                                  ? Icons.verified_outlined
+                                                  : Icons.info_outline,
+                                              size: 15,
+                                              color: pair.item.estimatedCost !=
+                                                          null &&
+                                                      pair.item
+                                                              .effectiveCostStatus ==
+                                                          'VERIFIED'
+                                                  ? AppColors.primary
+                                                  : AppColors.warning,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                formatOnTripStopCostLine(
+                                                  pair.item,
+                                                  currency: trip.currency,
+                                                ),
+                                                key: Key(
+                                                  'on_trip_stop_cost_${pair.item.id}',
+                                                ),
+                                                style: AppTypography.bodyS
+                                                    .copyWith(
+                                                  fontSize: 12,
+                                                  fontWeight: pair.item.id ==
+                                                          activeItem.id
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                  color: pair.item
+                                                              .estimatedCost ==
+                                                          null
+                                                      ? Colors.orange.shade900
+                                                      : AppColors.textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
 
-                const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.sm),
 
                 // ─── NOTES & REMINDERS CARD (Mục 5) ───
                 Container(
@@ -1389,7 +1650,7 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                       const SizedBox(height: 8),
                       if (effectiveStart != null && previewReminderHm != null)
                         Text(
-                          'Giờ chặng $effectiveStart · Nhắc trước $_selectedLeadMinutes phút → Giờ hẹn: $previewReminderHm',
+                          'Chặng lúc $effectiveStart · Nhắc lúc $previewReminderHm (trước $_selectedLeadMinutes phút)',
                           key: const Key('on_trip_computed_reminder_preview'),
                           style: AppTypography.bodyS.copyWith(
                             fontWeight: FontWeight.w700,
@@ -1719,6 +1980,260 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StopLocationPickerSheet extends ConsumerStatefulWidget {
+  final String stopName;
+  final List<PlaceModel> initialSeedPlaces;
+  final LatLng initialMapCenter;
+
+  const _StopLocationPickerSheet({
+    required this.stopName,
+    required this.initialSeedPlaces,
+    required this.initialMapCenter,
+  });
+
+  @override
+  ConsumerState<_StopLocationPickerSheet> createState() =>
+      _StopLocationPickerSheetState();
+}
+
+class _StopLocationPickerSheetState
+    extends ConsumerState<_StopLocationPickerSheet> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  late LatLng _pickedPoint;
+  bool _mapMode = false;
+  bool _isLoading = false;
+  List<PlaceModel> _places = const [];
+  late final CachedOfflineTileProvider _tileProvider;
+
+  @override
+  void initState() {
+    super.initState();
+    _pickedPoint = widget.initialMapCenter;
+    _places = widget.initialSeedPlaces;
+    _tileProvider = CachedOfflineTileProvider(
+      store: ref.read(offlineTileStoreProvider),
+      dio: ref.read(offlineTileDioProvider),
+      isOfflineOnly: () => false,
+    );
+    Future.microtask(() => _searchPlaces(''));
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _searchPlaces(String query) async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+    try {
+      final fetched = await ref.read(placeRepositoryProvider).getPlaces(
+            search: query.trim().isEmpty ? null : query.trim(),
+            limit: 20,
+          );
+      final withCoords = fetched.where((p) => p.hasCoordinates).toList();
+      if (mounted && withCoords.isNotEmpty) {
+        setState(() => _places = withCoords);
+      }
+    } catch (_) {
+      // Offline or stubbed repository: keep initialSeedPlaces and allow map pin picking.
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom +
+        MediaQuery.paddingOf(context).bottom;
+    return Padding(
+      key: const Key('on_trip_location_picker_sheet'),
+      padding: EdgeInsets.fromLTRB(16, 14, 16, 16 + bottomInset),
+      child: SizedBox(
+        height: 460,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Chọn vị trí cho "${widget.stopName}"',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.h3.copyWith(fontSize: 16),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  key: const Key('on_trip_picker_tab_places'),
+                  label: const Text('Địa điểm xác minh'),
+                  selected: !_mapMode,
+                  onSelected: (_) => setState(() => _mapMode = false),
+                ),
+                ChoiceChip(
+                  key: const Key('on_trip_picker_tab_map'),
+                  label: const Text('Chạm chọn trên bản đồ'),
+                  selected: _mapMode,
+                  onSelected: (_) => setState(() => _mapMode = true),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (!_mapMode) ...[
+              TextField(
+                key: const Key('on_trip_picker_search_input'),
+                controller: _searchCtrl,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'Tìm tên địa điểm xác minh...',
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onSubmitted: _searchPlaces,
+              ),
+              const SizedBox(height: 8),
+              if (_isLoading)
+                const LinearProgressIndicator(minHeight: 2),
+              Expanded(
+                child: _places.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Chưa tải được danh sách địa điểm — hãy chuyển sang tab "Chạm chọn trên bản đồ".',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.bodyS.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: _places.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (ctx, index) {
+                          final place = _places[index];
+                          return ListTile(
+                            key: Key('on_trip_picker_place_${place.id}'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(
+                              Icons.place_outlined,
+                              color: AppColors.primary,
+                            ),
+                            title: Text(
+                              place.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            subtitle: Text(
+                              place.address ??
+                                  '${place.latitude!.toStringAsFixed(5)}, ${place.longitude!.toStringAsFixed(5)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            onTap: () {
+                              Navigator.of(context).pop((
+                                placeId: place.id,
+                                placeName: null,
+                                address: place.address,
+                                latitude: place.latitude!,
+                                longitude: place.longitude!,
+                                place: place,
+                              ));
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ] else ...[
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: FlutterMap(
+                    key: const Key('on_trip_picker_flutter_map'),
+                    options: MapOptions(
+                      initialCenter: _pickedPoint,
+                      initialZoom: 15.0,
+                      onTap: (_, latLng) {
+                        setState(() => _pickedPoint = latLng);
+                      },
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: OfflineTileDownloader.primaryUrlTemplate,
+                        fallbackUrl: OfflineTileDownloader.fallbackUrlTemplate,
+                        subdomains: OfflineTileDownloader.subdomains,
+                        userAgentPackageName: 'com.wanderai.mobile',
+                        tileProvider: _tileProvider,
+                        errorImage: MemoryImage(TileProvider.transparentImage),
+                      ),
+                      MarkerLayer(
+                        markers: [
+                          Marker(
+                            point: _pickedPoint,
+                            width: 44,
+                            height: 44,
+                            child: const Icon(
+                              Icons.location_on,
+                              size: 40,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Tọa độ ghim: ${_pickedPoint.latitude.toStringAsFixed(5)}, ${_pickedPoint.longitude.toStringAsFixed(5)}',
+                style: AppTypography.caption.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const Key('on_trip_confirm_picked_map_location_button'),
+                  onPressed: () {
+                    Navigator.of(context).pop((
+                      placeId: null,
+                      placeName: null,
+                      address: null,
+                      latitude: _pickedPoint.latitude,
+                      longitude: _pickedPoint.longitude,
+                      place: null,
+                    ));
+                  },
+                  icon: const Icon(Icons.check, size: 18),
+                  label: const Text('Lưu vị trí đã chọn'),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );

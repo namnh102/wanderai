@@ -15,6 +15,7 @@ import '../../map/data/offline_tile_downloader.dart';
 import '../../map/data/place_model.dart';
 import '../../map/presentation/widgets/place_map_pin.dart';
 import '../../map/providers/map_provider.dart';
+import '../../places/data/navigation_service.dart';
 import '../../places/presentation/widgets/directions_action_sheet.dart';
 
 class StopDirectionsMapArgs {
@@ -70,6 +71,7 @@ class _StopDirectionsMapScreenState
   final MapController _mapController = MapController();
   late final CachedOfflineTileProvider _tileProvider;
   bool _hasTileError = false;
+  bool _hasNoExternalMapApp = false;
 
   @override
   void initState() {
@@ -91,7 +93,28 @@ class _StopDirectionsMapScreenState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(userLocationProvider.notifier).refreshIfPermitted();
+      _checkExternalMapAvailability();
     });
+  }
+
+  Future<void> _checkExternalMapAvailability() async {
+    try {
+      final checker = ref.read(externalUriCapabilityProvider);
+      final routeUri = googleDirectionsUri(
+        destLat: widget.args.latitude,
+        destLng: widget.args.longitude,
+      );
+      final geoUri = androidGeoUri(
+        destLat: widget.args.latitude,
+        destLng: widget.args.longitude,
+        label: widget.args.stopName,
+      );
+      final canRoute = await checker(routeUri);
+      final canGeo = await checker(geoUri);
+      if (mounted && !canRoute && !canGeo) {
+        setState(() => _hasNoExternalMapApp = true);
+      }
+    } catch (_) {}
   }
 
   void _returnToExactStop() {
@@ -431,6 +454,30 @@ class _StopDirectionsMapScreenState
                             style: AppTypography.bodyS.copyWith(
                               fontSize: 11.5,
                               color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (_hasNoExternalMapApp) ...[
+                        const SizedBox(height: 6),
+                        Container(
+                          key: const Key('stop_map_no_external_app_banner'),
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.amber.shade700),
+                          ),
+                          child: Text(
+                            'Thiết bị chưa cài ứng dụng bản đồ ngoài — bạn vẫn xem được vị trí ghim ngay trên bản đồ GoMate và sao chép địa chỉ.',
+                            style: AppTypography.bodyS.copyWith(
+                              fontSize: 11.5,
+                              color: Colors.amber.shade900,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
