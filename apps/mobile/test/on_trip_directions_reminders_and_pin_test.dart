@@ -884,5 +884,156 @@ void main() {
         );
       },
     );
+
+    test(
+      'Release-mode MethodChannelTripReminderService does not disable native channel when debugBindingType is null',
+      () {
+        expect(
+          MethodChannelTripReminderService.resolveHasPlatformMessenger(
+            isReleaseMode: true,
+            isProfileMode: false,
+            debugBindingType: null,
+            checkServicesBinding: () => true,
+          ),
+          isTrue,
+        );
+        expect(
+          MethodChannelTripReminderService.resolveHasPlatformMessenger(
+            isReleaseMode: false,
+            isProfileMode: true,
+            debugBindingType: null,
+            checkServicesBinding: () => true,
+          ),
+          isTrue,
+        );
+        expect(
+          MethodChannelTripReminderService.resolveHasPlatformMessenger(
+            isReleaseMode: true,
+            isProfileMode: false,
+            debugBindingType: null,
+            checkServicesBinding: () => throw StateError('uninitialized'),
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'Manual updateStopTime to an already-passed hour cancels old OS alarm instead of scheduling a 5s fallback, while valid future updateStopTime and delete stop work cleanly',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final datedTrip = TripModel.fromJson({
+          'id': 'trip-dated-manual-time',
+          'userId': 'user-A',
+          'title': 'Chuyến kiểm đổi giờ thủ công',
+          'startDate': '2026-12-13T00:00:00.000Z',
+          'endDate': '2026-12-13T00:00:00.000Z',
+          'status': 'PLANNED',
+          'itineraries': [
+            {
+              'id': 'day-dated-1',
+              'tripId': 'trip-dated-manual-time',
+              'dayNumber': 1,
+              'date': '2026-12-13T00:00:00.000Z',
+              'items': [
+                {
+                  'id': 'stop-dated-1',
+                  'itineraryId': 'day-dated-1',
+                  'placeId': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+                  'orderIndex': 1,
+                  'startTime': '14:00',
+                  'endTime': '15:30',
+                  'activity': 'Bảo tàng Đà Nẵng',
+                },
+              ],
+            },
+          ],
+        });
+        final day = datedTrip.itineraries.first;
+        final item = day.items.first;
+        final reminderSvc = InMemoryTripReminderPlatformService();
+        final notifier = OnTripCompanionNotifier(
+          reminderService: reminderSvc,
+          ownerUserId: 'user-A',
+        );
+        addTearDown(() {
+          notifier.dispose();
+          reminderSvc.dispose();
+        });
+        await notifier.ensureHydrated();
+
+        final clockNow = DateTime(2026, 12, 13, 11, 0);
+        // 1) Schedule valid future reminder (14:00 - 15m = 13:45 > 11:00)
+        final initial = await notifier.scheduleOrUpdateReminder(
+          trip: datedTrip,
+          day: day,
+          item: item,
+          leadMinutes: 15,
+          now: clockNow,
+          noteOverride: 'Ghi chú giữ nguyên khi đổi giờ quá hạn',
+        );
+        expect(initial, isNotNull);
+        expect(initial!.reminderHmLabel, '13:45');
+        expect(reminderSvc.scheduleCallCount, 1);
+        final notifId = initial.notificationId;
+
+        // 2) Manually change stop time to already-passed 09:00 (08:45 < 11:00):
+        // MUST NOT schedule a 5-second fallback alarm; cancels old alarm & keeps note!
+        final afterPastEdit = await notifier.updateStopTime(
+          trip: datedTrip,
+          day: day,
+          item: item,
+          newStartTime: '09:00',
+          newEndTime: '10:30',
+          now: clockNow,
+        );
+        expect(afterPastEdit.hasActiveReminder, isFalse);
+        expect(afterPastEdit.reminderStatus, StopReminderStatus.cancelled);
+        expect(afterPastEdit.customNote, 'Ghi chú giữ nguyên khi đổi giờ quá hạn');
+        expect(reminderSvc.scheduleCallCount, 1); // 0 new alarms!
+        expect(reminderSvc.cancelledNotificationIds, contains(notifId));
+        expect(reminderSvc.scheduledByNotificationId, isEmpty);
+
+        // 3) Re-enable after changing to valid future 15:00 -> 14:45, then updateStopTime to 16:00 -> 15:45, then delete stop cancels alarm!
+        await notifier.updateStopTime(
+          trip: datedTrip,
+          day: day,
+          item: item,
+          newStartTime: '15:00',
+          newEndTime: '16:30',
+          now: clockNow,
+        );
+        final reEnabled = await notifier.scheduleOrUpdateReminder(
+          trip: datedTrip,
+          day: day,
+          item: item,
+          leadMinutes: 15,
+          now: clockNow,
+        );
+        expect(reEnabled?.reminderHmLabel, '14:45');
+        expect(reminderSvc.scheduledByNotificationId.length, 1);
+
+        final updatedValid = await notifier.updateStopTime(
+          trip: datedTrip,
+          day: day,
+          item: item,
+          newStartTime: '16:00',
+          newEndTime: '17:30',
+          now: clockNow,
+        );
+        expect(updatedValid.hasActiveReminder, isTrue);
+        expect(updatedValid.reminderHmLabel, '15:45');
+        expect(
+          DateTime.fromMillisecondsSinceEpoch(updatedValid.triggerAtEpochMs!),
+          DateTime(2026, 12, 13, 15, 45),
+        );
+
+        await notifier.onItineraryItemDeleted(
+          tripId: datedTrip.id,
+          itemId: item.id,
+        );
+        expect(reminderSvc.scheduledByNotificationId, isEmpty);
+      },
+    );
   });
 }

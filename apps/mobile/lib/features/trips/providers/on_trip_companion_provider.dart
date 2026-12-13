@@ -529,18 +529,16 @@ class OnTripCompanionNotifier extends StateNotifier<OnTripCompanionState> {
     final key = OnTripCompanionState.stopKey(trip.id, item.id);
 
     if (updated.hasActiveReminder) {
+      final clockNow = now ?? DateTime.now();
       final hm = computeReminderHmLabel(normalizedStart, updated.leadMinutes);
       final triggerDt = computeReminderTriggerDateTime(
         startTimeHm: normalizedStart,
         leadMinutes: updated.leadMinutes,
         referenceDay: day.date ?? trip.startDate,
-        now: now,
+        now: clockNow,
       );
-      if (hm != null && triggerDt != null) {
-        final clockNow = now ?? DateTime.now();
-        final effectiveEpochMs = triggerDt.isAfter(clockNow)
-            ? triggerDt.millisecondsSinceEpoch
-            : clockNow.add(const Duration(seconds: 5)).millisecondsSinceEpoch;
+      if (hm != null && triggerDt != null && triggerDt.isAfter(clockNow)) {
+        final effectiveEpochMs = triggerDt.millisecondsSinceEpoch;
         updated = updated.copyWith(
           reminderStatus: StopReminderStatus.scheduled,
           reminderHmLabel: hm,
@@ -560,6 +558,16 @@ class OnTripCompanionNotifier extends StateNotifier<OnTripCompanionState> {
             note: updated.customNote ?? '',
             triggerAtEpochMs: effectiveEpochMs,
           ),
+        );
+      } else {
+        // New reminder time has already passed (or is invalid): cancel the old
+        // pending OS alarm instead of scheduling a surprise 5-second fallback!
+        await _reminderService.cancelReminder(updated.notificationId);
+        updated = updated.copyWith(
+          reminderStatus: StopReminderStatus.cancelled,
+          clearReminderHm: true,
+          clearTriggerAt: true,
+          clearSnoozed: true,
         );
       }
     }
@@ -583,34 +591,71 @@ class OnTripCompanionNotifier extends StateNotifier<OnTripCompanionState> {
     required int leadMinutes,
     DateTime? now,
     Duration? fireAfterDurationOverride,
+    bool requireFutureTrigger = false,
+    String? noteIfEmpty,
+    String? noteOverride,
   }) async {
     final base = _ensureStopEntry(trip: trip, day: day, item: item);
     final effectiveStart = base.overrideStartTime ?? item.startTime;
     final hmLabel = computeReminderHmLabel(effectiveStart, leadMinutes);
     if (hmLabel == null) return null;
 
-    await _reminderService.requestPermission();
     final clockNow = now ?? DateTime.now();
+    final reminderDay = day.date ?? trip.startDate;
     final computedDt = computeReminderTriggerDateTime(
       startTimeHm: effectiveStart,
       leadMinutes: leadMinutes,
-      referenceDay: day.date ?? trip.startDate,
+      referenceDay: reminderDay,
       now: clockNow,
     );
+
+    if (requireFutureTrigger &&
+        (reminderDay == null ||
+            computedDt == null ||
+            !computedDt.isAfter(clockNow))) {
+      return null;
+    }
+    if (fireAfterDurationOverride == null &&
+        (computedDt == null || !computedDt.isAfter(clockNow))) {
+      return null;
+    }
+    await _reminderService.requestPermission();
+    final afterPermClock = now ?? DateTime.now();
+    if (requireFutureTrigger && !computedDt!.isAfter(afterPermClock)) {
+      return null;
+    }
+    if (fireAfterDurationOverride == null &&
+        !computedDt!.isAfter(afterPermClock)) {
+      return null;
+    }
 
     final int triggerEpochMs;
     if (fireAfterDurationOverride != null) {
       triggerEpochMs =
-          clockNow.add(fireAfterDurationOverride).millisecondsSinceEpoch;
-    } else if (computedDt != null && computedDt.isAfter(clockNow)) {
-      triggerEpochMs = computedDt.millisecondsSinceEpoch;
+          afterPermClock.add(fireAfterDurationOverride).millisecondsSinceEpoch;
     } else {
-      triggerEpochMs =
-          clockNow.add(const Duration(seconds: 6)).millisecondsSinceEpoch;
+      triggerEpochMs = computedDt!.millisecondsSinceEpoch;
     }
 
     final key = OnTripCompanionState.stopKey(trip.id, item.id);
+    final String? resolvedNote;
+    bool shouldClearNote = false;
+    if (noteOverride != null) {
+      final trimmedOverride = noteOverride.trim();
+      if (trimmedOverride.isEmpty) {
+        resolvedNote = null;
+        shouldClearNote = true;
+      } else {
+        resolvedNote = trimmedOverride;
+      }
+    } else if (base.customNote?.trim().isEmpty ?? true) {
+      resolvedNote = noteIfEmpty;
+    } else {
+      resolvedNote = base.customNote;
+    }
     final updated = base.copyWith(
+      customNote: resolvedNote,
+      clearCustomNote: shouldClearNote,
       reminderStatus: StopReminderStatus.scheduled,
       leadMinutes: leadMinutes,
       reminderHmLabel: hmLabel,

@@ -84,8 +84,8 @@ TripModel _buildTwoMuseumTrip() {
     'id': 'trip-two-museums-0912',
     'userId': 'user-qa-a',
     'title': 'Hành trình 2 Bảo tàng Đà Nẵng',
-    'startDate': '2026-12-09T00:00:00.000Z',
-    'endDate': '2026-12-09T00:00:00.000Z',
+    'startDate': '2099-12-09T00:00:00.000Z',
+    'endDate': '2099-12-09T00:00:00.000Z',
     'totalBudget': 300000,
     'currency': 'VND',
     'status': 'PLANNED',
@@ -94,7 +94,7 @@ TripModel _buildTwoMuseumTrip() {
         'id': 'day-1',
         'tripId': 'trip-two-museums-0912',
         'dayNumber': 1,
-        'date': '2026-12-09T00:00:00.000Z',
+        'date': '2099-12-09T00:00:00.000Z',
         'title': 'Ngày 1',
         'items': [
           {
@@ -143,6 +143,253 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Wandy <-> On-Trip (Mục 2 & Mục 3)', () {
+    test('Expired Wandy reminders do not schedule an OS alarm', () async {
+      SharedPreferences.setMockInitialValues({});
+      final trip = _buildTwoMuseumTrip();
+      final day = trip.itineraries.first;
+      final item = day.items.first;
+      final reminderSvc = InMemoryTripReminderPlatformService();
+      final companion = OnTripCompanionNotifier(
+        reminderService: reminderSvc,
+        ownerUserId: 'user-qa-a',
+      );
+      addTearDown(() {
+        companion.dispose();
+        reminderSvc.dispose();
+      });
+      await companion.ensureHydrated();
+
+      final scheduled = await companion.scheduleOrUpdateReminder(
+        trip: trip,
+        day: day,
+        item: item,
+        leadMinutes: 15,
+        now: DateTime(2099, 12, 9, 8, 16),
+        requireFutureTrigger: true,
+        noteIfEmpty: 'Nhớ mang thẻ sinh viên bản cứng',
+      );
+
+      expect(scheduled, isNull);
+      expect(reminderSvc.scheduleCallCount, 0);
+      expect(reminderSvc.scheduledByNotificationId, isEmpty);
+      expect(
+        companion.state.stopState(trip.id, item.id)?.customNote,
+        isNull,
+      );
+    });
+
+    testWidgets(
+      'Ca 2: Expired Wandy proposal guides user to pick new time with 0 OS alarms and leaves stop note unchanged',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        SharedPreferences.setMockInitialValues({});
+        final expiredTrip = TripModel.fromJson({
+          'id': 'trip-expired-0510',
+          'userId': 'user-qa-a',
+          'title': 'Chuyến đã qua',
+          'startDate': '2020-05-10T00:00:00.000Z',
+          'endDate': '2020-05-10T00:00:00.000Z',
+          'status': 'PLANNED',
+          'itineraries': [
+            {
+              'id': 'day-exp-1',
+              'tripId': 'trip-expired-0510',
+              'dayNumber': 1,
+              'date': '2020-05-10T00:00:00.000Z',
+              'items': [
+                {
+                  'id': 'item-exp-1',
+                  'itineraryId': 'day-exp-1',
+                  'placeId': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+                  'orderIndex': 1,
+                  'startTime': '08:00',
+                  'endTime': '09:30',
+                  'activity': 'Bảo tàng Đà Nẵng',
+                },
+              ],
+            },
+          ],
+        });
+        final expRepo = _StubTwoMuseumTripRepo(expiredTrip);
+        final expRemSvc = InMemoryTripReminderPlatformService();
+        final expContainer = ProviderContainer(
+          overrides: [
+            currentTripViewerIdProvider.overrideWithValue('user-qa-a'),
+            tripRepositoryProvider.overrideWithValue(expRepo),
+            chatRepositoryProvider.overrideWithValue(_StubChatRepo()),
+            tripReminderPlatformServiceProvider.overrideWithValue(expRemSvc),
+          ],
+        );
+        addTearDown(() {
+          expContainer.dispose();
+          expRemSvc.dispose();
+        });
+
+        await expContainer.read(onTripCompanionProvider.notifier).ensureHydrated();
+        await expContainer.read(onTripCompanionProvider.notifier).saveStopNote(
+              trip: expiredTrip,
+              day: expiredTrip.itineraries.first,
+              item: expiredTrip.itineraries.first.items.first,
+              note: 'Ghi chú gốc giữ nguyên',
+            );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: expContainer,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const AiChatScreen(
+                initialTripId: 'trip-expired-0510',
+                initialItemId: 'item-exp-1',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await expContainer
+            .read(chatProvider.notifier)
+            .sendMessage('Nhắc mình trước 15 phút mang áo khoác');
+        await tester.pumpAndSettle();
+
+        final expMsg = expContainer
+            .read(chatProvider)
+            .visibleMessages
+            .lastWhere((m) => m.isAssistant);
+        final expConfirmBtn = find.byKey(
+          Key('wandy_ontrip_confirm_reminder_button_${expMsg.id}'),
+        );
+        await tester.ensureVisible(expConfirmBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(expConfirmBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('wandy_ontrip_reminder_expired_snackbar')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Hãy chọn giờ nhắc mới trong màn Đang đi'),
+          findsOneWidget,
+        );
+        expect(expRemSvc.scheduleCallCount, 0);
+        expect(expRemSvc.scheduledByNotificationId, isEmpty);
+        expect(
+          expContainer
+              .read(onTripCompanionProvider)
+              .stopState('trip-expired-0510', 'item-exp-1')
+              ?.customNote,
+          'Ghi chú gốc giữ nguyên',
+        );
+      },
+    );
+
+    testWidgets(
+      'Ca 1: Saved 08:00 (when Chat suggested 08:30) schedules 07:45 on exact date & stop on both card and OS alarm',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        SharedPreferences.setMockInitialValues({});
+        final saved0800Trip = TripModel.fromJson({
+          'id': 'trip-saved-0800',
+          'userId': 'user-qa-a',
+          'title': 'Chuyến đã lưu 08:00',
+          'startDate': '2099-12-15T00:00:00.000Z',
+          'endDate': '2099-12-15T00:00:00.000Z',
+          'status': 'PLANNED',
+          'itineraries': [
+            {
+              'id': 'day-0800',
+              'tripId': 'trip-saved-0800',
+              'dayNumber': 1,
+              'date': '2099-12-15T00:00:00.000Z',
+              'items': [
+                {
+                  'id': 'item-0800',
+                  'itineraryId': 'day-0800',
+                  'placeId': 'cb6cce60-8270-5f43-b9f7-42de2d7d7da3',
+                  'orderIndex': 1,
+                  'startTime': '08:00',
+                  'endTime': '09:30',
+                  'activity': 'Bảo tàng Đà Nẵng',
+                },
+              ],
+            },
+          ],
+        });
+        final savedRepo = _StubTwoMuseumTripRepo(saved0800Trip);
+        final savedRemSvc = InMemoryTripReminderPlatformService();
+        final savedContainer = ProviderContainer(
+          overrides: [
+            currentTripViewerIdProvider.overrideWithValue('user-qa-a'),
+            tripRepositoryProvider.overrideWithValue(savedRepo),
+            chatRepositoryProvider.overrideWithValue(_StubChatRepo()),
+            tripReminderPlatformServiceProvider.overrideWithValue(savedRemSvc),
+          ],
+        );
+        addTearDown(() {
+          savedContainer.dispose();
+          savedRemSvc.dispose();
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: savedContainer,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const AiChatScreen(
+                initialTripId: 'trip-saved-0800',
+                initialItemId: 'item-0800',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await savedContainer.read(chatProvider.notifier).sendMessage(
+              'Lúc nãy chat gợi ý 08:30 nhưng lịch đã lưu 08:00, nhắc mình trước 15 phút nhé',
+            );
+        await tester.pumpAndSettle();
+
+        final savedMsg = savedContainer
+            .read(chatProvider)
+            .visibleMessages
+            .lastWhere((m) => m.isAssistant);
+        expect(find.textContaining('15/12/2099'), findsWidgets);
+        expect(find.textContaining('07:45'), findsWidgets);
+
+        final savedConfirmBtn = find.byKey(
+          Key('wandy_ontrip_confirm_reminder_button_${savedMsg.id}'),
+        );
+        await tester.ensureVisible(savedConfirmBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(savedConfirmBtn);
+        await tester.pumpAndSettle();
+
+        expect(savedRemSvc.scheduleCallCount, 1);
+        final osAlarm = savedRemSvc.scheduledByNotificationId.values.single;
+        expect(osAlarm.tripId, 'trip-saved-0800');
+        expect(osAlarm.itemId, 'item-0800');
+        final osDt = DateTime.fromMillisecondsSinceEpoch(osAlarm.triggerAtEpochMs);
+        expect(osDt.year, 2099);
+        expect(osDt.month, 12);
+        expect(osDt.day, 15);
+        expect(osDt.hour, 7);
+        expect(osDt.minute, 45);
+      },
+    );
+
     testWidgets(
       'Mục 2: Handoff tripId & itemId from OnTripScreen -> Wandy Reminder Proposal Card shows stop, date, time, content, confirm button; double-tapping confirm schedules ONLY ONE reminder',
       (tester) async {
@@ -241,7 +488,7 @@ void main() {
 
         // Card displays: stop name, date, time (08:30 - 15m = 08:15), content, confirm button
         expect(find.textContaining('Bảo tàng Đà Nẵng'), findsWidgets);
-        expect(find.textContaining('09/12/2026'), findsWidgets);
+        expect(find.textContaining('09/12/2099'), findsWidgets);
         expect(find.textContaining('08:15'), findsWidgets);
         expect(
           find.textContaining('Nhớ mang thẻ sinh viên bản cứng'),
@@ -265,6 +512,10 @@ void main() {
         expect(chatRepo.confirmCallCount, 1);
         expect(reminderSvc.scheduleCallCount, 1);
         expect(reminderSvc.scheduledByNotificationId.length, 1);
+        expect(
+          reminderSvc.scheduledByNotificationId.values.single.note,
+          'Nhớ mang thẻ sinh viên bản cứng',
+        );
         expect(
           find.byKey(
             Key('wandy_ontrip_reminder_confirmed_badge_${assistantMsg.id}'),

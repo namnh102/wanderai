@@ -152,6 +152,19 @@ class _ControllableAuthAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+Future<void> _waitUntil(
+  bool Function() predicate, {
+  Duration timeout = const Duration(seconds: 2),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!predicate()) {
+    if (DateTime.now().isAfter(deadline)) {
+      throw TimeoutException('Condition not met within $timeout');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -357,7 +370,7 @@ void main() {
       )..httpClientAdapter = adapter;
 
       final requestFuture = dio.get<dynamic>('/users/me');
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await _waitUntil(() => adapter.refreshCalls >= 1);
       expect(adapter.refreshCalls, 1);
 
       // Logout happens while /auth/refresh is in flight.
@@ -418,7 +431,7 @@ void main() {
       )..httpClientAdapter = adapter;
 
       final requestFuture = dio.get<dynamic>('/users/me');
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await _waitUntil(() => adapter.refreshCalls >= 1);
       expect(adapter.refreshCalls, 1);
 
       epoch.advance();
@@ -466,7 +479,7 @@ void main() {
         )..httpClientAdapter = adapter;
 
         final requestA = dio.get<dynamic>('/users/me');
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await _waitUntil(() => adapter.refreshCalls >= 1);
         expect(adapter.refreshCalls, 1);
 
         // Switch to Account B while A's refresh is still pending.
@@ -528,7 +541,9 @@ void main() {
       )..httpClientAdapter = adapter;
 
       final requestA = dio.get<dynamic>('/users/me');
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await _waitUntil(
+        () => adapter.recordedRequests.any((r) => r.$1 == '/users/me'),
+      );
 
       // Account B signs in while A's request is still in-flight on the wire.
       epoch.advance();

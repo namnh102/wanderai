@@ -396,5 +396,142 @@ void main() {
       // Error banner and retry button should be visible
       expect(find.text('Thử lại'), findsOneWidget);
     });
+
+    test('9. Retry reuses failed user bubble without duplicating and blocks double-tap send', () async {
+      final completer = Completer<ChatResponse>();
+      final fakeRepo = FakeChatRepository()..pendingCompleter = completer;
+      final container = ProviderContainer(
+        overrides: [
+          chatRepositoryProvider.overrideWithValue(fakeRepo),
+        ],
+      );
+      final notifier = container.read(chatProvider.notifier);
+
+      // Double tap while in flight -> only 1 request dispatched
+      final f1 = notifier.sendMessage('Hoi 1 lan');
+      final f2 = notifier.sendMessage('Hoi 1 lan');
+      expect(fakeRepo.sentRequests.length, 1);
+      expect(container.read(chatProvider).messages.length, 1);
+
+      completer.completeError(
+        DioException(
+          requestOptions: RequestOptions(path: '/ai/chat'),
+          type: DioExceptionType.badResponse,
+          response: Response(
+            requestOptions: RequestOptions(path: '/ai/chat'),
+            statusCode: 503,
+            data: {
+              'errorCode': 'AI_SERVICE_UNREACHABLE',
+              'message': 'AI down',
+            },
+          ),
+        ),
+      );
+      await Future.wait([f1, f2]);
+
+      final errState = container.read(chatProvider);
+      expect(errState.hasError, true);
+      expect(errState.errorKind, WandyErrorKind.aiInterrupted);
+      expect(errState.errorMessage, contains('gián đoạn'));
+      expect(errState.messages.length, 1);
+
+      // Retry succeeds -> exactly 1 user bubble and 1 assistant bubble
+      fakeRepo.pendingCompleter = null;
+      fakeRepo.shouldFail = false;
+      fakeRepo.nextReply = 'Phan hoi sau khi phuc hoi!';
+      await notifier.retryLastMessage();
+
+      final okState = container.read(chatProvider);
+      expect(okState.hasError, false);
+      expect(okState.messages.length, 2);
+      expect(okState.messages[0].isUser, true);
+      expect(okState.messages[0].content, 'Hoi 1 lan');
+      expect(okState.messages[1].isAssistant, true);
+      expect(okState.messages[1].content, 'Phan hoi sau khi phuc hoi!');
+    });
+
+    test('10. 429 shows wait seconds ONLY when retryAfterSeconds is supplied by server', () async {
+      final fakeRepo = FakeChatRepository();
+      final container = ProviderContainer(
+        overrides: [
+          chatRepositoryProvider.overrideWithValue(fakeRepo),
+        ],
+      );
+      final notifier = container.read(chatProvider.notifier);
+
+      // 429 without retryAfterSeconds -> no fabricated second count
+      fakeRepo.pendingCompleter = Completer<ChatResponse>()
+        ..completeError(
+          DioException(
+            requestOptions: RequestOptions(path: '/ai/chat'),
+            type: DioExceptionType.badResponse,
+            response: Response(
+              requestOptions: RequestOptions(path: '/ai/chat'),
+              statusCode: 429,
+              data: {'errorCode': 'PROVIDER_RATE_LIMITED'},
+            ),
+          ),
+        );
+      await notifier.sendMessage('Cau 429 khong co giay');
+      final stateNoSec = container.read(chatProvider);
+      final msgNoSec = stateNoSec.errorMessage!;
+      expect(stateNoSec.errorKind, WandyErrorKind.rateLimited);
+      expect(msgNoSec, contains('nhiều yêu cầu'));
+      expect(msgNoSec.contains('giây'), false);
+
+      // 429 with retryAfterSeconds=35 -> shows 35 giây
+      notifier.clearConversation(syncRemote: false);
+      fakeRepo.pendingCompleter = Completer<ChatResponse>()
+        ..completeError(
+          DioException(
+            requestOptions: RequestOptions(path: '/ai/chat'),
+            type: DioExceptionType.badResponse,
+            response: Response(
+              requestOptions: RequestOptions(path: '/ai/chat'),
+              statusCode: 429,
+              data: {
+                'errorCode': 'PROVIDER_RATE_LIMITED',
+                'retryAfterSeconds': 35,
+              },
+            ),
+          ),
+        );
+      await notifier.sendMessage('Cau 429 co giay');
+      final msgWithSec = container.read(chatProvider).errorMessage!;
+      expect(msgWithSec, contains('35 giây'));
+    });
+
+    test('11. WANDY-BE-02 mobile extractFromPrompt ignores tre em and 1m2 while keeping 1 tr / 1 trieu', () {
+      expect(
+        WandyPlanningContext.extractFromPrompt(
+          'Lập lịch chiều nay cho 2 người lớn + 1 trẻ em',
+        )?.totalBudget,
+        isNull,
+      );
+      expect(
+        WandyPlanningContext.extractFromPrompt(
+          'Lập lịch chiều nay cho bé cao 1m2',
+        )?.totalBudget,
+        isNull,
+      );
+      expect(
+        WandyPlanningContext.extractFromPrompt(
+          'Lập lịch chiều nay cho 2 người lớn + 1 trẻ em, bé cao 1m2',
+        )?.totalBudget,
+        isNull,
+      );
+      expect(
+        WandyPlanningContext.extractFromPrompt(
+          'Lập lịch chiều nay cho 2 người lớn + 1 trẻ em, ngân sách 1 tr',
+        )?.totalBudget,
+        1000000,
+      );
+      expect(
+        WandyPlanningContext.extractFromPrompt(
+          'Lập lịch chiều nay cho 2 người lớn + 1 trẻ em, ngân sách 1 triệu',
+        )?.totalBudget,
+        1000000,
+      );
+    });
   });
 }

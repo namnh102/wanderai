@@ -65,7 +65,32 @@ class MethodChannelTripReminderService implements TripReminderPlatformService {
     _ensureMethodCallHandler();
   }
 
-  bool get _hasPlatformMessenger => BindingBase.debugBindingType() != null;
+  /// Resolves whether the platform binary messenger is ready across all build
+  /// modes. Note: `BindingBase.debugBindingType()` always returns `null` in
+  /// release/profile builds, so checking only `debugBindingType() != null`
+  /// would silently disable all native reminders in release APKs.
+  @visibleForTesting
+  static bool resolveHasPlatformMessenger({
+    bool isReleaseMode = kReleaseMode,
+    bool isProfileMode = kProfileMode,
+    Type? debugBindingType,
+    bool Function()? checkServicesBinding,
+  }) {
+    if (isReleaseMode || isProfileMode) {
+      try {
+        if (checkServicesBinding != null) {
+          return checkServicesBinding();
+        }
+        ServicesBinding.instance;
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return (debugBindingType ?? BindingBase.debugBindingType()) != null;
+  }
+
+  bool get _hasPlatformMessenger => resolveHasPlatformMessenger();
 
   void _ensureMethodCallHandler() {
     if (_initializedHandler || !_hasPlatformMessenger) return;

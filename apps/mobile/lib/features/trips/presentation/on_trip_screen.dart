@@ -460,6 +460,7 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
     );
 
     if (result == null || !mounted) return;
+    final hadActiveReminder = stopState?.hasActiveReminder ?? false;
     final updated =
         await ref.read(onTripCompanionProvider.notifier).updateStopTime(
               trip: trip,
@@ -468,11 +469,30 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
               newStartTime: result.start,
               newEndTime: result.end,
             );
+    // Best-effort server PATCH sync so server schedule matches manual edit.
+    try {
+      await ref.read(tripRepositoryProvider).updateItineraryItem(
+            trip.id,
+            item.id,
+            startTime: result.start,
+            endTime: result.end,
+          );
+      if (ref.read(tripDetailProvider).trip?.id == trip.id) {
+        unawaited(ref.read(tripDetailProvider.notifier).loadTrip(trip.id));
+      }
+    } catch (_) {
+      // Offline-safe: local companion state already persisted.
+    }
     if (!mounted) return;
-    final reminderNote = updated.hasActiveReminder &&
-            updated.reminderHmLabel != null
-        ? ' · Đã cập nhật giờ nhắc sang ${updated.reminderHmLabel}'
-        : '';
+    final String reminderNote;
+    if (updated.hasActiveReminder && updated.reminderHmLabel != null) {
+      reminderNote = ' · Đã cập nhật giờ nhắc sang ${updated.reminderHmLabel}';
+    } else if (hadActiveReminder && !updated.hasActiveReminder) {
+      reminderNote =
+          ' · Giờ nhắc đã qua nên đã hủy lời nhắc cũ; hãy chọn giờ mới nếu cần nhắc';
+    } else {
+      reminderNote = '';
+    }
     ScaffoldMessenger.of(context)
       ..removeCurrentSnackBar()
       ..showSnackBar(
@@ -1420,19 +1440,11 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                             onPressed: effectiveStart == null
                                 ? null
                                 : () async {
-                                    // Save any unsaved note text first so notification includes it
-                                    if (_noteController.text.trim() !=
-                                        (stopState?.customNote ?? '')) {
-                                      await ref
-                                          .read(
-                                              onTripCompanionProvider.notifier)
-                                          .saveStopNote(
-                                            trip: trip,
-                                            day: activeDay,
-                                            item: activeItem,
-                                            note: _noteController.text,
-                                          );
-                                    }
+                                    final noteDraft =
+                                        _noteController.text.trim() !=
+                                                (stopState?.customNote ?? '')
+                                            ? _noteController.text
+                                            : null;
                                     final scheduled = await ref
                                         .read(onTripCompanionProvider.notifier)
                                         .scheduleOrUpdateReminder(
@@ -1440,8 +1452,23 @@ class _OnTripScreenState extends ConsumerState<OnTripScreen> {
                                           day: activeDay,
                                           item: activeItem,
                                           leadMinutes: _selectedLeadMinutes,
+                                          noteOverride: noteDraft,
                                         );
-                                    if (!context.mounted || scheduled == null) {
+                                    if (!context.mounted) return;
+                                    if (scheduled == null) {
+                                      ScaffoldMessenger.of(context)
+                                        ..removeCurrentSnackBar()
+                                        ..showSnackBar(
+                                          const SnackBar(
+                                            key: Key(
+                                              'on_trip_reminder_expired_snackbar',
+                                            ),
+                                            behavior: SnackBarBehavior.floating,
+                                            content: Text(
+                                              'Giờ nhắc đã qua hoặc chưa hợp lệ. Hãy bấm Đổi giờ sang khung giờ sắp tới.',
+                                            ),
+                                          ),
+                                        );
                                       return;
                                     }
                                     ScaffoldMessenger.of(context)
